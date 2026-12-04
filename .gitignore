@@ -4,6 +4,9 @@ resource/STOCKMONTH.MDB
 resource/database(1).MDB
 
 Docs/
+aster/invoice_exports/*.xlsx
+aster/invoice_exports/*.pdf
+fonts/
 
 # Rust build output
 aster/target/

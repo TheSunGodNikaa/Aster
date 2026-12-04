@@ -17,8 +17,9 @@ pub(crate) fn create_cgst_sgst_xlsx(
     let xml = xlsx_template::read_invoice_sheet(template_path)?;
 
     let updated_xml = cgst_sgst::fill_invoice_sheet(xml, &invoice)?;
+    let laid_out_xml = xlsx_template::apply_invoice_layout(&updated_xml, invoice.lines.len())?;
 
-    xlsx_template::write_invoice_copy(template_path, output_path, &updated_xml)?;
+    xlsx_template::write_invoice_copy(template_path, output_path, &laid_out_xml)?;
 
     // The UI already calls this export function. Generate the companion PDF
     // here as well so PDF creation cannot be accidentally skipped by the caller.

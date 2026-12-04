@@ -188,8 +188,26 @@ pub(crate) fn fill_invoice_sheet(
             }
         }
 
-        // Rebuild every SGST percentage formula as a normal formula. This
-        // avoids leaving orphaned followers from the template's shared formula.
+        // Expand all shared-formula groups into ordinary formulas. This is
+        // equivalent to Excel's displayed formulas but avoids shared-formula
+        // repair warnings after the workbook XML is edited.
+        xml = set_cell_formula(
+            &xml,
+            &format!("A{row}"),
+            &format!("IF(B{row}=\"\",\"\",ROW()-ROW($A$11))"),
+        )?;
+        xml = set_cell_formula(
+            &xml,
+            &format!("L{row}"),
+            &format!(
+                "IF(OR(H{row}=\"\",J{row}=\"\"),\"\",ROUND(H{row}*J{row}*(1-N(K{row})/100),2))"
+            ),
+        )?;
+        xml = set_cell_formula(
+            &xml,
+            &format!("N{row}"),
+            &format!("IF(L{row}=\"\",\"\",ROUND(L{row}*N(M{row})/100,2))"),
+        )?;
         xml = set_cell_formula(
             &xml,
             &format!("O{row}"),

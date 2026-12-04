@@ -6,6 +6,7 @@ use eframe::egui::{
 };
 use std::collections::BTreeMap;
 use std::f32::consts::{PI, TAU};
+use std::sync::{Arc, Mutex, mpsc};
 
 // ───────────────────────── Palette ─────────────────────────
 const TEXT: Color32 = Color32::from_rgb(28, 25, 38);
@@ -164,6 +165,15 @@ struct State {
     intro_start: f64,
     epoch: u32,
     copied_at: f64,
+    export: ExportState,
+}
+
+#[derive(Clone, Default)]
+struct ExportState {
+    running: bool,
+    receiver: Option<Arc<Mutex<mpsc::Receiver<Result<String, String>>>>>,
+    message: String,
+    error: bool,
 }
 
 #[derive(Default)]
@@ -332,6 +342,37 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
 
     if opened || !state.loaded || state.year != app.selected_year {
         load(app, &mut state);
+    }
+
+    // Collect background invoice-export completion without blocking the UI.
+    let export_result = state.export.receiver.as_ref().and_then(|receiver| {
+        receiver
+            .lock()
+            .ok()
+            .and_then(|guard| match guard.try_recv() {
+                Ok(result) => Some(result),
+                Err(mpsc::TryRecvError::Empty) => None,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    Some(Err("Invoice export worker stopped unexpectedly.".to_owned()))
+                }
+            })
+    });
+    if let Some(result) = export_result {
+        state.export.running = false;
+        state.export.receiver = None;
+        match result {
+            Ok(path) => {
+                state.export.message = format!("Invoice exported: {path}");
+                state.export.error = false;
+            }
+            Err(error) => {
+                state.export.message = format!("Invoice export failed: {error}");
+                state.export.error = true;
+            }
+        }
+    }
+    if state.export.running {
+        ctx.request_repaint_after(std::time::Duration::from_millis(150));
     }
 
     // Distinct customers for the picker.
@@ -613,7 +654,13 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
         if backdrop(&ctx, "inv_backdrop_detail", det_p) {
             close_invoice_detail = true;
         }
-        invoice_detail_window(&ctx, detail, &mut close_invoice_detail, det_p);
+        invoice_detail_window(
+            &ctx,
+            detail,
+            &mut state.export,
+            &mut close_invoice_detail,
+            det_p,
+        );
     }
     if close_invoice_detail {
         state.invoice_detail = None;
@@ -2205,6 +2252,7 @@ fn invoice_party_card(
 fn invoice_detail_window(
     ctx: &egui::Context,
     invoice: &crate::database::SalesInvoiceDetail,
+    export: &mut ExportState,
     close: &mut bool,
     progress: f32,
 ) {
@@ -2293,51 +2341,57 @@ fn invoice_detail_window(
                     "",
                 );
             });
-            if ui.button("Test Excel Export").clicked() {
-                let result = (|| -> Result<String, String> {
-                    let template = std::path::Path::new(
-                        r"C:\Users\TheSunGod\Documents\Project\Aster\aster\invoice_templates\cgst_sgst_template.xlsx"
+            ui.horizontal(|ui| {
+                let export_button = ui.add_enabled(
+                    !export.running,
+                    egui::Button::new(if export.running { "Exporting…" } else { "Export Excel + PDF" }),
+                );
+                if export_button.clicked() {
+                    let template = std::path::PathBuf::from(
+                        r"C:\Users\TheSunGod\Documents\Project\Aster\aster\invoice_templates\cgst_sgst_template.xlsx",
                     );
-
-                    let output_dir = std::path::Path::new(
-                        r"C:\Users\TheSunGod\Documents\Project\Aster\aster\invoice_exports"
+                    let output_dir = std::path::PathBuf::from(
+                        r"C:\Users\TheSunGod\Documents\Project\Aster\aster\invoice_exports",
                     );
-
-                    std::fs::create_dir_all(output_dir)
-                        .map_err(|e| format!("Create output folder: {e}"))?;
-
                     let filename = format!(
                         "{}.xlsx",
                         invoice.invoice_no.replace('/', "_").replace('\\', "_")
                     );
-
                     let output = output_dir.join(filename);
-                    eprintln!("Invoice: {}", invoice.invoice_no);
-                    eprintln!("Seller state: '{}'", invoice.seller_state);
-                    eprintln!("Seller state code: '{}'", invoice.seller_state_code);
-                    eprintln!("Customer state: '{}'", invoice.customer_state);
-                    eprintln!("Customer state code: '{}'", invoice.customer_state_code);
+                    let invoice_snapshot = invoice.clone();
+                    let (sender, receiver) = mpsc::channel::<Result<String, String>>();
+                    export.running = true;
+                    export.message = "Preparing invoice workbook and PDF…".to_owned();
+                    export.error = false;
+                    export.receiver = Some(Arc::new(Mutex::new(receiver)));
 
-                    crate::invoice_export::create_cgst_sgst_xlsx(
-                        invoice.clone(),
-                        template,
-                        &output,
-                    )?;
-
-                    Ok(output.display().to_string())
-                })();
-                match &result {
-                    Ok(path) => eprintln!("INVOICE EXPORT SUCCESS: {path}"),
-                    Err(error) => eprintln!("INVOICE EXPORT ERROR: {error}"),
+                    std::thread::spawn(move || {
+                        let result = (|| -> Result<String, String> {
+                            std::fs::create_dir_all(&output_dir)
+                                .map_err(|e| format!("Create output folder: {e}"))?;
+                            crate::invoice_export::create_cgst_sgst_xlsx(
+                                invoice_snapshot,
+                                &template,
+                                &output,
+                            )?;
+                            let pdf = output.with_extension("pdf");
+                            Ok(format!(
+                                "Excel: {}\nPDF: {}",
+                                output.display(),
+                                pdf.display()
+                            ))
+                        })();
+                        let _ = sender.send(result);
+                    });
                 }
-                match result {
-                    Ok(path) => {
-                        ui.label(format!("Excel created: {path}"));
-                    }
-                    Err(error) => {
-                        ui.label(format!("Export failed: {error}"));
-                    }
+                if export.running {
+                    ui.spinner();
+                    ui.label("Excel is processing in the background. ASTER remains available.");
                 }
+            });
+            if !export.message.is_empty() {
+                let color = if export.error { RED } else { GREEN };
+                ui.label(RichText::new(&export.message).size(12.5).color(color));
             }
             ui.add_space(14.0);
             ui.label(RichText::new("ITEMS").size(11.0).strong().color(PURPLE));

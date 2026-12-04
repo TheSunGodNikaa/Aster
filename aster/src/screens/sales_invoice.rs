@@ -1,6 +1,6 @@
 use eframe::egui::{
-    self, epaint::Shadow, text::LayoutJob, Align, Align2, Color32, CornerRadius, FontId, Id, Key,
-    Margin, Modifiers, Rect, RichText, Sense, Stroke, StrokeKind, TextFormat, Vec2,
+    self, Align, Align2, Color32, CornerRadius, FontId, Id, Key, Margin, Modifiers, Rect, RichText,
+    Sense, Stroke, StrokeKind, TextFormat, Vec2, epaint::Shadow, text::LayoutJob,
 };
 
 use crate::{
@@ -1094,7 +1094,10 @@ fn refresh_data(app: &AsterApp, state: &mut SalesState, now: f64) {
 
     // Quantities, rates and discounts you typed are kept.
     for line in &mut state.lines {
-        match products.iter().find(|p| p.id == line.product_id && p.active) {
+        match products
+            .iter()
+            .find(|p| p.id == line.product_id && p.active)
+        {
             Some(p) => {
                 line.name = p.name.clone();
                 line.brand = p.brand_name.clone();

@@ -874,17 +874,7 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
                 );
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if button(
-                    ui,
-                    "Refresh",
-                    104.0,
-                    34.0,
-                    Style::Ghost,
-                    true,
-                    "pe_refresh",
-                )
-                .clicked()
-                {
+                if button(ui, "Refresh", 104.0, 34.0, Style::Ghost, true, "pe_refresh").clicked() {
                     reload(&mut s, app);
                     s.message = "Suppliers, products and recent purchases refreshed.".into();
                     s.error = false;
@@ -1706,146 +1696,153 @@ fn line_card(
             ))
             .corner_radius(12.0)
             .inner_margin(Margin::same(16));
-        let card_rect = frame.show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            let inner_right = ui.max_rect().right();
-            let top = ui.cursor().top();
+        let card_rect = frame
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                let inner_right = ui.max_rect().right();
+                let top = ui.cursor().top();
 
-            // ---- row A: badge + product search + remove
-            ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = 10.0;
-                let (badge, _) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::hover());
-                ui.painter().rect_filled(badge, 7.0, TINT);
-                ui.painter().text(
-                    badge.center(),
-                    egui::Align2::CENTER_CENTER,
-                    format!("{:02}", index + 1),
-                    FontId::proportional(11.0),
-                    PURPLE,
-                );
-                let mid_w = (inner_right - ui.cursor().left() - 38.0).max(200.0);
-                ui.vertical(|ui| {
-                    ui.set_width(mid_w);
-                    product_search(
-                        ui,
-                        line,
-                        products,
-                        mid_w,
-                        submitted && errors.product,
-                        focus,
-                        &mut ev.new_product,
-                    );
-                    product_meta(ui, line, products, submitted && errors.product, &mut ev);
-                });
-            });
-
-            // remove button, drawn at a fixed spot so it never moves the layout
-            let rm = Rect::from_min_size(Pos2::new(inner_right - 28.0, top), Vec2::splat(28.0));
-            let rr = ui.interact(rm, Id::new(("pe_rm", line.uid)), Sense::click());
-            let hot = ctx.animate_bool_with_time(rr.id, rr.hovered(), anim(&ctx));
-            ui.painter().rect_filled(
-                rm,
-                8.0,
-                mix(Color32::TRANSPARENT, Color32::from_rgb(250, 232, 232), hot),
-            );
-            paint_icon(ui.painter(), Icon::Cross, rm.center(), mix(FAINT, RED, hot), 0.0);
-            if rr.hovered() {
-                ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-            }
-            if rr.on_hover_text("Remove this line").clicked() {
-                ev.remove = true;
-            }
-
-            ui.add_space(14.0);
-
-            // ---- row B: numeric fields on a fixed grid
-            let avail = ui.available_width().max(320.0);
-            let per_row: usize = if avail >= 900.0 { 8 } else { 4 };
-            let weights = [1.5_f32, 1.05, 0.9, 0.8, 1.1, 0.9, 1.1, 1.1];
-            let gap = 12.0;
-            for chunk in 0..(8 / per_row) {
-                let ws = &weights[chunk * per_row..(chunk + 1) * per_row];
-                let unit = (avail - gap * (per_row as f32 - 1.0)) / ws.iter().sum::<f32>();
-                if per_row == 4 {
-                    let group = if chunk == 0 {
-                        "Stock received"
-                    } else {
-                        "Pricing"
-                    };
-                    ui.label(RichText::new(group).size(12.5).color(PURPLE));
-                    ui.add_space(2.0);
-                }
+                // ---- row A: badge + product search + remove
                 ui.horizontal_top(|ui| {
-                    ui.spacing_mut().item_spacing.x = gap;
-                    for (k, weight) in ws.iter().enumerate() {
-                        let idx = chunk * per_row + k;
-                        let width = weight * unit;
-                        let id = field_id(line.uid, idx);
-                        let (title, hint, numeric, bad) = match idx {
-                            0 => ("BATCH NO. *", "Batch", false, errors.batch),
-                            1 => ("EXPIRY *", "MM/YY", false, errors.expiry),
-                            2 => ("QTY *", "0", true, errors.qty),
-                            3 => ("FREE QTY", "0", true, errors.free),
-                            4 => ("RATE (₹) *", "0.00", true, errors.rate),
-                            5 => ("DISC. %", "0", true, errors.disc),
-                            6 => ("MRP (₹)", "0.00", true, errors.mrp),
-                            _ => ("SALE RATE (₹)", "0.00", true, errors.sale),
-                        };
-                        let value = match idx {
-                            0 => &mut line.batch_no,
-                            1 => &mut line.expiry,
-                            2 => &mut line.qty,
-                            3 => &mut line.free_qty,
-                            4 => &mut line.rate,
-                            5 => &mut line.discount,
-                            6 => &mut line.mrp,
-                            _ => &mut line.sale_rate,
-                        };
-                        let r = line_field(
+                    ui.spacing_mut().item_spacing.x = 10.0;
+                    let (badge, _) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::hover());
+                    ui.painter().rect_filled(badge, 7.0, TINT);
+                    ui.painter().text(
+                        badge.center(),
+                        egui::Align2::CENTER_CENTER,
+                        format!("{:02}", index + 1),
+                        FontId::proportional(11.0),
+                        PURPLE,
+                    );
+                    let mid_w = (inner_right - ui.cursor().left() - 38.0).max(200.0);
+                    ui.vertical(|ui| {
+                        ui.set_width(mid_w);
+                        product_search(
                             ui,
-                            id,
-                            title,
-                            value,
-                            width,
-                            hint,
-                            numeric,
-                            submitted && bad,
+                            line,
+                            products,
+                            mid_w,
+                            submitted && errors.product,
+                            focus,
+                            &mut ev.new_product,
                         );
-                        if idx == 1 && r.changed() && auto_slash(&mut line.expiry, &[2, 4]) {
-                            cursor_to_end(ui.ctx(), id, &line.expiry);
-                        }
-                        if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
-                            if idx == 7 {
-                                if is_last {
-                                    ev.enter_last = true;
+                        product_meta(ui, line, products, submitted && errors.product, &mut ev);
+                    });
+                });
+
+                // remove button, drawn at a fixed spot so it never moves the layout
+                let rm = Rect::from_min_size(Pos2::new(inner_right - 28.0, top), Vec2::splat(28.0));
+                let rr = ui.interact(rm, Id::new(("pe_rm", line.uid)), Sense::click());
+                let hot = ctx.animate_bool_with_time(rr.id, rr.hovered(), anim(&ctx));
+                ui.painter().rect_filled(
+                    rm,
+                    8.0,
+                    mix(Color32::TRANSPARENT, Color32::from_rgb(250, 232, 232), hot),
+                );
+                paint_icon(
+                    ui.painter(),
+                    Icon::Cross,
+                    rm.center(),
+                    mix(FAINT, RED, hot),
+                    0.0,
+                );
+                if rr.hovered() {
+                    ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
+                if rr.on_hover_text("Remove this line").clicked() {
+                    ev.remove = true;
+                }
+
+                ui.add_space(14.0);
+
+                // ---- row B: numeric fields on a fixed grid
+                let avail = ui.available_width().max(320.0);
+                let per_row: usize = if avail >= 900.0 { 8 } else { 4 };
+                let weights = [1.5_f32, 1.05, 0.9, 0.8, 1.1, 0.9, 1.1, 1.1];
+                let gap = 12.0;
+                for chunk in 0..(8 / per_row) {
+                    let ws = &weights[chunk * per_row..(chunk + 1) * per_row];
+                    let unit = (avail - gap * (per_row as f32 - 1.0)) / ws.iter().sum::<f32>();
+                    if per_row == 4 {
+                        let group = if chunk == 0 {
+                            "Stock received"
+                        } else {
+                            "Pricing"
+                        };
+                        ui.label(RichText::new(group).size(12.5).color(PURPLE));
+                        ui.add_space(2.0);
+                    }
+                    ui.horizontal_top(|ui| {
+                        ui.spacing_mut().item_spacing.x = gap;
+                        for (k, weight) in ws.iter().enumerate() {
+                            let idx = chunk * per_row + k;
+                            let width = weight * unit;
+                            let id = field_id(line.uid, idx);
+                            let (title, hint, numeric, bad) = match idx {
+                                0 => ("BATCH NO. *", "Batch", false, errors.batch),
+                                1 => ("EXPIRY *", "MM/YY", false, errors.expiry),
+                                2 => ("QTY *", "0", true, errors.qty),
+                                3 => ("FREE QTY", "0", true, errors.free),
+                                4 => ("RATE (₹) *", "0.00", true, errors.rate),
+                                5 => ("DISC. %", "0", true, errors.disc),
+                                6 => ("MRP (₹)", "0.00", true, errors.mrp),
+                                _ => ("SALE RATE (₹)", "0.00", true, errors.sale),
+                            };
+                            let value = match idx {
+                                0 => &mut line.batch_no,
+                                1 => &mut line.expiry,
+                                2 => &mut line.qty,
+                                3 => &mut line.free_qty,
+                                4 => &mut line.rate,
+                                5 => &mut line.discount,
+                                6 => &mut line.mrp,
+                                _ => &mut line.sale_rate,
+                            };
+                            let r = line_field(
+                                ui,
+                                id,
+                                title,
+                                value,
+                                width,
+                                hint,
+                                numeric,
+                                submitted && bad,
+                            );
+                            if idx == 1 && r.changed() && auto_slash(&mut line.expiry, &[2, 4]) {
+                                cursor_to_end(ui.ctx(), id, &line.expiry);
+                            }
+                            if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+                                if idx == 7 {
+                                    if is_last {
+                                        ev.enter_last = true;
+                                    }
+                                } else {
+                                    *focus = Some(field_id(line.uid, idx + 1));
                                 }
-                            } else {
-                                *focus = Some(field_id(line.uid, idx + 1));
                             }
                         }
+                    });
+                    if chunk + 1 < 8 / per_row {
+                        ui.add_space(12.0);
                     }
-                });
-                if chunk + 1 < 8 / per_row {
-                    ui.add_space(12.0);
                 }
-            }
 
-            ui.add_space(14.0);
-            line_summary(ui, line, products, duplicate, invoice_ym);
+                ui.add_space(14.0);
+                line_summary(ui, line, products, duplicate, invoice_ym);
 
-            if show_err {
-                ui.add_space(6.0);
-                if let Some(message) = &errors.first {
-                    ui.label(
-                        RichText::new(format!("Line {}: {message}", index + 1))
-                            .size(11.5)
-                            .color(RED),
-                    );
+                if show_err {
+                    ui.add_space(6.0);
+                    if let Some(message) = &errors.first {
+                        ui.label(
+                            RichText::new(format!("Line {}: {message}", index + 1))
+                                .size(11.5)
+                                .color(RED),
+                        );
+                    }
                 }
-            }
-        })
-        .response
-        .rect;
+            })
+            .response
+            .rect;
 
         let hover = ctx.animate_bool_with_time(
             Id::new(("pe_line_hover", line.uid)),
@@ -2432,11 +2429,7 @@ fn recent_panel(ui: &mut egui::Ui, s: &State, w: f32, h: f32) {
             let sum: i64 = s.recent.iter().map(|r| r.total_paise).sum();
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
-                    ui.label(
-                        RichText::new("Recent purchases")
-                            .size(17.0)
-                            .color(INK),
-                    );
+                    ui.label(RichText::new("Recent purchases").size(17.0).color(INK));
                     ui.label(
                         RichText::new("Latest invoices in this financial year")
                             .size(12.0)

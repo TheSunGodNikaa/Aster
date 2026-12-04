@@ -28,20 +28,19 @@ try {{
     $excel.Visible = $false
     $excel.DisplayAlerts = $false
     $excel.AskToUpdateLinks = $false
-    $excel.Calculation = -4105
-    $excel.CalculateBeforeSave = $true
 
-    # Open read/write so recalculated formula results can be saved into the XLSX.
-    $workbook = $excel.Workbooks.Open('{xlsx}', 0, $false)
-    $workbook.ForceFullCalculation = $true
-    $workbook.FullCalculationOnLoad = $true
+    # Read-only: calculate in memory for the PDF, but never rewrite the edited XLSX.
+    $workbook = $excel.Workbooks.Open('{xlsx}', 0, $true)
+    # Recalculate the opened workbook in memory. Avoid setting optional COM
+    # properties that are not exposed by every installed Excel version.
     $excel.CalculateFullRebuild()
 
     foreach ($sheet in $workbook.Worksheets) {{
         $sheet.Calculate()
     }}
 
-    $workbook.Save()
+    # Export the recalculated workbook from memory. Do not save it here:
+    # Excel may write a stale calcChain.xml after our direct worksheet XML edits.
     $workbook.ExportAsFixedFormat(0, '{pdf}')
     $workbook.Close($false)
     $workbook = $null
