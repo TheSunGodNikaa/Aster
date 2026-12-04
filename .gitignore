@@ -58,4 +58,5 @@ Desktop.ini
 /release/
 *.msi
 *.exe
+*.zip
 *.pdb

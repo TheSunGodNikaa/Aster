@@ -2293,7 +2293,52 @@ fn invoice_detail_window(
                     "",
                 );
             });
+            if ui.button("Test Excel Export").clicked() {
+                let result = (|| -> Result<String, String> {
+                    let template = std::path::Path::new(
+                        r"C:\Users\TheSunGod\Documents\Project\Aster\aster\invoice_templates\cgst_sgst_template.xlsx"
+                    );
 
+                    let output_dir = std::path::Path::new(
+                        r"C:\Users\TheSunGod\Documents\Project\Aster\aster\invoice_exports"
+                    );
+
+                    std::fs::create_dir_all(output_dir)
+                        .map_err(|e| format!("Create output folder: {e}"))?;
+
+                    let filename = format!(
+                        "{}.xlsx",
+                        invoice.invoice_no.replace('/', "_").replace('\\', "_")
+                    );
+
+                    let output = output_dir.join(filename);
+                    eprintln!("Invoice: {}", invoice.invoice_no);
+                    eprintln!("Seller state: '{}'", invoice.seller_state);
+                    eprintln!("Seller state code: '{}'", invoice.seller_state_code);
+                    eprintln!("Customer state: '{}'", invoice.customer_state);
+                    eprintln!("Customer state code: '{}'", invoice.customer_state_code);
+
+                    crate::invoice_export::create_cgst_sgst_xlsx(
+                        invoice.clone(),
+                        template,
+                        &output,
+                    )?;
+
+                    Ok(output.display().to_string())
+                })();
+                match &result {
+                    Ok(path) => eprintln!("INVOICE EXPORT SUCCESS: {path}"),
+                    Err(error) => eprintln!("INVOICE EXPORT ERROR: {error}"),
+                }
+                match result {
+                    Ok(path) => {
+                        ui.label(format!("Excel created: {path}"));
+                    }
+                    Err(error) => {
+                        ui.label(format!("Export failed: {error}"));
+                    }
+                }
+            }
             ui.add_space(14.0);
             ui.label(RichText::new("ITEMS").size(11.0).strong().color(PURPLE));
             ui.add_space(6.0);

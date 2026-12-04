@@ -1,6 +1,7 @@
 mod app;
 mod database;
 mod date;
+mod invoice_export;
 mod logging;
 mod screens;
 mod theme;

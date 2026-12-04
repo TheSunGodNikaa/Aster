@@ -27,9 +27,9 @@ const TINT: Color32 = Color32::from_rgb(243, 239, 249);
 
 const RECENT_W: f32 = 336.0;
 const WIDE_BREAKPOINT: f32 = 1120.0;
-const FOOTER_H: f32 = 100.0;
+const FOOTER_H: f32 = 120.0;
 const RECENT_ROW_H: f32 = 64.0;
-const COLUMN_GAP: f32 = 16.0;
+const COLUMN_GAP: f32 = 18.0;
 
 // -------------------------------------------------------------------- state
 
@@ -797,7 +797,7 @@ fn entry_column(ui: &mut egui::Ui, s: &mut State, app: &mut AsterApp, w: f32, h:
         .max_height(scroll_h)
         .show(ui, |ui| {
             ui.set_width(w);
-            ui.spacing_mut().item_spacing.y = 12.0;
+            ui.spacing_mut().item_spacing.y = 16.0;
             invoice_card(ui, s, app, w, now);
             items_card(ui, s, app, w, now);
             ui.add_space(4.0);
@@ -857,7 +857,7 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
                 ui.add_space(2.0);
                 ui.label(
                     RichText::new("Purchase Entry")
-                        .size(26.0)
+                        .size(28.0)
                         .strong()
                         .color(INK),
                 );
@@ -869,14 +869,14 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
                         app.selected_year + 1,
                         working_date_dmy(&app.date_text)
                     ))
-                    .size(12.5)
-                    .color(MUTED),
+                    .size(12.0)
+                    .color(FAINT),
                 );
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if button(
                     ui,
-                    "↻  Refresh",
+                    "Refresh",
                     104.0,
                     34.0,
                     Style::Ghost,
@@ -899,7 +899,7 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
                 }
             });
         });
-        ui.add_space(14.0);
+        ui.add_space(18.0);
 
         // ---- body
         let free = ui.available_height();
@@ -965,12 +965,18 @@ fn card<R>(
     egui::Frame::new()
         .fill(Color32::WHITE)
         .stroke(Stroke::new(1.0_f32, BORDER))
-        .corner_radius(12.0)
-        .inner_margin(Margin::symmetric(16, 14))
+        .corner_radius(14.0)
+        .shadow(egui::epaint::Shadow {
+            offset: [0, 2],
+            blur: 10,
+            spread: 0,
+            color: Color32::from_black_alpha(10),
+        })
+        .inner_margin(Margin::symmetric(18, 16))
         .show(ui, |ui| {
-            ui.set_width(width - 34.0);
+            ui.set_width(width - 38.0);
             if let Some(h) = height {
-                ui.set_height(h - 30.0);
+                ui.set_height(h - 34.0);
             }
             content(ui)
         })
@@ -1008,6 +1014,14 @@ fn invoice_card(ui: &mut egui::Ui, s: &mut State, app: &AsterApp, w: f32, _now: 
         let unit = (avail - gap * 3.0) / weights.iter().sum::<f32>();
         let widths: Vec<f32> = weights.iter().map(|x| x * unit).collect();
         let submitted = s.submitted;
+
+        ui.label(RichText::new("Invoice details").size(17.0).color(INK));
+        ui.label(
+            RichText::new("Supplier and bill information")
+                .size(12.0)
+                .color(FAINT),
+        );
+        ui.add_space(12.0);
 
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = gap;
@@ -1199,10 +1213,9 @@ fn items_card(ui: &mut egui::Ui, s: &mut State, app: &AsterApp, w: f32, now: f64
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
                 ui.label(
-                    RichText::new("ITEMS & TAXATION")
-                        .size(11.0)
-                        .strong()
-                        .color(PURPLE),
+                    RichText::new("Items & taxation")
+                        .size(17.0)
+                        .color(INK),
                 );
                 ui.label(
                     RichText::new(
@@ -1215,7 +1228,7 @@ fn items_card(ui: &mut egui::Ui, s: &mut State, app: &AsterApp, w: f32, now: f64
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if button(
                     ui,
-                    "＋  Add item",
+                    "Add item",
                     118.0,
                     34.0,
                     Style::Primary,
@@ -1235,7 +1248,7 @@ fn items_card(ui: &mut egui::Ui, s: &mut State, app: &AsterApp, w: f32, now: f64
                 );
             });
         });
-        ui.add_space(10.0);
+        ui.add_space(14.0);
 
         let scroll_last = std::mem::take(&mut s.scroll_to_last);
         let mut remove = None;
@@ -1266,7 +1279,7 @@ fn items_card(ui: &mut egui::Ui, s: &mut State, app: &AsterApp, w: f32, now: f64
             .collect();
         let count = lines.len();
 
-        ui.spacing_mut().item_spacing.y = 10.0;
+        ui.spacing_mut().item_spacing.y = 14.0;
         for (i, line) in lines.iter_mut().enumerate() {
             let ev = line_card(
                 ui,
@@ -1680,6 +1693,7 @@ fn line_card(
 
     ui.scope(|ui| {
         ui.set_opacity(ease_out(t));
+        ui.add_space((1.0 - ease_out(t)) * 12.0);
         let frame = egui::Frame::new()
             .fill(CANVAS)
             .stroke(Stroke::new(
@@ -1690,9 +1704,9 @@ fn line_card(
                     BORDER
                 },
             ))
-            .corner_radius(11.0)
-            .inner_margin(Margin::same(12));
-        frame.show(ui, |ui| {
+            .corner_radius(12.0)
+            .inner_margin(Margin::same(16));
+        let card_rect = frame.show(ui, |ui| {
             ui.set_width(ui.available_width());
             let inner_right = ui.max_rect().right();
             let top = ui.cursor().top();
@@ -1734,13 +1748,7 @@ fn line_card(
                 8.0,
                 mix(Color32::TRANSPARENT, Color32::from_rgb(250, 232, 232), hot),
             );
-            ui.painter().text(
-                rm.center(),
-                egui::Align2::CENTER_CENTER,
-                "✕",
-                FontId::proportional(13.0),
-                mix(FAINT, RED, hot),
-            );
+            paint_icon(ui.painter(), Icon::Cross, rm.center(), mix(FAINT, RED, hot), 0.0);
             if rr.hovered() {
                 ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
             }
@@ -1748,16 +1756,25 @@ fn line_card(
                 ev.remove = true;
             }
 
-            ui.add_space(8.0);
+            ui.add_space(14.0);
 
             // ---- row B: numeric fields on a fixed grid
             let avail = ui.available_width().max(320.0);
-            let per_row: usize = if avail >= 640.0 { 8 } else { 4 };
+            let per_row: usize = if avail >= 900.0 { 8 } else { 4 };
             let weights = [1.5_f32, 1.05, 0.9, 0.8, 1.1, 0.9, 1.1, 1.1];
-            let gap = 8.0;
+            let gap = 12.0;
             for chunk in 0..(8 / per_row) {
                 let ws = &weights[chunk * per_row..(chunk + 1) * per_row];
                 let unit = (avail - gap * (per_row as f32 - 1.0)) / ws.iter().sum::<f32>();
+                if per_row == 4 {
+                    let group = if chunk == 0 {
+                        "Stock received"
+                    } else {
+                        "Pricing"
+                    };
+                    ui.label(RichText::new(group).size(12.5).color(PURPLE));
+                    ui.add_space(2.0);
+                }
                 ui.horizontal_top(|ui| {
                     ui.spacing_mut().item_spacing.x = gap;
                     for (k, weight) in ws.iter().enumerate() {
@@ -1809,11 +1826,11 @@ fn line_card(
                     }
                 });
                 if chunk + 1 < 8 / per_row {
-                    ui.add_space(6.0);
+                    ui.add_space(12.0);
                 }
             }
 
-            ui.add_space(10.0);
+            ui.add_space(14.0);
             line_summary(ui, line, products, duplicate, invoice_ym);
 
             if show_err {
@@ -1826,7 +1843,23 @@ fn line_card(
                     );
                 }
             }
-        });
+        })
+        .response
+        .rect;
+
+        let hover = ctx.animate_bool_with_time(
+            Id::new(("pe_line_hover", line.uid)),
+            ui.rect_contains_pointer(card_rect),
+            anim(&ctx),
+        );
+        if hover > 0.0 && !show_err {
+            ui.painter().rect_stroke(
+                card_rect,
+                12.0,
+                Stroke::new(1.0_f32, PURPLE.gamma_multiply(hover * 0.55)),
+                egui::StrokeKind::Inside,
+            );
+        }
     });
     ev
 }
@@ -1850,7 +1883,7 @@ fn line_field(
             egui::TextEdit::singleline(value)
                 .id(id)
                 .hint_text(hint)
-                .margin(Margin::symmetric(8, 6))
+                .margin(Margin::symmetric(10, 8))
                 .desired_width(width),
         );
         if numeric && *value != before {
@@ -2069,9 +2102,9 @@ fn product_search(
                             ui.painter().rect_filled(r, 7.0, TINT);
                         }
                         let text = if raw_query.is_empty() {
-                            "＋  Create a new product".to_owned()
+                            "+  Create a new product".to_owned()
                         } else {
-                            format!("＋  Create “{raw_query}” as a new product")
+                            format!("+  Create “{raw_query}” as a new product")
                         };
                         paint_text(
                             ui,
@@ -2176,7 +2209,7 @@ fn product_meta(
                 ("No medicine selected yet.", FAINT)
             };
             paint_text(ui, text_rect, text, 11.0, color, false);
-            if link(ui, link_rect, "＋ New product", link_id) {
+            if link(ui, link_rect, "+ New product", link_id) {
                 ev.new_product = Some(line.product_query.trim().to_owned());
             }
         }
@@ -2271,8 +2304,8 @@ fn line_summary(
 }
 
 fn kv(ui: &mut egui::Ui, key: &str, value: &str, color: Color32) {
-    ui.label(RichText::new(key).size(11.5).color(MUTED));
-    ui.label(RichText::new(value).size(13.0).strong().color(color));
+    ui.label(RichText::new(key).size(11.0).color(FAINT));
+    ui.label(RichText::new(value).size(14.5).color(color));
 }
 
 // ------------------------------------------------------------------ footer
@@ -2292,7 +2325,7 @@ fn footer_card(ui: &mut egui::Ui, s: &mut State, app: &mut AsterApp, w: f32, now
         .show(ui, |ui| {
             ui.set_width(w - 34.0);
             ui.set_height(FOOTER_H - 26.0);
-            ui.spacing_mut().item_spacing.y = 6.0;
+            ui.spacing_mut().item_spacing.y = 8.0;
 
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 26.0;
@@ -2310,9 +2343,8 @@ fn footer_card(ui: &mut egui::Ui, s: &mut State, app: &mut AsterApp, w: f32, now
                         );
                         ui.label(
                             RichText::new(money(shown_total))
-                                .size(24.0)
-                                .strong()
-                                .color(PURPLE),
+                                .size(28.0)
+                                .color(PURPLE_DEEP),
                         );
                     });
                 });
@@ -2325,7 +2357,7 @@ fn footer_card(ui: &mut egui::Ui, s: &mut State, app: &mut AsterApp, w: f32, now
                     !s.message.is_empty(),
                     anim(&ctx),
                 );
-                let width = (ui.available_width() - 360.0).max(120.0);
+                let width = (ui.available_width() - 430.0).max(120.0);
                 let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 38.0), Sense::hover());
                 if !s.message.is_empty() {
                     let color = if s.error { RED } else { GREEN };
@@ -2368,7 +2400,7 @@ fn footer_card(ui: &mut egui::Ui, s: &mut State, app: &mut AsterApp, w: f32, now
                     } else {
                         ("Clear all", Style::Ghost)
                     };
-                    if button(ui, label, 136.0, 38.0, style, true, "pe_clear").clicked() {
+                    if button(ui, label, 168.0, 38.0, style, true, "pe_clear").clicked() {
                         if s.confirm_clear
                             || (s.lines.iter().all(LineForm::is_blank)
                                 && s.supplier_invoice_no.is_empty())
@@ -2386,8 +2418,8 @@ fn footer_card(ui: &mut egui::Ui, s: &mut State, app: &mut AsterApp, w: f32, now
 
 fn stat(ui: &mut egui::Ui, title: &str, value: &str) {
     ui.vertical(|ui| {
-        ui.label(RichText::new(title).size(10.0).strong().color(MUTED));
-        ui.label(RichText::new(value).size(15.0).strong().color(INK));
+        ui.label(RichText::new(title).size(10.0).color(FAINT));
+        ui.label(RichText::new(value).size(16.0).color(INK));
     });
 }
 
@@ -2401,10 +2433,9 @@ fn recent_panel(ui: &mut egui::Ui, s: &State, w: f32, h: f32) {
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
                     ui.label(
-                        RichText::new("RECENT PURCHASES")
-                            .size(11.0)
-                            .strong()
-                            .color(PURPLE),
+                        RichText::new("Recent purchases")
+                            .size(17.0)
+                            .color(INK),
                     );
                     ui.label(
                         RichText::new("Latest invoices in this financial year")
@@ -2530,6 +2561,74 @@ fn recent_row(ui: &mut egui::Ui, r: &PurchaseSummary) {
 // ----------------------------------------------------------------- widgets
 
 #[derive(Clone, Copy, PartialEq)]
+enum Icon {
+    Refresh,
+    Plus,
+    Check,
+    Cross,
+    Trash,
+}
+
+fn icon_for(label: &str) -> Option<Icon> {
+    if label.starts_with("Refresh") {
+        Some(Icon::Refresh)
+    } else if label.starts_with("Add") {
+        Some(Icon::Plus)
+    } else if label.starts_with("Post") || label.starts_with("Save") {
+        Some(Icon::Check)
+    } else if label.starts_with("Cancel") {
+        Some(Icon::Cross)
+    } else if label.starts_with("Clear") || label.starts_with("Click again") {
+        Some(Icon::Trash)
+    } else {
+        None
+    }
+}
+
+/// Icons are drawn as lines, so they never depend on what the font contains.
+fn paint_icon(painter: &egui::Painter, icon: Icon, c: Pos2, color: Color32, spin: f32) {
+    let stroke = Stroke::new(1.6_f32, color);
+    let at = |x: f32, y: f32| c + Vec2::new(x, y);
+    let line = |a: Pos2, b: Pos2| {
+        painter.line_segment([a, b], stroke);
+    };
+    match icon {
+        Icon::Plus => {
+            line(at(-5.0, 0.0), at(5.0, 0.0));
+            line(at(0.0, -5.0), at(0.0, 5.0));
+        }
+        Icon::Cross => {
+            line(at(-4.0, -4.0), at(4.0, 4.0));
+            line(at(-4.0, 4.0), at(4.0, -4.0));
+        }
+        Icon::Check => {
+            line(at(-5.0, 0.0), at(-1.5, 3.5));
+            line(at(-1.5, 3.5), at(5.0, -3.5));
+        }
+        Icon::Trash => {
+            line(at(-5.5, -3.5), at(5.5, -3.5));
+            line(at(-2.0, -5.5), at(2.0, -5.5));
+            line(at(-4.0, -3.5), at(-3.0, 5.5));
+            line(at(4.0, -3.5), at(3.0, 5.5));
+            line(at(-3.0, 5.5), at(3.0, 5.5));
+        }
+        Icon::Refresh => {
+            let end = spin + 5.0;
+            let points: Vec<Pos2> = (0..=16)
+                .map(|i| c + Vec2::angled(spin + i as f32 / 16.0 * 5.0) * 5.0)
+                .collect();
+            painter.add(egui::Shape::line(points, stroke));
+            // arrow head at the end of the arc
+            let tip = c + Vec2::angled(end) * 5.0;
+            let back = Vec2::angled(end - std::f32::consts::FRAC_PI_2) * 3.5;
+            let side = Vec2::angled(end) * 2.5;
+            line(tip, tip + back + side);
+            line(tip, tip + back - side);
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
 enum Style {
     Primary,
     Ghost,
@@ -2596,13 +2695,39 @@ fn button(
             egui::StrokeKind::Inside,
         );
     }
-    ui.painter().text(
-        r.center(),
-        egui::Align2::CENTER_CENTER,
-        text,
-        FontId::proportional(13.0),
+    let icon = icon_for(text);
+    let font = FontId::proportional(13.0);
+    let galley = ui.painter().layout_no_wrap(text.to_owned(), font, fg);
+    let icon_space = if icon.is_some() { 20.0 } else { 0.0 };
+    let left = r.center().x - (galley.size().x + icon_space) / 2.0;
+    if let Some(icon) = icon {
+        // the refresh arrow turns while hovered
+        let spin = if icon == Icon::Refresh {
+            t * std::f32::consts::PI
+        } else {
+            0.0
+        };
+        paint_icon(
+            ui.painter(),
+            icon,
+            Pos2::new(left + 6.0, r.center().y),
+            fg,
+            spin,
+        );
+    }
+    ui.painter().galley(
+        Pos2::new(left + icon_space, r.center().y - galley.size().y / 2.0),
+        galley,
         fg,
     );
+    if response.has_focus() {
+        ui.painter().rect_stroke(
+            r.expand(2.0),
+            11.0,
+            Stroke::new(1.5_f32, mix(Color32::WHITE, PURPLE, 0.5)),
+            egui::StrokeKind::Outside,
+        );
+    }
     if enabled && response.hovered() {
         ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
     }
