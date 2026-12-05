@@ -3187,7 +3187,7 @@ impl Database {
         &self,
         year: i32,
         draft: &SalesInvoiceDraft,
-    ) -> Result<String, String> {
+    ) -> Result<(i64, String), String> {
         if draft.customer_id <= 0 {
             return Err("Select a customer.".into());
         }
@@ -3751,7 +3751,7 @@ impl Database {
         }
         tx.commit()
             .map_err(|e| format!("Commit invoice and stock: {e}"))?;
-        Ok(invoice_no)
+        Ok((invoice_id, invoice_no))
     }
 
     pub(crate) fn set_customer_active(

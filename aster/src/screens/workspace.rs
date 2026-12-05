@@ -193,6 +193,16 @@ fn reveal(ui: &mut egui::Ui, key: &'static str, index: usize, content: impl FnOn
 
 impl AsterApp {
     pub(crate) fn show_main(&mut self, ctx: &egui::Context) {
+        if let Some(result) = self.invoice_export.poll() {
+            self.profile_message = match result {
+                Ok(message) => format!("Invoice documents saved successfully. {message}"),
+                Err(error) => format!("Invoice document generation failed: {error}"),
+            };
+        }
+        if self.invoice_export.is_running() {
+            ctx.request_repaint_after(Duration::from_millis(150));
+        }
+
         ctx.data_mut(|d| {
             d.insert_temp(
                 Id::new("aster_anim_time"),
@@ -1976,13 +1986,18 @@ fn show_toast(ctx: &egui::Context, app: &mut AsterApp) {
         ctx.data_mut(|d| d.insert_temp(state_id, state.clone()));
     }
     let elapsed = (now - state.1) as f32;
-    let duration = 4.5_f32;
+    let can_retry = app.invoice_export.can_retry();
+    let duration = if can_retry { 12.0_f32 } else { 4.5_f32 };
     if elapsed > duration {
         app.profile_message.clear();
         return;
     }
     let fade_in = (elapsed / 0.25).clamp(0.0, 1.0);
-    let fade_out = ((duration - elapsed) / 0.4).clamp(0.0, 1.0);
+    let fade_out = if can_retry {
+        1.0
+    } else {
+        ((duration - elapsed) / 0.4).clamp(0.0, 1.0)
+    };
     let t = fade_in.min(fade_out);
     let eased = 1.0 - (1.0 - fade_in).powi(3);
     if anim(ctx) == 0.0 {
@@ -2013,7 +2028,7 @@ fn show_toast(ctx: &egui::Context, app: &mut AsterApp) {
             egui::Align2::RIGHT_BOTTOM,
             Vec2::new(-28.0, -(STATUS_HEIGHT + 22.0) + slide),
         )
-        .interactable(false)
+        .interactable(can_retry)
         .show(ctx, |ui| {
             ui.set_opacity(t);
             egui::Frame::new()
@@ -2027,6 +2042,11 @@ fn show_toast(ctx: &egui::Context, app: &mut AsterApp) {
                         let (dot, _) = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover());
                         ui.painter().circle_filled(dot.center(), 4.0, text);
                         ui.label(RichText::new(&app.profile_message).size(13.0).color(text));
+                        if can_retry && ui.button("Retry").clicked() {
+                            app.invoice_export.retry();
+                            app.profile_message =
+                                "Retrying invoice document generation…".to_owned();
+                        }
                     });
                 });
         });

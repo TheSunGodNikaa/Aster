@@ -413,7 +413,7 @@ fn load_products(app: &AsterApp, state: &mut SalesState) {
     }
 }
 
-fn post_invoice(app: &AsterApp, state: &SalesState) -> Result<String, String> {
+fn post_invoice(app: &AsterApp, state: &SalesState) -> Result<(i64, String), String> {
     let (Some(db), Some(customer)) = (app.db.as_ref(), state.selected_customer.as_ref()) else {
         return Err("Database is not available or the customer selection is missing.".to_owned());
     };
@@ -452,7 +452,6 @@ fn post_invoice(app: &AsterApp, state: &SalesState) -> Result<String, String> {
     };
 
     db.post_sales_invoice(state.year, &draft)
-        .map(|invoice_no| invoice_no.to_string())
 }
 
 // ---------------------------------------------------------------------------
@@ -1964,7 +1963,7 @@ fn show_payment(ui: &mut egui::Ui, state: &mut SalesState) {
 }
 
 /// Total and actions. Stays on screen in the two-column layout.
-fn show_dock(ui: &mut egui::Ui, app: &AsterApp, state: &mut SalesState) {
+fn show_dock(ui: &mut egui::Ui, app: &mut AsterApp, state: &mut SalesState) {
     let now = ui.input(|i| i.time);
 
     egui::Frame::new()
@@ -1990,12 +1989,13 @@ fn show_dock(ui: &mut egui::Ui, app: &AsterApp, state: &mut SalesState) {
             ui.add_space(8.0);
 
             let problems = state.problems();
-            let ready = problems.is_empty() && app.db.is_some();
+            let export_running = app.invoice_export.is_running();
+            let ready = problems.is_empty() && app.db.is_some() && !app.invoice_export.has_pending();
             let width = ui.available_width();
 
             if button(
                 ui,
-                "Post invoice",
+                if export_running { "Generating invoice files…" } else { "Post invoice" },
                 ButtonKind::Primary,
                 Vec2::new(width, 44.0),
                 ready,
@@ -2003,7 +2003,7 @@ fn show_dock(ui: &mut egui::Ui, app: &AsterApp, state: &mut SalesState) {
             .clicked()
             {
                 match post_invoice(app, state) {
-                    Ok(invoice_no) => {
+                    Ok((invoice_id, invoice_no)) => {
                         state.lines.clear();
                         state.removed = None;
                         state.amount_received.clear();
@@ -2011,19 +2011,61 @@ fn show_dock(ui: &mut egui::Ui, app: &AsterApp, state: &mut SalesState) {
                         state.notes.clear();
                         state.product.loaded_for = None;
                         state.last_posted = invoice_no.clone();
-                        state.notify(
-                            ToastKind::Success,
-                            format!(
-                                "Invoice {invoice_no} posted. Stock and payment were recorded."
-                            ),
-                            now,
-                        );
+                        let export_request = app
+                            .db
+                            .as_ref()
+                            .ok_or_else(|| "Database is unavailable after posting.".to_owned())
+                            .and_then(|db| db.sales_invoice_detail(state.year, invoice_id));
+                        match export_request {
+                            Ok(detail) => {
+                                app.invoice_export.start(
+                                    crate::invoice_export::InvoiceExportRequest {
+                                        year: state.year,
+                                        invoice: detail,
+                                    },
+                                );
+                                app.profile_message.clear();
+                                state.notify(
+                                    ToastKind::Success,
+                                    format!("Invoice {invoice_no} posted. Generating documents…"),
+                                    now,
+                                );
+                            }
+                            Err(error) => {
+                                app.profile_message = format!(
+                                    "Invoice {invoice_no} was posted, but its document snapshot could not be loaded: {error}"
+                                );
+                                state.notify(
+                                    ToastKind::Error,
+                                    format!("Invoice {invoice_no} posted, but document generation could not start."),
+                                    now,
+                                );
+                            }
+                        }
                     }
                     Err(error) => state.notify(ToastKind::Error, error, now),
                 }
             }
 
             ui.add_space(6.0);
+            if export_running {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(RichText::new("Creating the Excel workbook and PDF in the background…")
+                        .size(11.0)
+                        .color(PURPLE));
+                });
+            } else if app.invoice_export.can_retry() {
+                ui.label(
+                    RichText::new("Document export needs attention. Retry it before posting another invoice.")
+                        .size(11.0)
+                        .color(RED),
+                );
+                if ui.button("Retry document export").clicked() {
+                    app.invoice_export.retry();
+                    app.profile_message = "Retrying invoice document generation…".to_owned();
+                }
+            }
 
             if app.db.is_none() {
                 ui.label(
