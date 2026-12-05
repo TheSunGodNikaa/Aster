@@ -1,7 +1,8 @@
 use crate::app::AsterApp;
 use crate::utils::currency::format_inr;
 use eframe::egui::{
-    self, Align, Color32, CornerRadius, Id, Label, Layout, RichText, ScrollArea, Sense, Stroke,
+    self, Align, Align2, Color32, CornerRadius, FontId, Id, Label, Layout, Margin, Pos2, Rect,
+    Response, RichText, ScrollArea, Sense, Shape, Stroke, Vec2,
 };
 use rusqlite::{Connection, Row, params};
 use std::cmp::Ordering;
@@ -304,6 +305,12 @@ struct ReportState {
     picker_anchor: Option<egui::Rect>,
     picker_year: i32,
     picker_month: u32,
+    // animation clocks
+    generation: u64,
+    shown_generation: u64,
+    opened_at: f64,
+    data_at: f64,
+    last_pass: u64,
 }
 
 impl ReportState {
@@ -339,62 +346,285 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
         load_report(app, &mut state);
     }
 
-    draw_header(ui, app, &mut state);
-    ui.add_space(14.0);
-    draw_report_selector(ui, app, &mut state);
-    ui.add_space(12.0);
-    draw_filters(ui, app, &mut state);
-    ui.add_space(14.0);
-
-    if state.error.is_some() {
-        draw_error(ui, app, &mut state);
-    } else {
-        draw_metrics(ui, &state);
-        draw_breakdown(ui, &state);
-        ui.add_space(16.0);
-        draw_table(ui, &mut state);
+    // Two animation clocks: one for opening the screen, one for fresh data.
+    let now = ui.input(|i| i.time);
+    let pass = ui.ctx().cumulative_pass_nr();
+    if state.last_pass == 0 || pass > state.last_pass + 1 {
+        state.opened_at = now;
+        state.data_at = now;
+    }
+    state.last_pass = pass;
+    if state.generation != state.shown_generation {
+        state.shown_generation = state.generation;
+        state.data_at = now;
     }
 
-    ui.add_space(24.0);
+    // No ScrollArea here: the app already scrolls this screen.
+    ui.scope(|ui| {
+        ui.set_width(ui.available_width() - 10.0);
+        ui.spacing_mut().item_spacing = Vec2::new(10.0, 8.0);
+        let opened = state.opened_at;
+
+        reveal(ui, opened, 0, |ui| draw_header(ui, app, &mut state));
+        ui.add_space(SECTION_GAP);
+        reveal(ui, opened, 1, |ui| {
+            draw_report_selector(ui, app, &mut state)
+        });
+        ui.add_space(14.0);
+        reveal(ui, opened, 2, |ui| draw_filters(ui, app, &mut state));
+        ui.add_space(SECTION_GAP);
+
+        let data = state.data_at;
+        if state.error.is_some() {
+            reveal(ui, data, 0, |ui| draw_error(ui, app, &mut state));
+        } else {
+            reveal(ui, data, 1, |ui| draw_metrics(ui, &state));
+            reveal(ui, data, 2, |ui| draw_breakdown(ui, &state));
+            ui.add_space(SECTION_GAP);
+            reveal(ui, data, 3, |ui| draw_table(ui, &mut state));
+        }
+
+        ui.add_space(32.0);
+    });
 
     ui.ctx().data_mut(|data| data.insert_temp(id, state));
 }
+
 // ───────────────────────────── ui helpers ─────────────────────────────
+
+const SECTION_GAP: f32 = 18.0;
+const FAINT: Color32 = Color32::from_rgb(138, 132, 150);
+const SURFACE: Color32 = Color32::from_rgb(249, 248, 252);
+const SERIES: [Color32; 6] = [
+    PURPLE,
+    BLUE,
+    GREEN,
+    AMBER,
+    Color32::from_rgb(172, 70, 128),
+    Color32::from_rgb(32, 132, 140),
+];
+
+fn ease(t: f32) -> f32 {
+    1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3)
+}
+
+/// Eased 0..1 since `start`, repainting until finished.
+fn progress(ui: &egui::Ui, start: f64, duration: f64) -> f32 {
+    let t = ((ui.input(|i| i.time) - start) / duration).clamp(0.0, 1.0) as f32;
+    if t < 1.0 {
+        ui.ctx().request_repaint();
+    }
+    ease(t)
+}
+
+fn reveal(ui: &mut egui::Ui, start: f64, order: usize, add: impl FnOnce(&mut egui::Ui)) {
+    let t = progress(ui, start + order as f64 * 0.06, 0.3);
+    ui.scope(|ui| {
+        ui.set_opacity(t);
+        ui.add_space((1.0 - t) * 12.0);
+        add(ui);
+    });
+}
+
+fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
+    let f = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t.clamp(0.0, 1.0)).round() as u8;
+    Color32::from_rgb(f(a.r(), b.r()), f(a.g(), b.g()), f(a.b(), b.b()))
+}
 
 fn card(ui: &egui::Ui, margin: f32) -> egui::Frame {
     egui::Frame::group(ui.style())
         .fill(WHITE)
         .stroke(Stroke::new(1.0_f32, BORDER))
-        .corner_radius(CornerRadius::same(12))
+        .corner_radius(CornerRadius::same(14))
+        .shadow(egui::epaint::Shadow {
+            offset: [0, 2],
+            blur: 12,
+            spread: 0,
+            color: Color32::from_black_alpha(10),
+        })
         .inner_margin(margin)
 }
 
-fn primary_button(text: &str) -> impl egui::Widget {
-    egui::Button::new(RichText::new(text).size(12.5).strong().color(WHITE))
-        .fill(PURPLE)
-        .stroke(Stroke::new(1.0_f32, PURPLE))
-        .corner_radius(CornerRadius::same(8))
-        .min_size(egui::vec2(0.0, 30.0))
+/// One line of text, truncated with an ellipsis.
+fn paint_line(
+    painter: &egui::Painter,
+    pos: Pos2,
+    align: Align2,
+    text: &str,
+    size: f32,
+    color: Color32,
+    max_width: f32,
+) {
+    let mut job = egui::text::LayoutJob::single_section(
+        text.to_owned(),
+        egui::TextFormat {
+            font_id: FontId::proportional(size),
+            color,
+            ..Default::default()
+        },
+    );
+    job.wrap.max_width = max_width.max(12.0);
+    job.wrap.max_rows = 1;
+    job.wrap.break_anywhere = true;
+    let galley = painter.layout_job(job);
+    let rect = align.anchor_size(pos, galley.size());
+    painter.galley(rect.min, galley, color);
 }
 
-fn secondary_button(text: &str) -> impl egui::Widget {
-    egui::Button::new(RichText::new(text).size(12.5).color(INK))
-        .fill(WHITE)
-        .stroke(Stroke::new(1.0_f32, BORDER))
-        .corner_radius(CornerRadius::same(8))
-        .min_size(egui::vec2(0.0, 30.0))
+#[derive(Clone, Copy, PartialEq)]
+enum Icon {
+    None,
+    Refresh,
+    Download,
+    Close,
+    Left,
+    Right,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Look {
+    Primary,
+    Secondary,
+    Chip(bool),
+}
+
+fn paint_icon(painter: &egui::Painter, icon: Icon, c: Pos2, color: Color32, hover: f32) {
+    let stroke = Stroke::new(1.6_f32, color);
+    let line = |a: (f32, f32), b: (f32, f32)| {
+        painter.line_segment([c + Vec2::new(a.0, a.1), c + Vec2::new(b.0, b.1)], stroke);
+    };
+    match icon {
+        Icon::None => {}
+        Icon::Close => {
+            line((-4.0, -4.0), (4.0, 4.0));
+            line((-4.0, 4.0), (4.0, -4.0));
+        }
+        Icon::Left => {
+            line((2.0, -4.0), (-2.0, 0.0));
+            line((-2.0, 0.0), (2.0, 4.0));
+        }
+        Icon::Right => {
+            line((-2.0, -4.0), (2.0, 0.0));
+            line((2.0, 0.0), (-2.0, 4.0));
+        }
+        Icon::Download => {
+            let y = hover * 1.5;
+            line((0.0, -6.0 + y), (0.0, 2.0 + y));
+            line((-3.5, -1.5 + y), (0.0, 2.0 + y));
+            line((3.5, -1.5 + y), (0.0, 2.0 + y));
+            line((-5.5, 6.0), (5.5, 6.0));
+        }
+        Icon::Refresh => {
+            let spin = hover * std::f32::consts::PI;
+            let points = arc_points(c, 5.0, spin, spin + 5.0);
+            painter.add(Shape::line(points, stroke));
+            let end = spin + 5.0;
+            let tip = c + Vec2::angled(end) * 5.0;
+            let back = Vec2::angled(end - std::f32::consts::FRAC_PI_2) * 3.5;
+            let side = Vec2::angled(end) * 2.5;
+            painter.line_segment([tip, tip + back + side], stroke);
+            painter.line_segment([tip, tip + back - side], stroke);
+        }
+    }
+}
+
+fn action(ui: &mut egui::Ui, label: &str, icon: Icon, look: Look, enabled: bool) -> Response {
+    let height = if matches!(look, Look::Chip(_)) {
+        30.0
+    } else {
+        36.0
+    };
+    let font = FontId::proportional(13.0);
+    let text_w = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), font.clone(), INK)
+        .size()
+        .x;
+    let icon_w = match (icon == Icon::None, label.is_empty()) {
+        (true, _) => 0.0,
+        (false, true) => 12.0,
+        (false, false) => 20.0,
+    };
+    let width = (text_w + icon_w + 28.0).max(height);
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), sense);
+    let t = ui.ctx().animate_bool_with_time(
+        response.id.with("hover"),
+        enabled && response.hovered(),
+        0.14,
+    );
+    let dark = Color32::from_rgb(70, 47, 112);
+    let (fill, border, mut fg) = match look {
+        Look::Primary => (mix(PURPLE, dark, t), mix(PURPLE, dark, t), WHITE),
+        Look::Chip(true) => (PURPLE, PURPLE, WHITE),
+        _ => (
+            mix(WHITE, PURPLE_TINT, t),
+            mix(BORDER, PURPLE, t * 0.6),
+            INK,
+        ),
+    };
+    if !enabled {
+        fg = mix(fg, WHITE, 0.55);
+    }
+    let draw = if enabled && response.is_pointer_button_down_on() {
+        rect.shrink(1.0)
+    } else {
+        rect
+    };
+    let radius = CornerRadius::same(if matches!(look, Look::Chip(_)) { 15 } else { 9 });
+    ui.painter().rect_filled(draw, radius, fill);
+    ui.painter().rect_stroke(
+        draw,
+        radius,
+        Stroke::new(
+            if response.has_focus() {
+                2.0_f32
+            } else {
+                1.0_f32
+            },
+            border,
+        ),
+        egui::StrokeKind::Inside,
+    );
+    let left = draw.center().x - (text_w + icon_w) / 2.0;
+    paint_icon(
+        ui.painter(),
+        icon,
+        Pos2::new(left + 6.0, draw.center().y),
+        fg,
+        t,
+    );
+    ui.painter().text(
+        Pos2::new(left + icon_w, draw.center().y),
+        Align2::LEFT_CENTER,
+        label,
+        font,
+        fg,
+    );
+    if enabled {
+        response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        response
+    }
+}
+
+// Also used by the date picker.
 fn chip(ui: &mut egui::Ui, text: &str) -> bool {
-    ui.add(
-        egui::Button::new(RichText::new(text).size(12.0).strong().color(PURPLE))
-            .fill(PURPLE_TINT)
-            .stroke(Stroke::NONE)
-            .corner_radius(CornerRadius::same(12))
-            .min_size(egui::vec2(0.0, 26.0)),
-    )
-    .clicked()
+    action(ui, text, Icon::None, Look::Chip(false), true).clicked()
 }
+
+fn arc_points(center: Pos2, radius: f32, a0: f32, a1: f32) -> Vec<Pos2> {
+    let steps = (((a1 - a0).abs() * radius) / 3.0).ceil().max(2.0) as usize;
+    (0..=steps)
+        .map(|k| center + Vec2::angled(a0 + (a1 - a0) * k as f32 / steps as f32) * radius)
+        .collect()
+}
+
+// ───────────────────────────── sections ─────────────────────────────
 
 fn draw_header(ui: &mut egui::Ui, app: &AsterApp, state: &mut ReportState) {
     ui.horizontal(|ui| {
@@ -402,11 +632,10 @@ fn draw_header(ui: &mut egui::Ui, app: &AsterApp, state: &mut ReportState) {
             ui.label(
                 RichText::new("BUSINESS INTELLIGENCE")
                     .size(11.0)
-                    .strong()
                     .color(PURPLE),
             );
-            ui.add_space(3.0);
-            ui.heading(RichText::new("Reports").size(28.0).color(INK).strong());
+            ui.add_space(2.0);
+            ui.label(RichText::new("Reports").size(30.0).color(INK));
             ui.label(
                 RichText::new(format!(
                     "Financial year {}–{}  ·  {}",
@@ -415,12 +644,12 @@ fn draw_header(ui: &mut egui::Ui, app: &AsterApp, state: &mut ReportState) {
                     state.kind.description()
                 ))
                 .size(12.5)
-                .color(MUTED),
+                .color(FAINT),
             );
         });
 
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if ui.add(primary_button("Export CSV")).clicked() {
+            if action(ui, "Export CSV", Icon::Download, Look::Primary, true).clicked() {
                 match export_csv(state) {
                     Ok(path) => {
                         state.notice = format!("Exported to {path}");
@@ -432,88 +661,133 @@ fn draw_header(ui: &mut egui::Ui, app: &AsterApp, state: &mut ReportState) {
                     }
                 }
             }
-            ui.add_space(6.0);
-            if ui.add(secondary_button("↻  Refresh")).clicked() {
+            if action(ui, "Refresh", Icon::Refresh, Look::Secondary, true).clicked() {
                 load_report(app, state);
             }
         });
     });
 
     if !state.notice.is_empty() {
-        ui.add_space(6.0);
-        let (color, prefix) = if state.notice_is_error {
-            (RED, "!")
+        ui.add_space(8.0);
+        let (color, fill) = if state.notice_is_error {
+            (RED, RED_TINT)
         } else {
-            (GREEN, "✓")
+            (GREEN, Color32::from_rgb(232, 245, 238))
         };
-        ui.label(
-            RichText::new(format!("{prefix}  {}", state.notice))
-                .size(12.0)
-                .color(color),
-        );
+        let mut dismiss = false;
+        egui::Frame::new()
+            .fill(fill)
+            .corner_radius(CornerRadius::same(10))
+            .inner_margin(Margin::symmetric(14, 6))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(&state.notice).size(12.5).color(color));
+                    dismiss = action(ui, "", Icon::Close, Look::Chip(false), true).clicked();
+                });
+            });
+        if dismiss {
+            state.notice.clear();
+        }
     }
 }
 
 fn draw_report_selector(ui: &mut egui::Ui, app: &AsterApp, state: &mut ReportState) {
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing.x = 6.0;
-        for kind in ReportKind::ALL {
-            let selected = state.kind == kind;
-            let button = egui::Button::new(
-                RichText::new(kind.title())
-                    .size(12.5)
-                    .strong()
-                    .color(if selected { WHITE } else { INK }),
-            )
-            .fill(if selected { PURPLE } else { WHITE })
-            .stroke(Stroke::new(1.0_f32, if selected { PURPLE } else { BORDER }))
-            .corner_radius(CornerRadius::same(16))
-            .min_size(egui::vec2(0.0, 30.0));
+    let mut chosen = None;
+    egui::Frame::new()
+        .fill(PURPLE_TINT)
+        .corner_radius(CornerRadius::same(12))
+        .inner_margin(Margin::same(5))
+        .show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
+                for kind in ReportKind::ALL {
+                    let selected = state.kind == kind;
+                    let (rect, response) =
+                        ui.allocate_exact_size(Vec2::new(124.0, 36.0), Sense::click());
+                    let on = ui.ctx().animate_bool_with_time(
+                        Id::new(("rep_tab_on", kind.slug())),
+                        selected,
+                        0.2,
+                    );
+                    let hover =
+                        ui.ctx()
+                            .animate_bool_with_time(response.id, response.hovered(), 0.14);
+                    let fill = mix(mix(PURPLE_TINT, WHITE, hover * 0.6), WHITE, on);
+                    ui.painter().rect_filled(rect, CornerRadius::same(9), fill);
+                    if on > 0.0 {
+                        let bar = Rect::from_center_size(
+                            Pos2::new(rect.center().x, rect.bottom() - 4.0),
+                            Vec2::new(36.0 * on, 3.0),
+                        );
+                        ui.painter().rect_filled(bar, CornerRadius::same(2), PURPLE);
+                    }
+                    ui.painter().text(
+                        rect.center(),
+                        Align2::CENTER_CENTER,
+                        kind.title(),
+                        FontId::proportional(13.0),
+                        if selected { PURPLE } else { MUTED },
+                    );
+                    let response = response
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .on_hover_text(kind.description());
+                    if response.clicked() && !selected {
+                        chosen = Some(kind);
+                    }
+                }
+            });
+        });
 
-            if ui.add(button).on_hover_text(kind.description()).clicked() && state.kind != kind {
-                state.kind = kind;
-                state.search.clear();
-                state.sort_col = None;
-                state.sort_desc = false;
-                load_report(app, state);
-            }
-        }
-    });
+    if let Some(kind) = chosen {
+        state.kind = kind;
+        state.search.clear();
+        state.sort_col = None;
+        state.sort_desc = false;
+        load_report(app, state);
+    }
 }
 
 fn draw_filters(ui: &mut egui::Ui, app: &AsterApp, state: &mut ReportState) {
     let fy = state.year;
     let mut preset: Option<(String, String)> = None;
 
-    card(ui, 12.0).show(ui, |ui| {
+    card(ui, 18.0).show(ui, |ui| {
         ui.set_min_width(ui.available_width());
+        let current = (state.from_date.clone(), state.to_date.clone());
+
+        ui.label(RichText::new("Period").size(15.0).color(INK));
+        ui.add_space(6.0);
 
         ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new("PERIOD").size(10.5).strong().color(MUTED));
-            if chip(ui, "Full year") {
-                preset = Some(fy_range(fy));
+            let full = fy_range(fy);
+            let look = Look::Chip(current == full);
+            if action(ui, "Full year", Icon::None, look, true).clicked() {
+                preset = Some(full);
             }
             for (index, label) in ["Q1", "Q2", "Q3", "Q4"].iter().enumerate() {
-                if chip(ui, label) {
-                    preset = Some(quarter_range(fy, index));
+                let range = quarter_range(fy, index);
+                let look = Look::Chip(current == range);
+                if action(ui, label, Icon::None, look, true).clicked() {
+                    preset = Some(range);
                 }
             }
+            let month_name = FY_MONTHS
+                .iter()
+                .find(|(_, m)| month_range(fy, *m) == current)
+                .map_or("Month", |(name, _)| *name);
             egui::ComboBox::from_id_salt("aster_reports_month")
-                .selected_text("Month")
-                .width(110.0)
+                .selected_text(month_name)
+                .width(120.0)
                 .show_ui(ui, |ui| {
                     for (name, month) in FY_MONTHS {
-                        if ui.selectable_label(false, name).clicked() {
+                        if ui.selectable_label(month_name == name, name).clicked() {
                             preset = Some(month_range(fy, month));
                         }
                     }
                 });
-        });
 
-        ui.add_space(8.0);
-
-        ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new("From").size(12.0).color(MUTED));
+            ui.add_space(18.0);
+            ui.label(RichText::new("From").size(12.0).color(FAINT));
             let from_btn = date_button(
                 ui,
                 &state.from_text,
@@ -522,30 +796,16 @@ fn draw_filters(ui: &mut egui::Ui, app: &AsterApp, state: &mut ReportState) {
             if from_btn.clicked() {
                 open_picker(state, PickerTarget::From, from_btn.rect);
             }
-
-            ui.add_space(4.0);
-            ui.label(RichText::new("To").size(12.0).color(MUTED));
+            ui.label(RichText::new("To").size(12.0).color(FAINT));
             let to_btn = date_button(ui, &state.to_text, state.picker == Some(PickerTarget::To));
             if to_btn.clicked() {
                 open_picker(state, PickerTarget::To, to_btn.rect);
             }
-
-            ui.separator();
-
-            ui.label(RichText::new("Search").size(12.0).color(MUTED));
-            let search = ui.add(
-                egui::TextEdit::singleline(&mut state.search)
-                    .desired_width(210.0)
-                    .hint_text("Filter rows in this report"),
-            );
-            if search.changed() {
-                state.page = 0;
-            }
-            if !state.search.is_empty()
-                && ui.small_button("✕").on_hover_text("Clear search").clicked()
-            {
-                state.search.clear();
-                state.page = 0;
+            // keep the calendar attached to its button while scrolling
+            match state.picker {
+                Some(PickerTarget::From) => state.picker_anchor = Some(from_btn.rect),
+                Some(PickerTarget::To) => state.picker_anchor = Some(to_btn.rect),
+                None => {}
             }
         });
 
@@ -559,8 +819,8 @@ fn draw_filters(ui: &mut egui::Ui, app: &AsterApp, state: &mut ReportState) {
             _ => None,
         };
         if let Some(note) = note {
-            ui.add_space(4.0);
-            ui.label(RichText::new(note).size(11.0).color(MUTED));
+            ui.add_space(6.0);
+            ui.label(RichText::new(note).size(11.5).color(FAINT));
         }
     });
 
@@ -598,23 +858,20 @@ fn draw_filters(ui: &mut egui::Ui, app: &AsterApp, state: &mut ReportState) {
 fn draw_error(ui: &mut egui::Ui, app: &AsterApp, state: &mut ReportState) {
     let mut retry = false;
 
-    egui::Frame::group(ui.style())
+    card(ui, 20.0)
         .fill(RED_TINT)
         .stroke(Stroke::new(1.0_f32, RED_BORDER))
-        .corner_radius(CornerRadius::same(12))
-        .inner_margin(16.0)
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             ui.label(
                 RichText::new("Unable to load this report")
-                    .size(15.0)
-                    .strong()
+                    .size(17.0)
                     .color(RED),
             );
-            ui.add_space(4.0);
+            ui.add_space(6.0);
 
             if let Some(error) = &state.error {
-                ui.label(RichText::new(&error.summary).size(12.5).color(INK));
+                ui.label(RichText::new(&error.summary).size(13.0).color(INK));
                 if !error.detail.is_empty() {
                     ui.add_space(6.0);
                     egui::CollapsingHeader::new(
@@ -635,10 +892,8 @@ fn draw_error(ui: &mut egui::Ui, app: &AsterApp, state: &mut ReportState) {
                 }
             }
 
-            ui.add_space(10.0);
-            if ui.add(primary_button("Try again")).clicked() {
-                retry = true;
-            }
+            ui.add_space(12.0);
+            retry = action(ui, "Try again", Icon::Refresh, Look::Primary, true).clicked();
         });
 
     if retry {
@@ -647,36 +902,50 @@ fn draw_error(ui: &mut egui::Ui, app: &AsterApp, state: &mut ReportState) {
 }
 
 fn draw_metrics(ui: &mut egui::Ui, state: &ReportState) {
-    let count = state.metrics.len();
-    if count == 0 {
+    if state.metrics.is_empty() {
         return;
     }
+    let per_row = if ui.available_width() >= 900.0 {
+        state.metrics.len()
+    } else {
+        2
+    };
 
-    ui.columns(count, |columns| {
-        for (metric, column) in state.metrics.iter().zip(columns.iter_mut()) {
-            card(column, 14.0).show(column, |ui| {
-                ui.set_min_width(ui.available_width());
-                ui.set_min_height(88.0);
+    for chunk in state.metrics.chunks(per_row) {
+        ui.columns(per_row, |columns| {
+            for (metric, column) in chunk.iter().zip(columns.iter_mut()) {
+                let rect = card(column, 18.0)
+                    .show(column, |ui| {
+                        ui.set_min_width(ui.available_width());
+                        ui.set_min_height(86.0);
+                        ui.label(RichText::new(&metric.label).size(12.0).color(MUTED));
+                        ui.add_space(6.0);
+                        ui.label(RichText::new(&metric.value).size(26.0).color(INK));
+                        ui.add_space(2.0);
+                        ui.label(RichText::new(&metric.note).size(11.0).color(FAINT));
+                    })
+                    .response
+                    .rect;
 
-                let (bar, _) = ui.allocate_exact_size(egui::vec2(28.0, 3.0), Sense::hover());
-                ui.painter()
-                    .rect_filled(bar, CornerRadius::same(2), metric.accent);
-                ui.add_space(6.0);
-
-                ui.label(
-                    RichText::new(metric.label.to_uppercase())
-                        .size(10.5)
-                        .strong()
-                        .color(MUTED),
+                // accent stripe that grows on hover
+                let t = column.ctx().animate_bool_with_time(
+                    Id::new(("rep_metric", &metric.label)),
+                    column.rect_contains_pointer(rect),
+                    0.18,
                 );
-                ui.add_space(2.0);
-                ui.label(RichText::new(&metric.value).size(22.0).strong().color(INK));
-                if !metric.note.is_empty() {
-                    ui.label(RichText::new(&metric.note).size(11.0).color(MUTED));
-                }
-            });
-        }
-    });
+                let height = 28.0 + (rect.height() - 56.0).max(0.0) * t;
+                column.painter().rect_filled(
+                    Rect::from_center_size(
+                        Pos2::new(rect.left() + 2.5, rect.center().y),
+                        Vec2::new(4.0, height),
+                    ),
+                    CornerRadius::same(2),
+                    metric.accent,
+                );
+            }
+        });
+        ui.add_space(4.0);
+    }
 }
 
 fn draw_breakdown(ui: &mut egui::Ui, state: &ReportState) {
@@ -687,82 +956,298 @@ fn draw_breakdown(ui: &mut egui::Ui, state: &ReportState) {
         return;
     }
 
-    ui.add_space(14.0);
-    card(ui, 14.0).show(ui, |ui| {
+    ui.add_space(SECTION_GAP - 4.0);
+    card(ui, 22.0).show(ui, |ui| {
         ui.set_min_width(ui.available_width());
+        ui.label(RichText::new(&breakdown.title).size(18.0).color(INK));
         ui.label(
-            RichText::new(&breakdown.title)
-                .size(14.0)
-                .strong()
-                .color(INK),
+            RichText::new("Hover to see each share")
+                .size(11.5)
+                .color(FAINT),
         );
-        ui.add_space(10.0);
+        ui.add_space(16.0);
 
-        let max = breakdown
-            .items
-            .iter()
-            .map(|item| item.1)
-            .max()
-            .unwrap_or(1)
-            .max(1);
+        if breakdown.total <= 0 {
+            ui.label(
+                RichText::new("Nothing to chart for this period.")
+                    .size(13.0)
+                    .color(MUTED),
+            );
+            return;
+        }
 
-        for (name, value) in &breakdown.items {
-            let share = if breakdown.total > 0 {
-                *value as f64 * 100.0 / breakdown.total as f64
-            } else {
-                0.0
-            };
-
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(name).size(12.0).color(INK));
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.label(
-                        RichText::new(format!("{}   ·   {:.1}%", money(*value), share))
-                            .size(11.5)
-                            .color(MUTED),
-                    );
-                });
-            });
-
-            let (track, _) =
-                ui.allocate_exact_size(egui::vec2(ui.available_width(), 6.0), Sense::hover());
-            ui.painter()
-                .rect_filled(track, CornerRadius::same(3), PURPLE_TINT);
-            if *value > 0 {
-                let fraction = (*value as f32 / max as f32).clamp(0.015, 1.0);
-                let mut fill = track;
-                fill.set_width(track.width() * fraction);
-                ui.painter()
-                    .rect_filled(fill, CornerRadius::same(3), PURPLE);
-            }
-            ui.add_space(8.0);
+        let grow = progress(ui, state.data_at + 0.15, 0.8);
+        if state.kind == ReportKind::Receivables {
+            column_chart(ui, breakdown, grow);
+        } else {
+            donut_chart(ui, breakdown, grow);
         }
     });
 }
 
-fn draw_cell(ui: &mut egui::Ui, cell: &Cell, kind: ColKind) {
-    let mut text = RichText::new(&cell.text)
-        .size(12.0)
-        .color(cell.tone.color());
-    if cell.tone != Tone::Normal && cell.tone != Tone::Muted {
-        text = text.strong();
-    }
-    if kind.right_aligned() {
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.set_min_width(kind.min_width());
-            ui.label(text);
-        });
-    } else {
-        ui.label(text);
+/// Ageing buckets are ordered, so they read best as columns.
+fn column_chart(ui: &mut egui::Ui, data: &Breakdown, grow: f32) {
+    let (rect, response) =
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), 250.0), Sense::hover());
+    let max = data.items.iter().map(|i| i.1).max().unwrap_or(1).max(1) as f32;
+    let slot = rect.width() / data.items.len() as f32;
+    let base = rect.bottom() - 42.0;
+    let plot_h = base - rect.top() - 24.0;
+    let painter = ui.painter();
+    painter.hline(rect.x_range(), base, Stroke::new(1.0_f32, BORDER));
+
+    for (i, (name, value)) in data.items.iter().enumerate() {
+        let color = match name.as_str() {
+            "0–30 days" => GREEN,
+            "31–60 days" => AMBER,
+            "61–90 days" => Color32::from_rgb(204, 92, 36),
+            "90+ days" => RED,
+            _ => FAINT,
+        };
+        let cx = rect.left() + slot * (i as f32 + 0.5);
+        let hot = response
+            .hover_pos()
+            .is_some_and(|p| (p.x - cx).abs() < slot / 2.0);
+        let t = ui
+            .ctx()
+            .animate_bool_with_time(Id::new(("rep_col", i)), hot, 0.14);
+        let width = (slot * 0.42).min(84.0) + 8.0 * t;
+        let height = (plot_h * (*value).max(0) as f32 / max * grow).max(2.0);
+        let bar = Rect::from_min_max(
+            Pos2::new(cx - width / 2.0, base - height),
+            Pos2::new(cx + width / 2.0, base),
+        );
+        painter.rect_filled(
+            bar,
+            CornerRadius {
+                nw: 8,
+                ne: 8,
+                sw: 0,
+                se: 0,
+            },
+            mix(mix(color, WHITE, 0.15), color, t),
+        );
+        paint_line(
+            painter,
+            Pos2::new(cx, bar.top() - 6.0),
+            Align2::CENTER_BOTTOM,
+            &money(*value),
+            13.0,
+            INK,
+            slot,
+        );
+        paint_line(
+            painter,
+            Pos2::new(cx, base + 8.0),
+            Align2::CENTER_TOP,
+            name,
+            12.0,
+            MUTED,
+            slot,
+        );
+        paint_line(
+            painter,
+            Pos2::new(cx, base + 25.0),
+            Align2::CENTER_TOP,
+            &format!("{:.1}%", percent(*value, data.total)),
+            11.0,
+            FAINT,
+            slot,
+        );
     }
 }
+
+/// Parts of a whole: donut on the left, ranked legend on the right.
+fn donut_chart(ui: &mut egui::Ui, data: &Breakdown, grow: f32) {
+    let mut slices: Vec<(String, i64, Color32)> = data
+        .items
+        .iter()
+        .enumerate()
+        .map(|(i, (name, value))| (name.clone(), *value, SERIES[i % SERIES.len()]))
+        .collect();
+    let rest = data.total - data.items.iter().map(|i| i.1).sum::<i64>();
+    if rest > 0 {
+        slices.push((
+            "All others".to_owned(),
+            rest,
+            Color32::from_rgb(196, 191, 208),
+        ));
+    }
+
+    // legend hover from the previous frame, so both sides highlight together
+    let legend_id = Id::new("rep_legend_hover");
+    let legend_hover: Option<usize> = ui
+        .ctx()
+        .data_mut(|d| d.get_temp::<Option<usize>>(legend_id))
+        .flatten();
+    let mut next_legend = None;
+
+    let narrow = ui.available_width() < 640.0;
+    let mut body = |ui: &mut egui::Ui| {
+        let (rect, response) = ui.allocate_exact_size(Vec2::splat(230.0), Sense::hover());
+        let center = rect.center();
+        let radius = 92.0;
+        let total: f32 = slices
+            .iter()
+            .map(|s| s.1.max(0) as f32)
+            .sum::<f32>()
+            .max(1.0);
+        let top = -std::f32::consts::FRAC_PI_2;
+        let tau = std::f32::consts::TAU;
+
+        let mut hovered = legend_hover;
+        if let Some(p) = response.hover_pos() {
+            let d = p - center;
+            if (d.length() - radius).abs() < 24.0 {
+                let angle = (d.y.atan2(d.x) - top).rem_euclid(tau);
+                let mut end = 0.0;
+                hovered = slices.iter().position(|s| {
+                    end += s.1.max(0) as f32 / total * tau;
+                    angle < end
+                });
+            }
+        }
+
+        ui.painter()
+            .circle_stroke(center, radius, Stroke::new(28.0_f32, SURFACE));
+        let mut start = top;
+        for (i, slice) in slices.iter().enumerate() {
+            let sweep = slice.1.max(0) as f32 / total * tau * grow;
+            if sweep > 0.001 {
+                let t = ui.ctx().animate_bool_with_time(
+                    Id::new(("rep_slice", i)),
+                    hovered == Some(i),
+                    0.15,
+                );
+                let gap = 0.025_f32.min(sweep * 0.3);
+                let points =
+                    arc_points(center, radius, start + gap / 2.0, start + sweep - gap / 2.0);
+                ui.painter()
+                    .add(Shape::line(points, Stroke::new(28.0 + 9.0 * t, slice.2)));
+            }
+            start += sweep;
+        }
+
+        let focus = hovered.and_then(|i| slices.get(i));
+        let (value, caption) = match focus {
+            Some(s) => (
+                money(s.1),
+                format!("{:.1}% · {}", percent(s.1, data.total), s.0),
+            ),
+            None => (money(data.total), "Total".to_owned()),
+        };
+        let size = if value.chars().count() > 12 {
+            17.0
+        } else {
+            22.0
+        };
+        paint_line(
+            ui.painter(),
+            center - Vec2::new(0.0, 9.0),
+            Align2::CENTER_CENTER,
+            &value,
+            size,
+            INK,
+            148.0,
+        );
+        paint_line(
+            ui.painter(),
+            center + Vec2::new(0.0, 15.0),
+            Align2::CENTER_CENTER,
+            &caption,
+            11.5,
+            FAINT,
+            140.0,
+        );
+
+        ui.add_space(24.0);
+
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 4.0;
+            for (i, (name, value, color)) in slices.iter().enumerate() {
+                let (row, resp) =
+                    ui.allocate_exact_size(Vec2::new(ui.available_width(), 38.0), Sense::hover());
+                if resp.hovered() {
+                    next_legend = Some(i);
+                }
+                let painter = ui.painter();
+                if hovered == Some(i) {
+                    painter.rect_filled(row, CornerRadius::same(8), SURFACE);
+                }
+                painter.circle_filled(Pos2::new(row.left() + 14.0, row.center().y), 6.0, *color);
+                paint_line(
+                    painter,
+                    Pos2::new(row.left() + 30.0, row.center().y),
+                    Align2::LEFT_CENTER,
+                    name,
+                    13.5,
+                    INK,
+                    row.width() - 230.0,
+                );
+                paint_line(
+                    painter,
+                    Pos2::new(row.right() - 70.0, row.center().y),
+                    Align2::RIGHT_CENTER,
+                    &money(*value),
+                    13.5,
+                    INK,
+                    140.0,
+                );
+                paint_line(
+                    painter,
+                    Pos2::new(row.right() - 10.0, row.center().y),
+                    Align2::RIGHT_CENTER,
+                    &format!("{:.1}%", percent(*value, data.total)),
+                    11.5,
+                    FAINT,
+                    56.0,
+                );
+            }
+        });
+    };
+
+    if narrow {
+        ui.vertical(|ui| body(ui));
+    } else {
+        ui.horizontal(|ui| body(ui));
+    }
+
+    ui.ctx().data_mut(|d| d.insert_temp(legend_id, next_legend));
+}
+
+// ───────────────────────────── table ─────────────────────────────
 
 fn draw_table(ui: &mut egui::Ui, state: &mut ReportState) {
     let mut click_col: Option<usize> = None;
     let mut page_req: Option<usize> = None;
     let mut size_req: Option<usize> = None;
 
-    {
+    card(ui, 18.0).show(ui, |ui| {
+        ui.set_min_width(ui.available_width());
+
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(state.kind.heading()).size(18.0).color(INK));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if !state.search.is_empty()
+                    && action(ui, "", Icon::Close, Look::Secondary, true)
+                        .on_hover_text("Clear search")
+                        .clicked()
+                {
+                    state.search.clear();
+                    state.page = 0;
+                }
+                let search = ui.add(
+                    egui::TextEdit::singleline(&mut state.search)
+                        .desired_width(240.0)
+                        .margin(Margin::symmetric(12, 9))
+                        .hint_text("Search this report"),
+                );
+                if search.changed() {
+                    state.page = 0;
+                }
+            });
+        });
+
         let rows = visible_rows(state);
         let total_rows = rows.len();
         let page_size = state.page_size.max(1);
@@ -771,185 +1256,274 @@ fn draw_table(ui: &mut egui::Ui, state: &mut ReportState) {
         let start = page * page_size;
         let end = (start + page_size).min(total_rows);
 
-        ui.horizontal(|ui| {
-            ui.heading(
-                RichText::new(state.kind.heading())
-                    .size(17.0)
-                    .strong()
-                    .color(INK),
-            );
-            let label = if state.search.trim().is_empty() {
-                format!("{total_rows} records")
-            } else {
-                format!("{total_rows} of {} records", state.rows.len())
-            };
-            ui.label(RichText::new(label).size(11.5).color(MUTED));
+        let count = if state.search.trim().is_empty() {
+            format!("{total_rows} records")
+        } else {
+            format!("{total_rows} of {} records", state.rows.len())
+        };
+        ui.label(RichText::new(count).size(11.5).color(FAINT));
+        ui.add_space(12.0);
 
+        if state.columns.is_empty() {
+            ui.label(RichText::new("No report columns are available.").color(MUTED));
+            return;
+        }
+
+        // totals over every filtered row
+        let totals: Vec<String> = state
+            .columns
+            .iter()
+            .enumerate()
+            .map(|(index, column)| {
+                if index == 0 {
+                    return "TOTAL".to_owned();
+                }
+                if !column.kind.summable() {
+                    return String::new();
+                }
+                let sum: f64 = rows
+                    .iter()
+                    .map(|row| row.cells[index].num.unwrap_or(0.0))
+                    .sum();
+                match column.kind {
+                    ColKind::Money => money(sum as i64),
+                    ColKind::Qty => format!("{:.3}", sum / 1000.0),
+                    _ => (sum as i64).to_string(),
+                }
+            })
+            .collect();
+
+        // column widths fit the content, then share any spare room
+        let measure = |text: &str, size: f32| {
+            ui.painter()
+                .layout_no_wrap(text.to_owned(), FontId::proportional(size), INK)
+                .size()
+                .x
+        };
+        let mut widths: Vec<f32> = state
+            .columns
+            .iter()
+            .enumerate()
+            .map(|(i, column)| {
+                let mut w = column
+                    .kind
+                    .min_width()
+                    .max(measure(&column.title.to_uppercase(), 11.0) + 14.0)
+                    .max(measure(&totals[i], 13.5));
+                for row in &rows[start..end] {
+                    if let Some(cell) = row.cells.get(i) {
+                        w = w.max(measure(&cell.text, 13.0) + 18.0);
+                    }
+                }
+                (w + 24.0).min(360.0)
+            })
+            .collect();
+        let used: f32 = widths.iter().sum();
+        let spare = (ui.available_width() - used).max(0.0) / widths.len() as f32;
+        widths.iter_mut().for_each(|w| *w += spare);
+        let table_w: f32 = widths.iter().sum();
+
+        ScrollArea::horizontal()
+            .id_salt("aster_reports_horizontal")
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                let cell_rects = |row: Rect| {
+                    let mut x = row.left();
+                    widths
+                        .iter()
+                        .map(|w| {
+                            let r = Rect::from_min_size(
+                                Pos2::new(x, row.top()),
+                                Vec2::new(*w, row.height()),
+                            );
+                            x += w;
+                            r.shrink2(Vec2::new(12.0, 0.0))
+                        })
+                        .collect::<Vec<_>>()
+                };
+                let anchor = |r: Rect, right: bool| {
+                    if right {
+                        (r.right_center(), Align2::RIGHT_CENTER)
+                    } else {
+                        (r.left_center(), Align2::LEFT_CENTER)
+                    }
+                };
+
+                // header (click to sort)
+                let (header, _) = ui.allocate_exact_size(Vec2::new(table_w, 40.0), Sense::hover());
+                ui.painter()
+                    .rect_filled(header, CornerRadius::same(8), PURPLE_TINT);
+                for (index, rect) in cell_rects(header).into_iter().enumerate() {
+                    let column = &state.columns[index];
+                    let active = state.sort_col == Some(index);
+                    let response = ui
+                        .interact(rect, Id::new(("rep_head", index)), Sense::click())
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .on_hover_text("Click to sort");
+                    if response.clicked() {
+                        click_col = Some(index);
+                    }
+                    let color = if active || response.hovered() {
+                        PURPLE
+                    } else {
+                        MUTED
+                    };
+                    let right = column.kind.right_aligned();
+                    let inner = if right {
+                        Rect::from_min_max(rect.min, rect.max - Vec2::new(14.0, 0.0))
+                    } else {
+                        rect
+                    };
+                    let (pos, align) = anchor(inner, right);
+                    let title = column.title.to_uppercase();
+                    paint_line(ui.painter(), pos, align, &title, 11.0, color, inner.width());
+                    if active {
+                        let x = if right {
+                            rect.right() - 4.0
+                        } else {
+                            (rect.left() + measure_width(ui, &title) + 10.0).min(rect.right())
+                        };
+                        let c = Pos2::new(x, rect.center().y);
+                        let dir = if state.sort_desc { 1.0 } else { -1.0 };
+                        ui.painter().add(Shape::convex_polygon(
+                            vec![
+                                c + Vec2::new(-4.0, -2.5 * dir),
+                                c + Vec2::new(4.0, -2.5 * dir),
+                                c + Vec2::new(0.0, 3.0 * dir),
+                            ],
+                            PURPLE,
+                            Stroke::NONE,
+                        ));
+                    }
+                }
+
+                // current page
+                for (n, row) in rows[start..end].iter().enumerate() {
+                    let (line, _) =
+                        ui.allocate_exact_size(Vec2::new(table_w, 42.0), Sense::hover());
+                    if !ui.is_rect_visible(line) {
+                        continue;
+                    }
+                    if ui.rect_contains_pointer(line) {
+                        ui.painter()
+                            .rect_filled(line, CornerRadius::same(6), PURPLE_TINT);
+                    } else if n % 2 == 1 {
+                        ui.painter()
+                            .rect_filled(line, CornerRadius::same(6), SURFACE);
+                    }
+                    for (index, (cell, rect)) in row.cells.iter().zip(cell_rects(line)).enumerate()
+                    {
+                        let column = &state.columns[index];
+                        let (pos, align) = anchor(rect, column.kind.right_aligned());
+                        let color = cell.tone.color();
+                        if matches!(column.title, "Status" | "Ageing") {
+                            let pill = Rect::from_min_size(
+                                Pos2::new(rect.left(), rect.center().y - 11.0),
+                                Vec2::new(measure_width(ui, &cell.text) + 20.0, 22.0),
+                            );
+                            ui.painter().rect_filled(
+                                pill,
+                                CornerRadius::same(11),
+                                mix(WHITE, color, 0.13),
+                            );
+                            ui.painter().text(
+                                pill.center(),
+                                Align2::CENTER_CENTER,
+                                &cell.text,
+                                FontId::proportional(11.5),
+                                color,
+                            );
+                        } else {
+                            let size = if index == 0 { 13.5 } else { 13.0 };
+                            paint_line(
+                                ui.painter(),
+                                pos,
+                                align,
+                                &cell.text,
+                                size,
+                                color,
+                                rect.width(),
+                            );
+                        }
+                    }
+                }
+
+                if total_rows > 0 {
+                    ui.add_space(4.0);
+                    let (line, _) =
+                        ui.allocate_exact_size(Vec2::new(table_w, 44.0), Sense::hover());
+                    ui.painter()
+                        .hline(line.x_range(), line.top(), Stroke::new(1.5_f32, PURPLE));
+                    for (index, rect) in cell_rects(line).into_iter().enumerate() {
+                        let (pos, align) = anchor(rect, state.columns[index].kind.right_aligned());
+                        paint_line(
+                            ui.painter(),
+                            pos,
+                            align,
+                            &totals[index],
+                            13.5,
+                            PURPLE,
+                            rect.width(),
+                        );
+                    }
+                }
+            });
+
+        if total_rows == 0 {
+            ui.add_space(24.0);
+            ui.vertical_centered(|ui| {
+                let headline = if state.search.trim().is_empty() {
+                    "No records for this period".to_owned()
+                } else {
+                    format!("No records match “{}”", state.search.trim())
+                };
+                ui.label(RichText::new(headline).size(15.0).color(INK));
+                ui.label(
+                    RichText::new(
+                        "Try a different date range, a period preset or clear the search.",
+                    )
+                    .size(12.0)
+                    .color(FAINT),
+                );
+            });
+            ui.add_space(24.0);
+        }
+
+        ui.add_space(12.0);
+        ui.horizontal(|ui| {
+            egui::ComboBox::from_id_salt("aster_reports_page_size")
+                .selected_text(format!("{page_size} / page"))
+                .width(100.0)
+                .show_ui(ui, |ui| {
+                    for size in [25usize, 50, 100, 250] {
+                        if ui
+                            .selectable_label(page_size == size, format!("{size} rows"))
+                            .clicked()
+                        {
+                            size_req = Some(size);
+                        }
+                    }
+                });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui
-                    .add_enabled(page + 1 < pages, secondary_button("Next ›"))
-                    .clicked()
-                {
+                if action(ui, "Next", Icon::Right, Look::Secondary, page + 1 < pages).clicked() {
                     page_req = Some(page + 1);
                 }
                 ui.label(
                     RichText::new(format!("Page {} of {}", page + 1, pages))
-                        .size(11.5)
+                        .size(12.0)
                         .color(MUTED),
                 );
-                if ui
-                    .add_enabled(page > 0, secondary_button("‹ Prev"))
-                    .clicked()
-                {
+                if action(ui, "Prev", Icon::Left, Look::Secondary, page > 0).clicked() {
                     page_req = Some(page - 1);
                 }
-                ui.add_space(10.0);
-                egui::ComboBox::from_id_salt("aster_reports_page_size")
-                    .selected_text(format!("{page_size} / page"))
-                    .width(96.0)
-                    .show_ui(ui, |ui| {
-                        for size in [25usize, 50, 100, 250] {
-                            if ui
-                                .selectable_label(page_size == size, format!("{size} rows"))
-                                .clicked()
-                            {
-                                size_req = Some(size);
-                            }
-                        }
-                    });
             });
         });
+    });
+
+    if !state.footnote.is_empty() {
         ui.add_space(8.0);
-
-        card(ui, 10.0).show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-
-            if state.columns.is_empty() {
-                ui.label(RichText::new("No report columns are available.").color(MUTED));
-                return;
-            }
-
-            ScrollArea::horizontal()
-                .id_salt("aster_reports_horizontal")
-                .auto_shrink([false, true])
-                .show(ui, |ui| {
-                    egui::Grid::new("aster_reports_table")
-                        .striped(true)
-                        .min_col_width(70.0)
-                        .spacing([18.0, 9.0])
-                        .show(ui, |ui| {
-                            // header (click to sort)
-                            for (index, column) in state.columns.iter().enumerate() {
-                                let active = state.sort_col == Some(index);
-                                let arrow = if active {
-                                    if state.sort_desc { "  ▼" } else { "  ▲" }
-                                } else {
-                                    ""
-                                };
-                                let text = RichText::new(format!(
-                                    "{}{}",
-                                    column.title.to_uppercase(),
-                                    arrow
-                                ))
-                                .size(10.5)
-                                .strong()
-                                .color(if active {
-                                    PURPLE
-                                } else {
-                                    MUTED
-                                });
-                                let label = Label::new(text).sense(Sense::click());
-
-                                let response = if column.kind.right_aligned() {
-                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                        ui.set_min_width(column.kind.min_width());
-                                        ui.add(label)
-                                    })
-                                    .inner
-                                } else {
-                                    ui.add(label)
-                                };
-
-                                if response
-                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                    .on_hover_text("Click to sort")
-                                    .clicked()
-                                {
-                                    click_col = Some(index);
-                                }
-                            }
-                            ui.end_row();
-
-                            // current page
-                            for row in &rows[start..end] {
-                                for (index, cell) in row.cells.iter().enumerate() {
-                                    draw_cell(ui, cell, state.columns[index].kind);
-                                }
-                                ui.end_row();
-                            }
-
-                            // totals over every filtered row
-                            if total_rows > 0 {
-                                for (index, column) in state.columns.iter().enumerate() {
-                                    let text = if index == 0 {
-                                        "TOTAL".to_owned()
-                                    } else if column.kind.summable() {
-                                        let sum: f64 = rows
-                                            .iter()
-                                            .map(|row| row.cells[index].num.unwrap_or(0.0))
-                                            .sum();
-                                        match column.kind {
-                                            ColKind::Money => money(sum as i64),
-                                            ColKind::Qty => format!("{:.3}", sum / 1000.0),
-                                            _ => (sum as i64).to_string(),
-                                        }
-                                    } else {
-                                        String::new()
-                                    };
-                                    let rich =
-                                        RichText::new(text).size(12.0).strong().color(PURPLE);
-                                    if column.kind.right_aligned() {
-                                        ui.with_layout(
-                                            Layout::right_to_left(Align::Center),
-                                            |ui| {
-                                                ui.set_min_width(column.kind.min_width());
-                                                ui.label(rich);
-                                            },
-                                        );
-                                    } else {
-                                        ui.label(rich);
-                                    }
-                                }
-                                ui.end_row();
-                            }
-                        });
-                });
-
-            if total_rows == 0 {
-                ui.add_space(16.0);
-                ui.vertical_centered(|ui| {
-                    let headline = if state.search.trim().is_empty() {
-                        "No records for this period".to_owned()
-                    } else {
-                        format!("No records match “{}”", state.search.trim())
-                    };
-                    ui.label(RichText::new(headline).size(14.0).strong().color(INK));
-                    ui.label(
-                        RichText::new(
-                            "Try a different date range, a period preset or clear the search.",
-                        )
-                        .size(11.5)
-                        .color(MUTED),
-                    );
-                });
-                ui.add_space(16.0);
-            }
-        });
-
-        if !state.footnote.is_empty() {
-            ui.add_space(6.0);
-            ui.label(RichText::new(&state.footnote).size(11.0).color(MUTED));
-        }
+        ui.label(RichText::new(&state.footnote).size(11.0).color(FAINT));
     }
 
     if let Some(column) = click_col {
@@ -973,6 +1547,13 @@ fn draw_table(ui: &mut egui::Ui, state: &mut ReportState) {
         state.page_size = size;
         state.page = 0;
     }
+}
+
+fn measure_width(ui: &egui::Ui, text: &str) -> f32 {
+    ui.painter()
+        .layout_no_wrap(text.to_owned(), FontId::proportional(11.5), INK)
+        .size()
+        .x
 }
 
 // ───────────────────────────── row filtering / sorting ─────────────────────────────
@@ -1078,6 +1659,7 @@ fn export_csv(state: &ReportState) -> Result<String, String> {
 // ───────────────────────────── loading ─────────────────────────────
 
 fn load_report(app: &AsterApp, state: &mut ReportState) {
+    state.generation += 1;
     state.error = None;
     state.notice.clear();
     state.rows.clear();

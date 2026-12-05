@@ -135,6 +135,8 @@ struct State {
     loaded_search: String,
     error: String,
     notice: String,
+    last_pass: u64,
+    entered_at: f64,
 }
 
 // ───────────────────────── Entry point ─────────────────────────
@@ -152,6 +154,20 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
         load_accounts(app, &mut state);
     }
 
+    // Restart the fade each time this screen is opened.
+    let now = ui.input(|i| i.time);
+    let pass = ui.ctx().cumulative_pass_nr();
+    if state.last_pass == 0 || pass > state.last_pass + 1 {
+        state.entered_at = now;
+    }
+    state.last_pass = pass;
+
+    let t = ((now - state.entered_at) / 0.35).clamp(0.0, 1.0) as f32;
+    if t < 1.0 {
+        ui.ctx().request_repaint();
+    }
+    let fade = 1.0 - (1.0 - t).powi(3);
+
     ScrollArea::vertical()
         .id_salt("aster_accounts_full_page")
         .auto_shrink([false, false])
@@ -159,6 +175,8 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
             ui.set_min_width(ui.available_width());
             apply_style(ui);
 
+            ui.set_opacity(fade);
+            ui.add_space((1.0 - fade) * 12.0); // slight upward slide
             ui.add_space(6.0);
             draw_header(ui, app, &mut state);
             ui.add_space(18.0);
@@ -170,10 +188,10 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
                 draw_error(ui, app, &mut state);
             } else {
                 draw_metrics(ui, &state);
-                ui.add_space(14.0);
-                draw_overview(ui, app, &mut state);
-                ui.add_space(14.0);
+                ui.add_space(18.0);
                 draw_workspace(ui, app, &mut state);
+                ui.add_space(18.0);
+                draw_overview(ui, app, &mut state);
             }
 
             ui.add_space(22.0);
@@ -528,9 +546,17 @@ fn top_accounts_card(ui: &mut Ui, app: &AsterApp, state: &mut State) {
 
 fn draw_workspace(ui: &mut Ui, app: &AsterApp, state: &mut State) {
     let available = ui.available_width();
-    let gap = 14.0;
-    let left_width = (available * 0.33).clamp(310.0, 430.0);
-    let right_width = (available - left_width - gap).max(360.0);
+    let gap = 18.0;
+
+    if available < 950.0 {
+        draw_account_list(ui, app, state);
+        ui.add_space(gap);
+        draw_account_detail(ui, app, state);
+        return;
+    }
+
+    let left_width = (available * 0.33).clamp(320.0, 430.0);
+    let right_width = available - left_width - gap - 12.0;
 
     ui.horizontal_top(|ui| {
         ui.allocate_ui_with_layout(
@@ -538,9 +564,7 @@ fn draw_workspace(ui: &mut Ui, app: &AsterApp, state: &mut State) {
             Layout::top_down(Align::Min),
             |ui| draw_account_list(ui, app, state),
         );
-
-        ui.add_space(gap);
-
+        ui.add_space(gap - 12.0);
         ui.allocate_ui_with_layout(
             Vec2::new(right_width, 0.0),
             Layout::top_down(Align::Min),
@@ -651,15 +675,43 @@ fn draw_account_list(ui: &mut Ui, app: &AsterApp, state: &mut State) {
             return;
         }
 
+        let typing = ui.ctx().memory(|m| m.focused().is_some());
+        let down = !typing && ui.input(|i| i.key_pressed(egui::Key::ArrowDown));
+        let up = !typing && ui.input(|i| i.key_pressed(egui::Key::ArrowUp));
+        let jumped = (down || up) && !view.is_empty();
+
+        if jumped {
+            let current = view
+                .iter()
+                .position(|a| Some(a.id) == state.selected)
+                .unwrap_or(0);
+            let next = if down {
+                (current + 1).min(view.len() - 1)
+            } else {
+                current.saturating_sub(1)
+            };
+            state.selected = Some(view[next].id);
+            state.filter = InvoiceFilter::All;
+            state.document_search.clear();
+            state.notice.clear();
+            load_documents(app, state);
+        }
+
+        let list_h = (ui.ctx().content_rect().height() - 220.0).clamp(460.0, 820.0);
+
         ScrollArea::vertical()
             .id_salt("accounts_list_scroll")
-            .max_height(640.0)
+            .min_scrolled_height(list_h)
+            .max_height(list_h)
             .auto_shrink([false, true])
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 6.0;
                 for account in &view {
                     let selected = state.selected == Some(account.id);
                     let response = account_item(ui, account, selected, kind);
+                    if jumped && selected {
+                        response.scroll_to_me(None);
+                    }
                     if response.clicked() && !selected {
                         state.selected = Some(account.id);
                         state.filter = InvoiceFilter::All;
@@ -1243,15 +1295,30 @@ fn draw_documents(ui: &mut Ui, app: &AsterApp, state: &mut State, account: &Acco
                 })
                 .show(ui, |ui| {
                     ui.set_min_width(ui.available_width());
+                    let rows_h = (ui.ctx().content_rect().height() - 260.0).clamp(420.0, 720.0);
+
                     ScrollArea::vertical()
                         .id_salt("account_documents_rows")
-                        .max_height(420.0)
+                        .min_scrolled_height(rows_h)
+                        .max_height(rows_h)
                         .auto_shrink([false, true])
                         .show(ui, |ui| {
                             ui.spacing_mut().item_spacing.y = 0.0;
                             for (idx, doc) in documents.iter().enumerate() {
+                                let area = Rect::from_min_size(
+                                    ui.cursor().min,
+                                    Vec2::new(ui.available_width(), 48.0),
+                                );
+                                let fill = if ui.rect_contains_pointer(area) {
+                                    PURPLE_BG
+                                } else if idx % 2 == 0 {
+                                    CARD
+                                } else {
+                                    ROW_ALT
+                                };
+
                                 egui::Frame::new()
-                                    .fill(if idx % 2 == 0 { CARD } else { ROW_ALT })
+                                    .fill(fill)
                                     .inner_margin(Margin::symmetric(12, 4))
                                     .show(ui, |ui| {
                                         ui.set_min_width(ui.available_width());

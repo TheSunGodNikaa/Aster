@@ -27,6 +27,10 @@ const GRAY: Color32 = Color32::from_rgb(120, 114, 136);
 const GRAY_BG: Color32 = Color32::from_rgb(236, 234, 241);
 const SOFT_GREEN: Color32 = Color32::from_rgb(98, 166, 108);
 
+const FAINT: Color32 = Color32::from_rgb(134, 128, 150);
+const GAP: f32 = 18.0;
+const ROW_H: f32 = 70.0;
+
 const STATE_ID: &str = "aster-stock-screen-state-v2";
 const EXPIRY_WINDOW_DAYS: i64 = 90;
 
@@ -202,6 +206,13 @@ struct State {
     loaded: bool,
     filter: StockFilter,
     sort: SortBy,
+    // UI only
+    last_pass: u64,
+    entered_at: f64,
+    shown_detail: Option<i64>,
+    selected_at: f64,
+    refreshed_at: Option<f64>,
+    scroll_to_register: bool,
 }
 
 // ───────────────────────── Entry point ─────────────────────────
@@ -220,47 +231,72 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
     }
 
     let today = today_days();
+    let now = ui.input(|i| i.time);
+
+    // Replay the entrance animation each time the screen is opened.
+    let pass = ui.ctx().cumulative_pass_nr();
+    if state.last_pass == 0 || pass > state.last_pass + 1 {
+        state.entered_at = now;
+    }
+    state.last_pass = pass;
+
+    if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        state.selected = None;
+    }
+
+    // Height of the visible window, used to size the register.
+    let view_h = ui.available_height();
 
     ScrollArea::vertical()
         .id_salt("aster_stock_full_page")
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
+            ui.set_width(ui.available_width() - 10.0);
             apply_style(ui);
-            ui.add_space(6.0);
+            ui.add_space(8.0);
+            let start = state.entered_at;
 
-            draw_header(ui, app, &mut state);
-            ui.add_space(18.0);
+            reveal(ui, start, 0, |ui| draw_header(ui, app, &mut state));
+            ui.add_space(GAP + 4.0);
 
             if !state.error.is_empty() {
                 egui::Frame::new()
                     .fill(RED_BG)
                     .stroke(Stroke::new(1.0_f32, RED))
                     .corner_radius(CornerRadius::same(10))
-                    .inner_margin(Margin::symmetric(14, 10))
+                    .inner_margin(Margin::symmetric(16, 12))
                     .show(ui, |ui| {
                         ui.set_min_width(ui.available_width());
-                        ui.label(RichText::new(&state.error).size(13.5).strong().color(RED));
+                        ui.label(RichText::new(&state.error).size(13.5).color(RED));
                     });
-                ui.add_space(12.0);
+                ui.add_space(GAP);
             }
 
             draw_alert(ui, &mut state, today);
-            draw_metrics(ui, &state, today);
-            ui.add_space(14.0);
+            reveal(ui, start, 1, |ui| draw_metrics(ui, &mut state, today));
+            ui.add_space(GAP);
 
-            ui.columns(2, |cols| {
-                health_card(&mut cols[0], &mut state, today);
-                top_value_card(&mut cols[1], &mut state);
+            reveal(ui, start, 2, |ui| {
+                draw_workspace(ui, &mut state, today, view_h)
             });
+            ui.add_space(GAP);
 
-            ui.add_space(14.0);
-            expiry_card(ui, &state, today);
+            reveal(ui, start, 3, |ui| {
+                if ui.available_width() >= 900.0 {
+                    ui.columns(2, |cols| {
+                        health_card(&mut cols[0], &mut state, today);
+                        top_value_card(&mut cols[1], &mut state);
+                    });
+                } else {
+                    health_card(ui, &mut state, today);
+                    ui.add_space(GAP);
+                    top_value_card(ui, &mut state);
+                }
+            });
+            ui.add_space(GAP);
+            reveal(ui, start, 4, |ui| expiry_card(ui, &state, today));
 
-            ui.add_space(14.0);
-            draw_workspace(ui, &mut state, today);
-
-            ui.add_space(22.0);
+            ui.add_space(28.0);
         });
 
     ui.ctx().data_mut(|d| d.insert_temp(state_id, state));
@@ -343,32 +379,23 @@ fn draw_header(ui: &mut Ui, app: &AsterApp, state: &mut State) {
                     .color(PURPLE),
             );
             ui.add_space(2.0);
-            ui.label(
-                RichText::new("Stock Overview")
-                    .size(28.0)
-                    .strong()
-                    .color(TEXT),
-            );
+            ui.label(RichText::new("Stock Overview").size(30.0).color(TEXT));
             ui.add_space(2.0);
             ui.label(
                 RichText::new("On-hand quantities, batch expiry and valuation")
                     .size(13.0)
-                    .color(MUTED),
+                    .color(FAINT),
             );
         });
 
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if ui
-                .add(
-                    egui::Button::new(RichText::new("↻  Refresh").size(13.5).strong())
-                        .min_size(Vec2::new(0.0, 34.0)),
-                )
-                .clicked()
-            {
+            let now = ui.input(|i| i.time);
+            if action(ui, "Refresh", Some(Icon::Refresh), Kind::Primary).clicked() {
                 state.year = app.selected_year;
                 state.loaded_search = state.search.clone();
                 state.loaded = true;
                 reload(app, state);
+                state.refreshed_at = state.error.is_empty().then_some(now);
             }
             egui::Frame::new()
                 .fill(PURPLE_BG)
@@ -378,10 +405,24 @@ fn draw_header(ui: &mut Ui, app: &AsterApp, state: &mut State) {
                     ui.label(
                         RichText::new(format!("FY {}–{}", state.year, state.year + 1))
                             .size(13.0)
-                            .strong()
                             .color(PURPLE),
                     );
                 });
+
+            if let Some(at) = state.refreshed_at {
+                let age = (now - at) as f32;
+                if age < 3.0 {
+                    let fade = (3.0 - age).min(1.0);
+                    ui.label(
+                        RichText::new("Stock updated")
+                            .size(12.5)
+                            .color(GREEN.gamma_multiply(fade)),
+                    );
+                    ui.ctx().request_repaint();
+                } else {
+                    state.refreshed_at = None;
+                }
+            }
         });
     });
 }
@@ -400,9 +441,10 @@ fn draw_alert(ui: &mut Ui, state: &mut State, today: i64) {
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             ui.horizontal(|ui| {
+                dot(ui, RED);
                 ui.label(
                     RichText::new(format!(
-                        "⚠  {batches} expired batch{} still on the shelf  ·  {} at cost",
+                        "{batches} expired batch{} still on the shelf  ·  {} at cost",
                         if batches == 1 { "" } else { "es" },
                         money(value)
                     ))
@@ -411,8 +453,9 @@ fn draw_alert(ui: &mut Ui, state: &mut State, today: i64) {
                     .color(RED),
                 );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.button("Show expired products").clicked() {
+                    if action(ui, "Show expired products", None, Kind::Secondary).clicked() {
                         state.filter = StockFilter::Expired;
+                        state.scroll_to_register = true;
                     }
                 });
             });
@@ -420,7 +463,7 @@ fn draw_alert(ui: &mut Ui, state: &mut State, today: i64) {
     ui.add_space(12.0);
 }
 
-fn draw_metrics(ui: &mut Ui, state: &State, today: i64) {
+fn draw_metrics(ui: &mut Ui, state: &mut State, today: i64) {
     let total_products = state.rows.len();
     let in_stock = state.rows.iter().filter(|r| r.total_qty() > 0.0).count();
     let total_qty: f64 = state.rows.iter().map(|r| r.qty).sum();
@@ -454,14 +497,18 @@ fn draw_metrics(ui: &mut Ui, state: &State, today: i64) {
             &format!("{} units on hand", format_qty(total_qty)),
             PURPLE,
         );
-        metric(
+        let low_card = metric(
             &mut cols[2],
             "LOW STOCK",
             &low.to_string(),
             "At or below reorder level",
             if low > 0 { AMBER } else { GREEN },
         );
-        metric(
+        if clickable(&mut cols[2], low_card, "stock_metric_low").clicked() {
+            state.filter = StockFilter::Low;
+            state.scroll_to_register = true;
+        }
+        let expiry = metric(
             &mut cols[3],
             "EXPIRY ALERTS",
             &(expired_batches + expiring_batches).to_string(),
@@ -481,6 +528,14 @@ fn draw_metrics(ui: &mut Ui, state: &State, today: i64) {
                 GREEN
             },
         );
+        if clickable(&mut cols[3], expiry, "stock_metric_expiry").clicked() {
+            state.filter = if expired_batches > 0 {
+                StockFilter::Expired
+            } else {
+                StockFilter::Expiring
+            };
+            state.scroll_to_register = true;
+        }
     });
 }
 
@@ -574,6 +629,7 @@ fn health_card(ui: &mut Ui, state: &mut State, today: i64) {
                         );
                         if r.on_hover_text("Filter the stock table").clicked() {
                             state.filter = seg.filter;
+                            state.scroll_to_register = true;
                         }
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             ui.label(
@@ -837,36 +893,68 @@ fn expiry_bucket(days: Option<i64>) -> usize {
     }
 }
 
-fn draw_workspace(ui: &mut Ui, state: &mut State, today: i64) {
+fn draw_workspace(ui: &mut Ui, state: &mut State, today: i64, view_h: f32) {
+    let now = ui.input(|i| i.time);
+    let newly_opened = state.selected.is_some() && state.selected != state.shown_detail;
+    if newly_opened {
+        state.selected_at = now;
+    }
+    state.shown_detail = state.selected;
+
+    let table_h = (view_h - 120.0).clamp(480.0, 860.0);
     let available = ui.available_width();
-    let gap = 14.0;
     let detail_open = state.selected.is_some();
-    let detail_w = if detail_open {
-        (available * 0.34).clamp(340.0, 440.0)
-    } else {
-        0.0
-    };
-    let table_w = (available - detail_w - if detail_open { gap } else { 0.0 }).max(420.0);
+
+    if !detail_open {
+        draw_register(ui, state, today, table_h);
+        return;
+    }
+
+    // Narrow window: report above the register instead of squeezing both.
+    if available < 1050.0 {
+        let shown = reveal(ui, state.selected_at, 0, |ui| draw_detail(ui, state, today));
+        if newly_opened {
+            shown.scroll_to_me(None);
+        }
+        ui.add_space(GAP);
+        draw_register(ui, state, today, table_h);
+        return;
+    }
+
+    let detail_w = (available * 0.32).clamp(350.0, 440.0);
+    let table_w = available - detail_w - GAP;
 
     ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
         ui.allocate_ui_with_layout(
             Vec2::new(table_w, 0.0),
             Layout::top_down(Align::Min),
-            |ui| draw_register(ui, state, today),
+            |ui| {
+                ui.spacing_mut().item_spacing.x = 12.0;
+                ui.set_width(table_w);
+                draw_register(ui, state, today, table_h)
+            },
         );
-
-        if detail_open {
-            ui.add_space(gap);
-            ui.allocate_ui_with_layout(
-                Vec2::new(detail_w, 0.0),
-                Layout::top_down(Align::Min),
-                |ui| draw_detail(ui, state, today),
-            );
-        }
+        ui.add_space(GAP);
+        ui.allocate_ui_with_layout(
+            Vec2::new(detail_w, 0.0),
+            Layout::top_down(Align::Min),
+            |ui| {
+                ui.spacing_mut().item_spacing.x = 12.0;
+                ui.set_width(detail_w);
+                let shown = reveal(ui, state.selected_at, 0, |ui| draw_detail(ui, state, today));
+                if newly_opened {
+                    shown.scroll_to_me(None);
+                }
+            },
+        );
     });
 }
 
-fn draw_register(ui: &mut Ui, state: &mut State, today: i64) {
+fn draw_register(ui: &mut Ui, state: &mut State, today: i64, table_h: f32) {
+    if std::mem::take(&mut state.scroll_to_register) {
+        ui.scroll_to_cursor(Some(Align::TOP));
+    }
     card(ui, |ui| {
         section_title(
             ui,
@@ -880,9 +968,10 @@ fn draw_register(ui: &mut Ui, state: &mut State, today: i64) {
             ui.vertical(|ui| {
                 ui.label(caps("SEARCH"));
                 ui.add_sized(
-                    [320.0, 34.0],
+                    [340.0, 36.0],
                     egui::TextEdit::singleline(&mut state.search)
-                        .hint_text("Medicine, brand, batch or barcode"),
+                        .hint_text("Medicine, brand, batch or barcode")
+                        .margin(Margin::symmetric(12, 9)),
                 );
             });
             ui.add_space(8.0);
@@ -901,7 +990,7 @@ fn draw_register(ui: &mut Ui, state: &mut State, today: i64) {
                 ui.add_space(8.0);
                 ui.vertical(|ui| {
                     ui.label(caps(" "));
-                    if ui.button("Clear filters").clicked() {
+                    if action(ui, "Clear filters", Some(Icon::Close), Kind::Secondary).clicked() {
                         state.search.clear();
                         state.filter = StockFilter::All;
                     }
@@ -911,7 +1000,7 @@ fn draw_register(ui: &mut Ui, state: &mut State, today: i64) {
 
         ui.add_space(12.0);
         ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
+            ui.spacing_mut().item_spacing = Vec2::new(8.0, 8.0);
             for (label, filter) in [
                 ("All", StockFilter::All),
                 ("Healthy", StockFilter::Healthy),
@@ -925,7 +1014,8 @@ fn draw_register(ui: &mut Ui, state: &mut State, today: i64) {
                     .iter()
                     .filter(|r| row_matches(r, filter, today))
                     .count();
-                if chip(ui, &format!("{label}  {n}"), state.filter == filter) {
+                let kind = Kind::Chip(state.filter == filter);
+                if action(ui, &format!("{label}  {n}"), None, kind).clicked() {
                     state.filter = filter;
                 }
             }
@@ -961,7 +1051,8 @@ fn draw_register(ui: &mut Ui, state: &mut State, today: i64) {
             return;
         }
 
-        let inner = (ui.available_width() - 24.0).max(560.0);
+        // 24 = side margins, 60 = five column gaps
+        let inner = (ui.available_width() - 84.0).max(520.0);
         let w = [
             inner * 0.27, // medicine
             inner * 0.13, // status
@@ -983,7 +1074,7 @@ fn draw_register(ui: &mut Ui, state: &mut State, today: i64) {
             .show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 0.0;
+                    ui.spacing_mut().item_spacing.x = 12.0;
                     for (i, (label, align)) in [
                         ("MEDICINE / BRAND", Align::Min),
                         ("STATUS", Align::Min),
@@ -1016,7 +1107,8 @@ fn draw_register(ui: &mut Ui, state: &mut State, today: i64) {
                 ui.set_min_width(ui.available_width());
                 ScrollArea::vertical()
                     .id_salt("stock_table_rows")
-                    .max_height(560.0)
+                    .min_scrolled_height(table_h)
+                    .max_height(table_h)
                     .auto_shrink([false, true])
                     .show(ui, |ui| {
                         ui.spacing_mut().item_spacing.y = 0.0;
@@ -1031,13 +1123,29 @@ fn draw_register(ui: &mut Ui, state: &mut State, today: i64) {
                                 ROW_ALT
                             };
 
+                            let area = Rect::from_min_size(
+                                ui.cursor().min,
+                                Vec2::new(ui.available_width(), ROW_H),
+                            );
+                            let hover = ui.ctx().animate_bool_with_time(
+                                Id::new(("stock_row", row.product.id)),
+                                ui.rect_contains_pointer(area),
+                                0.14,
+                            );
+
                             let frame = egui::Frame::new()
-                                .fill(bg)
-                                .inner_margin(Margin::symmetric(12, 4))
+                                .fill(if selected {
+                                    bg
+                                } else {
+                                    mix(bg, PURPLE_BG, hover * 0.7)
+                                })
+                                .inner_margin(Margin::symmetric(12, 6))
                                 .show(ui, |ui| {
                                     ui.set_min_width(ui.available_width());
+                                    // so a click on text still selects the row
+                                    ui.style_mut().interaction.selectable_labels = false;
                                     ui.horizontal(|ui| {
-                                        ui.spacing_mut().item_spacing.x = 0.0;
+                                        ui.spacing_mut().item_spacing.x = 12.0;
                                         stock_row(ui, row, today, &w);
                                     });
                                 });
@@ -1046,11 +1154,17 @@ fn draw_register(ui: &mut Ui, state: &mut State, today: i64) {
                                 .response
                                 .interact(Sense::click())
                                 .on_hover_cursor(CursorIcon::PointingHand);
-                            if resp.hovered() && !selected {
+
+                            let accent = if selected { 1.0 } else { hover };
+                            if accent > 0.0 {
+                                let r = resp.rect;
                                 ui.painter().rect_filled(
-                                    resp.rect,
-                                    CornerRadius::ZERO,
-                                    Color32::from_black_alpha(6),
+                                    Rect::from_min_size(
+                                        r.min + Vec2::new(0.0, 10.0),
+                                        Vec2::new(3.0, r.height() - 20.0),
+                                    ),
+                                    CornerRadius::same(2),
+                                    PURPLE.gamma_multiply(accent),
                                 );
                             }
                             if resp.clicked() {
@@ -1096,15 +1210,9 @@ fn stock_row(ui: &mut Ui, row: &StockRow, today: i64, w: &[f32; 6]) {
     let health = row.health(today);
     let (fg, bg) = health.colors();
 
-    cell(ui, w[0], 54.0, Align::Min, |ui| {
+    cell(ui, w[0], 58.0, Align::Min, |ui| {
         ui.add(
-            egui::Label::new(
-                RichText::new(&row.product.name)
-                    .size(14.0)
-                    .strong()
-                    .color(TEXT),
-            )
-            .truncate(),
+            egui::Label::new(RichText::new(&row.product.name).size(15.0).color(TEXT)).truncate(),
         );
         ui.add(
             egui::Label::new(
@@ -1113,18 +1221,18 @@ fn stock_row(ui: &mut Ui, row: &StockRow, today: i64, w: &[f32; 6]) {
                 } else {
                     &row.product.brand
                 })
-                .size(12.5)
-                .color(MUTED),
+                .size(12.0)
+                .color(FAINT),
             )
             .truncate(),
         );
     });
 
-    cell(ui, w[1], 54.0, Align::Min, |ui| {
+    cell(ui, w[1], 58.0, Align::Min, |ui| {
         badge(ui, health.label(), fg, bg);
     });
 
-    cell(ui, w[2], 54.0, Align::Max, |ui| {
+    cell(ui, w[2], 58.0, Align::Max, |ui| {
         ui.label(
             RichText::new(format!("{} {}", format_qty(row.qty), row.product.unit))
                 .size(14.0)
@@ -1140,7 +1248,7 @@ fn stock_row(ui: &mut Ui, row: &StockRow, today: i64, w: &[f32; 6]) {
         }
     });
 
-    cell(ui, w[3], 54.0, Align::Max, |ui| {
+    cell(ui, w[3], 58.0, Align::Max, |ui| {
         ui.label(
             RichText::new(row.batches.len().to_string())
                 .size(14.0)
@@ -1148,7 +1256,7 @@ fn stock_row(ui: &mut Ui, row: &StockRow, today: i64, w: &[f32; 6]) {
         );
     });
 
-    cell(ui, w[4], 54.0, Align::Max, |ui| {
+    cell(ui, w[4], 58.0, Align::Max, |ui| {
         match row.next_expiry(today) {
             Some((date, days)) => {
                 let (color, _) = expiry_tone(days);
@@ -1166,7 +1274,7 @@ fn stock_row(ui: &mut Ui, row: &StockRow, today: i64, w: &[f32; 6]) {
         }
     });
 
-    cell(ui, w[5], 54.0, Align::Max, |ui| {
+    cell(ui, w[5], 58.0, Align::Max, |ui| {
         ui.label(
             RichText::new(money(row.stock_value))
                 .size(14.0)
@@ -1192,12 +1300,7 @@ fn draw_detail(ui: &mut Ui, state: &mut State, today: i64) {
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
                 ui.label(caps("PRODUCT REPORT"));
-                ui.label(
-                    RichText::new(&row.product.name)
-                        .size(20.0)
-                        .strong()
-                        .color(TEXT),
-                );
+                ui.label(RichText::new(&row.product.name).size(22.0).color(TEXT));
                 if !row.product.brand.is_empty() {
                     ui.label(RichText::new(&row.product.brand).size(13.5).color(MUTED));
                 }
@@ -1205,9 +1308,8 @@ fn draw_detail(ui: &mut Ui, state: &mut State, today: i64) {
                 badge(ui, health.label(), fg, bg);
             });
             ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-                if ui
-                    .button(RichText::new("✕").strong())
-                    .on_hover_text("Close report")
+                if action(ui, "", Some(Icon::Close), Kind::Secondary)
+                    .on_hover_text("Close report  (Esc)")
                     .clicked()
                 {
                     close = true;
@@ -1297,6 +1399,7 @@ fn draw_detail(ui: &mut Ui, state: &mut State, today: i64) {
 
         ScrollArea::vertical()
             .id_salt("stock_detail_batches")
+            .min_scrolled_height(420.0)
             .max_height(420.0)
             .auto_shrink([false, true])
             .show(ui, |ui| {
@@ -1525,6 +1628,13 @@ fn nice_max(max: i64) -> i64 {
 // ───────────────────────── UI helpers ─────────────────────────
 fn apply_style(ui: &mut Ui) {
     let style = ui.style_mut();
+    style.visuals.extreme_bg_color = Color32::WHITE;
+    style.visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, BORDER);
+    style.visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, PURPLE);
+    style.visuals.widgets.inactive.corner_radius = CornerRadius::same(8);
+    style.visuals.widgets.hovered.corner_radius = CornerRadius::same(8);
+    style.visuals.widgets.active.corner_radius = CornerRadius::same(8);
+    style.spacing.interact_size.y = 36.0;
     style.spacing.item_spacing = Vec2::new(12.0, 8.0);
     style.spacing.button_padding = Vec2::new(12.0, 6.0);
     style
@@ -1539,37 +1649,186 @@ fn apply_style(ui: &mut Ui) {
 }
 
 fn caps(text: &str) -> RichText {
-    RichText::new(text).size(11.0).strong().color(MUTED)
+    RichText::new(text).size(10.5).color(FAINT)
 }
 
-fn card(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
+fn card(ui: &mut Ui, content: impl FnOnce(&mut Ui)) -> Response {
     egui::Frame::new()
         .fill(CARD)
         .stroke(Stroke::new(1.0_f32, BORDER))
-        .corner_radius(CornerRadius::same(12))
-        .inner_margin(Margin::same(16))
+        .corner_radius(CornerRadius::same(14))
+        .shadow(egui::epaint::Shadow {
+            offset: [0, 2],
+            blur: 12,
+            spread: 0,
+            color: Color32::from_black_alpha(10),
+        })
+        .inner_margin(Margin::same(20))
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             content(ui);
-        });
+        })
+        .response
 }
 
 fn section_title(ui: &mut Ui, title: &str, subtitle: &str) {
-    ui.label(RichText::new(title).size(17.0).strong().color(TEXT));
-    ui.label(RichText::new(subtitle).size(12.5).color(MUTED));
+    ui.label(RichText::new(title).size(18.0).color(TEXT));
+    ui.label(RichText::new(subtitle).size(12.0).color(FAINT));
 }
 
-fn metric(ui: &mut Ui, label: &str, value: &str, hint: &str, accent: Color32) {
+fn metric(ui: &mut Ui, label: &str, value: &str, hint: &str, accent: Color32) -> Response {
     card(ui, |ui| {
         ui.set_min_height(92.0);
         ui.horizontal(|ui| {
             dot(ui, accent);
             ui.label(caps(label));
         });
-        ui.add_space(4.0);
-        ui.label(RichText::new(value).size(24.0).strong().color(TEXT));
-        ui.label(RichText::new(hint).size(12.5).color(MUTED));
-    });
+        ui.add_space(6.0);
+        ui.label(RichText::new(value).size(28.0).color(TEXT));
+        ui.add_space(2.0);
+        ui.label(RichText::new(hint).size(12.0).color(FAINT));
+    })
+}
+
+/// Makes a card clickable, with an animated outline on hover.
+fn clickable(ui: &mut Ui, card: Response, salt: &str) -> Response {
+    let response = ui
+        .interact(card.rect, Id::new(salt), Sense::click())
+        .on_hover_cursor(CursorIcon::PointingHand)
+        .on_hover_text("Show these in the stock register");
+    let t = ui
+        .ctx()
+        .animate_bool_with_time(response.id.with("hover"), response.hovered(), 0.15);
+    if t > 0.0 {
+        ui.painter().rect_stroke(
+            card.rect,
+            CornerRadius::same(14),
+            Stroke::new(1.5_f32, PURPLE.gamma_multiply(t)),
+            egui::StrokeKind::Inside,
+        );
+    }
+    response
+}
+
+/// Fade and slide a section in, starting `order` steps after `start`.
+fn reveal(ui: &mut Ui, start: f64, order: usize, add: impl FnOnce(&mut Ui)) -> Response {
+    let now = ui.input(|i| i.time);
+    let t = ((now - start - order as f64 * 0.06) / 0.3).clamp(0.0, 1.0) as f32;
+    if t < 1.0 {
+        ui.ctx().request_repaint();
+    }
+    let eased = 1.0 - (1.0 - t).powi(3);
+    ui.scope(|ui| {
+        ui.set_opacity(eased);
+        ui.add_space((1.0 - eased) * 14.0);
+        add(ui);
+    })
+    .response
+}
+
+fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
+    let f = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t.clamp(0.0, 1.0)).round() as u8;
+    Color32::from_rgb(f(a.r(), b.r()), f(a.g(), b.g()), f(a.b(), b.b()))
+}
+
+#[derive(Clone, Copy)]
+enum Icon {
+    Refresh,
+    Close,
+}
+
+#[derive(Clone, Copy)]
+enum Kind {
+    Primary,
+    Secondary,
+    Chip(bool),
+}
+
+/// Button with animated hover and an icon drawn in code.
+fn action(ui: &mut Ui, label: &str, icon: Option<Icon>, kind: Kind) -> Response {
+    let height = if matches!(kind, Kind::Chip(_)) {
+        32.0
+    } else {
+        36.0
+    };
+    let font = FontId::proportional(13.0);
+    let text_w = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), font.clone(), TEXT)
+        .size()
+        .x;
+    let icon_w = match (icon.is_some(), label.is_empty()) {
+        (false, _) => 0.0,
+        (true, true) => 12.0,
+        (true, false) => 20.0,
+    };
+    let width = (text_w + icon_w + 28.0).max(height);
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
+    let t = ui
+        .ctx()
+        .animate_bool_with_time(response.id.with("hover"), response.hovered(), 0.14);
+
+    let dark = Color32::from_rgb(76, 50, 120);
+    let (fill, border, fg) = match kind {
+        Kind::Primary => (mix(PURPLE, dark, t), mix(PURPLE, dark, t), Color32::WHITE),
+        Kind::Secondary => (mix(CARD, PURPLE_BG, t), mix(BORDER, PURPLE, t * 0.6), TEXT),
+        Kind::Chip(true) => (PURPLE_BG, PURPLE, PURPLE),
+        Kind::Chip(false) => (mix(CARD, PURPLE_BG, t), mix(BORDER, PURPLE, t * 0.6), MUTED),
+    };
+    let draw = if response.is_pointer_button_down_on() {
+        rect.shrink(1.0)
+    } else {
+        rect
+    };
+    let radius = CornerRadius::same(if matches!(kind, Kind::Chip(_)) { 16 } else { 9 });
+    ui.painter().rect_filled(draw, radius, fill);
+    ui.painter().rect_stroke(
+        draw,
+        radius,
+        Stroke::new(
+            if response.has_focus() {
+                2.0_f32
+            } else {
+                1.0_f32
+            },
+            border,
+        ),
+        egui::StrokeKind::Inside,
+    );
+
+    let left = draw.center().x - (text_w + icon_w) / 2.0;
+    if let Some(icon) = icon {
+        let c = Pos2::new(left + 6.0, draw.center().y);
+        let stroke = Stroke::new(1.6_f32, fg);
+        match icon {
+            Icon::Close => {
+                for (x, y) in [(4.0, 4.0), (4.0, -4.0)] {
+                    ui.painter()
+                        .line_segment([c - Vec2::new(x, y), c + Vec2::new(x, y)], stroke);
+                }
+            }
+            Icon::Refresh => {
+                // the arrow turns while hovered
+                let spin = t * PI;
+                let end = spin + 5.0;
+                let points = arc_points(c, 5.0, spin, end);
+                ui.painter().add(Shape::line(points, stroke));
+                let tip = c + Vec2::angled(end) * 5.0;
+                let back = Vec2::angled(end - PI / 2.0) * 3.5;
+                let side = Vec2::angled(end) * 2.5;
+                ui.painter().line_segment([tip, tip + back + side], stroke);
+                ui.painter().line_segment([tip, tip + back - side], stroke);
+            }
+        }
+    }
+    ui.painter().text(
+        Pos2::new(left + icon_w, draw.center().y),
+        Align2::LEFT_CENTER,
+        label,
+        font,
+        fg,
+    );
+    response.on_hover_cursor(CursorIcon::PointingHand)
 }
 
 fn mini_stat(ui: &mut Ui, label: &str, value: &str, color: Color32) {
@@ -1597,21 +1856,6 @@ fn badge(ui: &mut Ui, text: &str, fg: Color32, bg: Color32) {
         .show(ui, |ui| {
             ui.label(RichText::new(text).size(12.0).strong().color(fg));
         });
-}
-
-fn chip(ui: &mut Ui, label: &str, selected: bool) -> bool {
-    ui.add(
-        egui::Button::new(RichText::new(label).size(13.0).strong().color(if selected {
-            PURPLE
-        } else {
-            MUTED
-        }))
-        .fill(if selected { PURPLE_BG } else { CARD })
-        .stroke(Stroke::new(1.0_f32, if selected { PURPLE } else { BORDER }))
-        .corner_radius(CornerRadius::same(16))
-        .min_size(Vec2::new(0.0, 30.0)),
-    )
-    .clicked()
 }
 
 fn cell(ui: &mut Ui, width: f32, height: f32, align: Align, add: impl FnOnce(&mut Ui)) {
