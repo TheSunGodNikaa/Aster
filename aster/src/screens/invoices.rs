@@ -338,6 +338,7 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
         state.history_for = None;
         state.history.clear();
         state.invoice_detail = None;
+        state.export = ExportState::default();
     }
 
     if opened || !state.loaded || state.year != app.selected_year {
@@ -664,6 +665,7 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
     }
     if close_invoice_detail {
         state.invoice_detail = None;
+        state.export = ExportState::default();
     }
 
     if save {
@@ -2026,6 +2028,7 @@ fn load(app: &AsterApp, state: &mut State) {
     state.year = app.selected_year;
     state.loaded = true;
     state.invoice_detail = None;
+    state.export = ExportState::default();
     state.error.clear();
 
     let Some(db) = app.db.as_ref() else {
@@ -2121,6 +2124,7 @@ fn load_history(app: &AsterApp, state: &mut State, invoice_id: i64) {
 fn load_invoice_detail(app: &AsterApp, state: &mut State, invoice_id: i64) {
     state.error.clear();
     state.invoice_detail = None;
+    state.export = ExportState::default();
 
     let result = app
         .db

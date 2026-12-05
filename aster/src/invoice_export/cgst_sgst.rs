@@ -137,8 +137,8 @@ pub(crate) fn fill_invoice_sheet(
         }
     }
 
-    // ASTER's saved invoice totals are authoritative. Keep the template's
-    // subtotal and round-off formulas, but do not recalculate tax totals here.
+    // ASTER's saved rounded invoice total is authoritative. Writing it to O33
+    // lets the template's O32 formula display the exact round-off adjustment.
     for (cell, value) in [
         ("O28", invoice.taxable_amount.as_str()),
         ("O29", invoice.cgst_amount.as_str()),

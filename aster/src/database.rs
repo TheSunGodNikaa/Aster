@@ -140,6 +140,18 @@ pub(crate) fn validate_gstin_state(
     Ok(())
 }
 
+/// Round a non-negative invoice amount to the nearest whole rupee.
+/// Values exactly halfway (50 paise) round up, matching Excel ROUND(x, 0).
+fn round_invoice_total_paise(total_paise: i64) -> Result<i64, &'static str> {
+    if total_paise < 0 {
+        return Err("Invoice total cannot be negative.");
+    }
+    let rounded = ((total_paise as i128 + 50) / 100) * 100;
+    rounded
+        .try_into()
+        .map_err(|_| "Rounded invoice total overflowed.")
+}
+
 fn calculate_gst_split(
     taxable_paise: i64,
     gst_basis_points: i64,
@@ -411,6 +423,16 @@ pub(crate) struct InvoiceDocument {
 
 impl InvoiceDocument {
     pub(crate) fn from_sales_invoice_detail(source: SalesInvoiceDetail) -> Result<Self, String> {
+        if !is_valid_state_code(&source.seller_state_code) {
+            return Err(
+                "This invoice has no valid saved seller GST state. Existing test invoices keep their original snapshots; set the company GST state and create a new invoice to test export.".into(),
+            );
+        }
+        if !is_valid_state_code(&source.customer_state_code) {
+            return Err(
+                "This invoice has no valid saved customer GST state. Update the customer's state and create a new invoice to test export.".into(),
+            );
+        }
         let tax_mode = gst_type_for_states(&source.seller_state_code, &source.customer_state_code)
             .map_err(|error| format!("Cannot determine invoice tax mode: {error}"))?;
 
@@ -473,18 +495,23 @@ impl InvoiceDocument {
             }
         }
 
-        // The current database does not store a round-off amount.
-        // Validate against the exact total produced by invoice posting.
-        let expected_total = self
+        // The saved invoice total includes the nearest-whole-rupee adjustment.
+        let exact_total = self
             .source
             .taxable_paise
             .checked_add(self.source.cgst_paise)
             .and_then(|value| value.checked_add(self.source.sgst_paise))
             .and_then(|value| value.checked_add(self.source.igst_paise))
             .ok_or("Invoice total validation overflow.")?;
+        let rounded_total =
+            round_invoice_total_paise(exact_total).map_err(|error| error.to_owned())?;
 
-        if expected_total != self.source.total_paise {
-            return Err("Saved invoice total does not match its taxable and tax amounts.".into());
+        // Accept exact totals from invoices posted before nearest-rupee
+        // rounding was introduced. New invoices store the rounded total.
+        if exact_total != self.source.total_paise && rounded_total != self.source.total_paise {
+            return Err(
+                "Saved invoice total does not match its taxable, tax and round-off amounts.".into(),
+            );
         }
 
         Ok(())
@@ -3427,11 +3454,12 @@ impl Database {
         let taxable_after_discount = computed.iter().try_fold(0i64, |a, x| {
             a.checked_add(x.4).ok_or("Invoice taxable total overflow.")
         })?;
-        let total = taxable_after_discount
+        let exact_total = taxable_after_discount
             .checked_add(cgst_total)
             .and_then(|v| v.checked_add(sgst_total))
             .and_then(|v| v.checked_add(igst_total))
             .ok_or("Invoice total overflow.")?;
+        let total = round_invoice_total_paise(exact_total).map_err(|error| error.to_owned())?;
         if draft.amount_received_paise > total {
             return Err(
                 "Received amount cannot exceed invoice total; record excess as a separate receipt."
@@ -3966,6 +3994,15 @@ mod tests {
 
     fn remove_directory(path: &Path) {
         let _ = fs::remove_dir_all(path);
+    }
+
+    #[test]
+    fn invoice_total_rounds_to_nearest_whole_rupee() {
+        assert_eq!(round_invoice_total_paise(9_450), Ok(9_500));
+        assert_eq!(round_invoice_total_paise(9_449), Ok(9_400));
+        assert_eq!(round_invoice_total_paise(9_451), Ok(9_500));
+        assert_eq!(round_invoice_total_paise(9_400), Ok(9_400));
+        assert!(round_invoice_total_paise(-1).is_err());
     }
 
     #[test]
