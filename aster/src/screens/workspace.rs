@@ -472,6 +472,7 @@ impl AsterApp {
             });
 
         show_toast(ctx, self);
+        self.pdf_viewer.show(ctx);
     }
 }
 

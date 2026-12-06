@@ -7,7 +7,7 @@ edition = "2024"
 eframe = "0.33"
 egui = "0.33"
 image = { version = "0.25.10", default-features = false, features = ["png"] }
-
+hayro = "0.9.0"
 argon2 = "0.5"
 password-hash = { version = "0.5", features = ["getrandom"] }
 keyring = "3"

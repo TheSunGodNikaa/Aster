@@ -2,6 +2,7 @@ pub(crate) mod amount_words;
 pub(crate) mod cgst_sgst;
 pub(crate) mod excel_pdf;
 pub(crate) mod igst;
+pub(crate) mod pdf_viewer;
 pub(crate) mod xlsx_template;
 
 use std::path::{Path, PathBuf};

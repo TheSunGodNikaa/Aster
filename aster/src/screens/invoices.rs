@@ -154,7 +154,6 @@ struct State {
     payment: Option<PaymentDraft>,
     history_for: Option<i64>,
     history: Vec<Receipt>,
-    invoice_detail: Option<crate::database::SalesInvoiceDetail>,
     error: String,
     message: String,
 
@@ -327,7 +326,6 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
         state.payment = None;
         state.history_for = None;
         state.history.clear();
-        state.invoice_detail = None;
     }
 
     if opened || !state.loaded || state.year != app.selected_year {
@@ -559,20 +557,29 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
     }
 
     if let Some(invoice_id) = open_invoice {
-        load_invoice_detail(app, &mut state, invoice_id);
+        if let Some(invoice) = state
+            .invoices
+            .iter()
+            .find(|invoice| invoice.id == invoice_id)
+        {
+            match crate::invoice_export::invoice_file_paths(app.selected_year, &invoice.number) {
+                Ok((pdf_path, xlsx_path)) => {
+                    app.pdf_viewer
+                        .open(&ctx, pdf_path, xlsx_path, invoice.number.clone())
+                }
+                Err(error) => app.profile_message = error,
+            }
+        }
     }
 
     // Dialogs
     let mut cancel = false;
     let mut save = false;
     let mut close_history = false;
-    let mut close_invoice_detail = false;
 
     // Esc closes the top-most dialog.
     if ctx.input(|i| i.key_pressed(Key::Escape)) {
-        if state.invoice_detail.is_some() {
-            close_invoice_detail = true;
-        } else if state.history_for.is_some() {
+        if state.history_for.is_some() {
             close_history = true;
         } else if state.payment.is_some() {
             cancel = true;
@@ -581,7 +588,6 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
 
     let pay_p = open_progress(&ctx, "payment", state.payment.is_some(), now);
     let his_p = open_progress(&ctx, "history", state.history_for.is_some(), now);
-    let det_p = open_progress(&ctx, "detail", state.invoice_detail.is_some(), now);
 
     if let Some(payment) = state.payment.as_mut() {
         backdrop(&ctx, "inv_backdrop_payment", pay_p);
@@ -607,16 +613,6 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
     if close_history {
         state.history_for = None;
         state.history.clear();
-    }
-
-    if let Some(detail) = state.invoice_detail.as_ref() {
-        if backdrop(&ctx, "inv_backdrop_detail", det_p) {
-            close_invoice_detail = true;
-        }
-        invoice_detail_window(&ctx, app, detail, &mut close_invoice_detail, det_p);
-    }
-    if close_invoice_detail {
-        state.invoice_detail = None;
     }
 
     if save {
@@ -1978,7 +1974,6 @@ fn history_window(
 fn load(app: &AsterApp, state: &mut State) {
     state.year = app.selected_year;
     state.loaded = true;
-    state.invoice_detail = None;
     state.error.clear();
 
     let Some(db) = app.db.as_ref() else {
@@ -2069,440 +2064,6 @@ fn load_history(app: &AsterApp, state: &mut State, invoice_id: i64) {
         Ok(receipts) => state.history = receipts,
         Err(error) => state.error = format!("Could not load payment history: {error}"),
     }
-}
-
-fn load_invoice_detail(app: &AsterApp, state: &mut State, invoice_id: i64) {
-    state.error.clear();
-    state.invoice_detail = None;
-
-    let result = app
-        .db
-        .as_ref()
-        .ok_or_else(|| "Database connection is unavailable.".to_owned())
-        .and_then(|db| db.sales_invoice_detail(app.selected_year, invoice_id));
-
-    match result {
-        Ok(detail) => state.invoice_detail = Some(detail),
-        Err(error) => state.error = format!("Could not load invoice details: {error}"),
-    }
-}
-
-fn invoice_party_card(
-    ui: &mut Ui,
-    heading: &str,
-    name: &str,
-    secondary_name: &str,
-    gstin: &str,
-    state_code: &str,
-    drug_licenses: &[&str],
-    address_lines: &[&str],
-    city: &str,
-    state: &str,
-    pincode: &str,
-    phone: &str,
-    email: &str,
-) {
-    egui::Frame::new()
-        .fill(ROW_ALT)
-        .stroke(Stroke::new(1.0_f32, BORDER))
-        .corner_radius(CornerRadius::same(10))
-        .inner_margin(Margin::same(14))
-        .show(ui, |ui| {
-            ui.label(RichText::new(heading).size(10.5).strong().color(PURPLE));
-
-            let display_name = if !name.is_empty() {
-                name
-            } else if !secondary_name.is_empty() {
-                secondary_name
-            } else {
-                "Details unavailable"
-            };
-
-            ui.label(RichText::new(display_name).size(15.0).strong().color(TEXT));
-
-            if !secondary_name.is_empty() && !name.is_empty() && secondary_name != name {
-                ui.label(RichText::new(secondary_name).size(12.0).color(MUTED));
-            }
-
-            if !gstin.is_empty() {
-                ui.label(
-                    RichText::new(format!("GSTIN: {gstin}"))
-                        .size(12.0)
-                        .color(MUTED),
-                );
-            }
-
-            if !state_code.is_empty() {
-                let label = state_name(state_code)
-                    .map(|name| format!("{state_code} · {name}"))
-                    .unwrap_or_else(|| state_code.to_owned());
-
-                ui.label(
-                    RichText::new(format!("State: {label}"))
-                        .size(12.0)
-                        .color(MUTED),
-                );
-            }
-
-            for license in drug_licenses {
-                if !license.is_empty() {
-                    ui.label(
-                        RichText::new(format!("Drug Licence: {license}"))
-                            .size(12.0)
-                            .color(MUTED),
-                    );
-                }
-            }
-
-            let address = address_lines
-                .iter()
-                .copied()
-                .filter(|line| !line.is_empty())
-                .collect::<Vec<_>>()
-                .join(", ");
-
-            if !address.is_empty() {
-                ui.label(RichText::new(address).size(12.0).color(TEXT));
-            }
-
-            let locality = [city, state]
-                .iter()
-                .copied()
-                .filter(|value| !value.is_empty())
-                .collect::<Vec<_>>()
-                .join(", ");
-
-            if !locality.is_empty() || !pincode.is_empty() {
-                ui.label(
-                    RichText::new(format!(
-                        "{}{}",
-                        locality,
-                        if pincode.is_empty() {
-                            String::new()
-                        } else {
-                            format!(" - {pincode}")
-                        }
-                    ))
-                    .size(12.0)
-                    .color(MUTED),
-                );
-            }
-
-            if !phone.is_empty() {
-                ui.label(
-                    RichText::new(format!("Phone: {phone}"))
-                        .size(12.0)
-                        .color(MUTED),
-                );
-            }
-
-            if !email.is_empty() {
-                ui.label(RichText::new(email).size(12.0).color(MUTED));
-            }
-        });
-}
-
-fn invoice_detail_window(
-    ctx: &egui::Context,
-    app: &mut AsterApp,
-    invoice: &crate::database::SalesInvoiceDetail,
-    close: &mut bool,
-    progress: f32,
-) {
-    egui::Window::new("sales_invoice_detail_window")
-        .title_bar(false)
-        .collapsible(false)
-        .resizable(true)
-        .order(egui::Order::Foreground)
-        .default_size(Vec2::new(900.0, 680.0))
-        .min_size(Vec2::new(620.0, 420.0))
-        .anchor(
-            Align2::CENTER_CENTER,
-            Vec2::new(0.0, (1.0 - progress) * 18.0),
-        )
-        .frame(dialog_frame(ctx, progress))
-        .show(ctx, |ui| {
-            ui.set_opacity(progress);
-            apply_style(ui);
-            ui.set_min_width(580.0);
-
-            ui.horizontal(|ui| {
-                ui.vertical(|ui| {
-                    ui.label(
-                        RichText::new("INVOICE DETAILS")
-                            .size(11.0)
-                            .strong()
-                            .color(PURPLE),
-                    );
-                    ui.label(
-                        RichText::new(&invoice.invoice_no)
-                            .size(23.0)
-                            .strong()
-                            .color(TEXT),
-                    );
-                    ui.label(
-                        RichText::new(format!("{}  ·  {}", invoice.invoice_date, invoice.status))
-                            .size(13.0)
-                            .color(MUTED),
-                    );
-                });
-                ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-                    if ui.button("✕ Close").clicked() {
-                        *close = true;
-                    }
-                });
-            });
-
-            ui.add_space(12.0);
-
-            ui.columns(2, |columns| {
-                invoice_party_card(
-                    &mut columns[0],
-                    "FROM / SELLER",
-                    &invoice.seller_legal_name,
-                    &invoice.seller_trade_name,
-                    &invoice.seller_gstin,
-                    &invoice.seller_state_code,
-                    &[
-                        &invoice.seller_drug_license_1,
-                        &invoice.seller_drug_license_2,
-                    ],
-                    &[&invoice.seller_address_line1, &invoice.seller_address_line2],
-                    &invoice.seller_city,
-                    &invoice.seller_state,
-                    &invoice.seller_pincode,
-                    &invoice.seller_phone,
-                    &invoice.seller_email,
-                );
-
-                invoice_party_card(
-                    &mut columns[1],
-                    "BILL TO / BUYER",
-                    &invoice.customer_name,
-                    "",
-                    &invoice.customer_gstin,
-                    &invoice.customer_state_code,
-                    &[&invoice.customer_drug_license],
-                    &[
-                        &invoice.customer_address_line1,
-                        &invoice.customer_address_line2,
-                    ],
-                    &invoice.customer_city,
-                    &invoice.customer_state,
-                    &invoice.customer_pincode,
-                    &invoice.customer_phone,
-                    "",
-                );
-            });
-            ui.horizontal(|ui| {
-                if ui.button("Open PDF").clicked() {
-                    match crate::invoice_export::invoice_file_paths(
-                        app.selected_year,
-                        &invoice.invoice_no,
-                    ) {
-                        Ok((pdf, _)) => {
-                            if let Err(error) = crate::invoice_export::open_invoice_file(&pdf) {
-                                app.profile_message = error;
-                            }
-                        }
-                        Err(error) => app.profile_message = error,
-                    }
-                }
-                if ui.button("Open Excel").clicked() {
-                    match crate::invoice_export::invoice_file_paths(
-                        app.selected_year,
-                        &invoice.invoice_no,
-                    ) {
-                        Ok((_, xlsx)) => {
-                            if let Err(error) = crate::invoice_export::open_invoice_file(&xlsx) {
-                                app.profile_message = error;
-                            }
-                        }
-                        Err(error) => app.profile_message = error,
-                    }
-                }
-            });
-            ui.add_space(14.0);
-            ui.label(RichText::new("ITEMS").size(11.0).strong().color(PURPLE));
-            ui.add_space(6.0);
-
-            ScrollArea::vertical().max_height(330.0).show(ui, |ui| {
-                egui::Grid::new("invoice_detail_items_grid")
-                    .striped(true)
-                    .min_col_width(38.0)
-                    .show(ui, |ui| {
-                        for heading in [
-                            "#",
-                            "Product / HSN",
-                            "Batch allocations",
-                            "Qty",
-                            "Free",
-                            "Rate",
-                            "Taxable",
-                        ] {
-                            ui.label(RichText::new(heading).size(11.5).strong().color(MUTED));
-                        }
-                        ui.end_row();
-
-                        for item in &invoice.items {
-                            ui.label(item.line_no.to_string());
-                            ui.vertical(|ui| {
-                                ui.label(RichText::new(&item.product_name).strong().color(TEXT));
-                                ui.label(
-                                    RichText::new(format!(
-                                        "HSN {} · GST {:.2}%",
-                                        item.hsn,
-                                        item.gst_basis_points as f64 / 100.0
-                                    ))
-                                    .size(11.5)
-                                    .color(MUTED),
-                                );
-                                if !item.manufacturer.is_empty() || !item.unit.is_empty() {
-                                    ui.label(
-                                        RichText::new(format!(
-                                            "{} · {}",
-                                            item.manufacturer, item.unit
-                                        ))
-                                        .size(11.5)
-                                        .color(MUTED),
-                                    );
-                                }
-                                ui.label(
-                                    RichText::new(format!(
-                                        "Discount {:.2}%",
-                                        item.discount_basis_points as f64 / 100.0
-                                    ))
-                                    .size(11.5)
-                                    .color(MUTED),
-                                );
-                            });
-                            ui.vertical(|ui| {
-                                if item.paid_batches.is_empty() && item.free_batches.is_empty() {
-                                    ui.label(
-                                        RichText::new("No batch allocation recorded")
-                                            .size(11.5)
-                                            .color(MUTED),
-                                    );
-                                }
-                                for batch in &item.paid_batches {
-                                    ui.label(
-                                        RichText::new(format!(
-                                            "Paid · {} · Exp {} · {:.3} · MRP {}",
-                                            batch.batch_no,
-                                            batch.expiry_date,
-                                            batch.quantity_milli as f64 / 1000.0,
-                                            money(batch.mrp_paise)
-                                        ))
-                                        .size(11.5)
-                                        .color(TEXT),
-                                    );
-                                }
-                                for batch in &item.free_batches {
-                                    ui.label(
-                                        RichText::new(format!(
-                                            "Free · {} · Exp {} · {:.3} · MRP {}",
-                                            batch.batch_no,
-                                            batch.expiry_date,
-                                            batch.quantity_milli as f64 / 1000.0,
-                                            money(batch.mrp_paise)
-                                        ))
-                                        .size(11.5)
-                                        .color(GREEN),
-                                    );
-                                }
-                            });
-                            ui.label(format!("{:.3}", item.quantity_milli as f64 / 1000.0));
-                            ui.label(format!("{:.3}", item.free_quantity_milli as f64 / 1000.0));
-                            ui.label(money(item.rate_paise));
-                            ui.vertical(|ui| {
-                                ui.label(
-                                    RichText::new(money(item.taxable_paise))
-                                        .strong()
-                                        .color(TEXT),
-                                );
-                                ui.label(
-                                    RichText::new(format!(
-                                        "CGST {} · SGST {} · IGST {}",
-                                        money(item.cgst_paise),
-                                        money(item.sgst_paise),
-                                        money(item.igst_paise)
-                                    ))
-                                    .size(10.5)
-                                    .color(MUTED),
-                                );
-                            });
-                            ui.end_row();
-                        }
-                    });
-            });
-
-            ui.add_space(12.0);
-            ui.columns(2, |columns| {
-                columns[0].vertical(|ui| {
-                    if !invoice.payment_mode.is_empty() {
-                        ui.label(
-                            RichText::new(format!("Payment mode: {}", invoice.payment_mode))
-                                .size(12.5)
-                                .color(MUTED),
-                        );
-                    }
-                    if !invoice.notes.is_empty() {
-                        ui.label(
-                            RichText::new(format!("Notes: {}", invoice.notes))
-                                .size(12.5)
-                                .color(MUTED),
-                        );
-                    }
-                });
-                columns[1].with_layout(Layout::right_to_left(Align::Min), |ui| {
-                    ui.vertical(|ui| {
-                        ui.label(format!(
-                            "Taxable amount     {}",
-                            money(invoice.taxable_paise)
-                        ));
-                        ui.label(format!(
-                            "CGST                 {}",
-                            money(invoice.cgst_paise)
-                        ));
-                        ui.label(format!(
-                            "SGST                 {}",
-                            money(invoice.sgst_paise)
-                        ));
-                        ui.label(format!(
-                            "IGST                  {}",
-                            money(invoice.igst_paise)
-                        ));
-                        ui.separator();
-                        ui.label(
-                            RichText::new(format!("GRAND TOTAL   {}", money(invoice.total_paise)))
-                                .size(16.0)
-                                .strong()
-                                .color(TEXT),
-                        );
-                        ui.label(
-                            RichText::new(format!(
-                                "Received          {}",
-                                money(invoice.received_paise)
-                            ))
-                            .color(GREEN),
-                        );
-                        ui.label(
-                            RichText::new(format!(
-                                "Balance due     {}",
-                                money(
-                                    invoice
-                                        .total_paise
-                                        .saturating_sub(invoice.received_paise)
-                                        .max(0)
-                                )
-                            ))
-                            .strong()
-                            .color(ORANGE),
-                        );
-                    });
-                });
-            });
-        });
 }
 
 // ───────────────────────── Charts ─────────────────────────
