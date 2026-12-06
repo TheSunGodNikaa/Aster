@@ -536,6 +536,50 @@ pub(crate) struct UnitOption {
     pub short_name: String,
 }
 
+#[derive(Clone, Debug, Default)]
+pub(crate) struct DashboardPoint {
+    pub label: String,
+    pub sales_paise: i64,
+}
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct DashboardMonth {
+    pub label: String,
+    pub sales_paise: i64,
+    pub purchases_paise: i64,
+}
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct DashboardProduct {
+    pub name: String,
+    pub quantity_milli: i64,
+    pub sales_paise: i64,
+}
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct DashboardInvoice {
+    pub invoice_no: String,
+    pub customer_name: String,
+    pub invoice_date: String,
+    pub total_paise: i64,
+    pub status: String,
+}
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct DashboardSnapshot {
+    pub today_sales_paise: i64,
+    pub month_sales_paise: i64,
+    pub outstanding_paise: i64,
+    pub stock_value_paise: i64,
+    pub low_stock_products: i64,
+    pub out_of_stock_products: i64,
+    pub expiring_batches: i64,
+    pub daily_sales: Vec<DashboardPoint>,
+    pub monthly_comparison: Vec<DashboardMonth>,
+    pub top_products: Vec<DashboardProduct>,
+    pub recent_invoices: Vec<DashboardInvoice>,
+}
+
 pub(crate) struct Database {
     path: PathBuf,
     data_dir: PathBuf,
@@ -2141,6 +2185,128 @@ impl Database {
 
         rows.collect::<Result<Vec<_>, _>>()
             .map_err(|e| format!("Read products: {e}"))
+    }
+
+    pub(crate) fn dashboard_snapshot(&self, year: i32) -> Result<DashboardSnapshot, String> {
+        let connection = self.year_connection(year)?;
+        let mut data = DashboardSnapshot::default();
+        let today: String = connection
+            .query_row("SELECT date('now','localtime')", [], |row| row.get(0))
+            .map_err(|e| format!("Read dashboard date: {e}"))?;
+
+        let totals: (i64, i64, i64) = connection.query_row(
+            "SELECT
+                COALESCE(SUM(CASE WHEN status='posted' AND invoice_date=?1 THEN total_paise ELSE 0 END),0),
+                COALESCE(SUM(CASE WHEN status='posted' AND strftime('%Y-%m',invoice_date)=strftime('%Y-%m',?1) THEN total_paise ELSE 0 END),0),
+                COALESCE(SUM(CASE WHEN status='posted' THEN total_paise-received_paise ELSE 0 END),0)
+             FROM sales_invoices",
+            [&today],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        ).map_err(|e| format!("Read dashboard sales totals: {e}"))?;
+        data.today_sales_paise = totals.0;
+        data.month_sales_paise = totals.1;
+        let opening: i64 = connection
+            .query_row(
+                "SELECT COALESCE(SUM(opening_balance_paise),0) FROM customers WHERE active=1",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(|e| format!("Read customer opening balances: {e}"))?;
+        data.outstanding_paise = totals.2.saturating_add(opening);
+
+        let stock: (i64, i64, i64, i64) = connection.query_row(
+            "SELECT
+                COALESCE(SUM(stock_value_paise),0),
+                COALESCE(SUM(CASE WHEN total_qty>0 AND total_qty<=reorder_level*1000 THEN 1 ELSE 0 END),0),
+                COALESCE(SUM(CASE WHEN total_qty<=0 THEN 1 ELSE 0 END),0),
+                (SELECT COUNT(*) FROM batches b WHERE b.active=1 AND b.expiry_date>=date(?1) AND b.expiry_date<=date(?1,'+90 days') AND (b.qty_on_hand_milli+b.free_qty_on_hand_milli)>0)
+             FROM (
+                SELECT p.id, p.reorder_level,
+                       COALESCE(SUM(b.qty_on_hand_milli+b.free_qty_on_hand_milli),0) AS total_qty,
+                       COALESCE(SUM((b.qty_on_hand_milli+b.free_qty_on_hand_milli)*b.purchase_rate_paise/1000),0) AS stock_value_paise
+                FROM products p LEFT JOIN batches b ON b.product_id=p.id AND b.active=1
+                WHERE p.active=1 GROUP BY p.id,p.reorder_level
+             )",
+            [&today], |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?)),
+        ).map_err(|e| format!("Read dashboard stock health: {e}"))?;
+        data.stock_value_paise = stock.0;
+        data.low_stock_products = stock.1;
+        data.out_of_stock_products = stock.2;
+        data.expiring_batches = stock.3;
+
+        let mut daily = connection.prepare(
+            "WITH RECURSIVE days(day,n) AS (
+                SELECT date(?1,'-29 days'),0 UNION ALL SELECT date(day,'+1 day'),n+1 FROM days WHERE n<29
+             ) SELECT strftime('%d %b',days.day), COALESCE(SUM(CASE WHEN i.status='posted' THEN i.total_paise ELSE 0 END),0)
+               FROM days LEFT JOIN sales_invoices i ON i.invoice_date=days.day GROUP BY days.day,days.n ORDER BY days.n"
+        ).map_err(|e| format!("Prepare daily dashboard sales: {e}"))?;
+        data.daily_sales = daily
+            .query_map([&today], |row| {
+                Ok(DashboardPoint {
+                    label: row.get(0)?,
+                    sales_paise: row.get(1)?,
+                })
+            })
+            .map_err(|e| format!("Query daily dashboard sales: {e}"))?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("Read daily dashboard sales: {e}"))?;
+
+        let mut monthly = connection.prepare(
+            "WITH RECURSIVE months(month,n) AS (
+                SELECT date(?1,'start of month','-5 months'),0 UNION ALL SELECT date(month,'+1 month'),n+1 FROM months WHERE n<5
+             ) SELECT strftime('%b',months.month),
+                COALESCE((SELECT SUM(total_paise) FROM sales_invoices WHERE status='posted' AND strftime('%Y-%m',invoice_date)=strftime('%Y-%m',months.month)),0),
+                COALESCE((SELECT SUM(total_paise) FROM purchase_documents WHERE status='posted' AND strftime('%Y-%m',invoice_date)=strftime('%Y-%m',months.month)),0)
+             FROM months ORDER BY n"
+        ).map_err(|e| format!("Prepare monthly dashboard comparison: {e}"))?;
+        data.monthly_comparison = monthly
+            .query_map([&today], |row| {
+                Ok(DashboardMonth {
+                    label: row.get(0)?,
+                    sales_paise: row.get(1)?,
+                    purchases_paise: row.get(2)?,
+                })
+            })
+            .map_err(|e| format!("Query monthly dashboard comparison: {e}"))?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("Read monthly dashboard comparison: {e}"))?;
+
+        let mut products = connection.prepare(
+            "SELECT product_name_snap, SUM(quantity_milli), SUM(taxable_paise)
+             FROM sales_invoice_items i JOIN sales_invoices s ON s.id=i.invoice_id
+             WHERE s.status='posted' AND s.invoice_date>=date(?1,'-29 days') AND s.invoice_date<=date(?1)
+             GROUP BY product_id,product_name_snap ORDER BY SUM(quantity_milli) DESC, SUM(taxable_paise) DESC LIMIT 5"
+        ).map_err(|e| format!("Prepare top dashboard products: {e}"))?;
+        data.top_products = products
+            .query_map([&today], |row| {
+                Ok(DashboardProduct {
+                    name: row.get(0)?,
+                    quantity_milli: row.get(1)?,
+                    sales_paise: row.get(2)?,
+                })
+            })
+            .map_err(|e| format!("Query top dashboard products: {e}"))?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("Read top dashboard products: {e}"))?;
+
+        let mut invoices = connection.prepare(
+            "SELECT invoice_no,customer_name_snap,invoice_date,total_paise,status FROM sales_invoices ORDER BY invoice_date DESC,id DESC LIMIT 6"
+        ).map_err(|e| format!("Prepare recent dashboard invoices: {e}"))?;
+        data.recent_invoices = invoices
+            .query_map([], |row| {
+                Ok(DashboardInvoice {
+                    invoice_no: row.get(0)?,
+                    customer_name: row.get(1)?,
+                    invoice_date: row.get(2)?,
+                    total_paise: row.get(3)?,
+                    status: row.get(4)?,
+                })
+            })
+            .map_err(|e| format!("Query recent dashboard invoices: {e}"))?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("Read recent dashboard invoices: {e}"))?;
+
+        Ok(data)
     }
 
     pub(crate) fn stock_batches(
