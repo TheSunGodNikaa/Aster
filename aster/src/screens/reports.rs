@@ -692,51 +692,67 @@ fn draw_header(ui: &mut egui::Ui, app: &AsterApp, state: &mut ReportState) {
 }
 
 fn draw_report_selector(ui: &mut egui::Ui, app: &AsterApp, state: &mut ReportState) {
+    const TAB_W: f32 = 124.0;
+    const TAB_H: f32 = 36.0;
+    const GAP: f32 = 4.0;
+    const PAD: f32 = 5.0;
+
+    let count = ReportKind::ALL.len() as f32;
+    let avail = ui.available_width();
+    // Width the tabs need on one row, capped so the strip wraps on narrow windows.
+    let tabs_w = (count * TAB_W + (count - 1.0) * GAP).min((avail - PAD * 2.0).max(TAB_W));
+    let side = ((avail - (tabs_w + PAD * 2.0)) / 2.0).max(0.0);
+
     let mut chosen = None;
-    egui::Frame::new()
-        .fill(PURPLE_TINT)
-        .corner_radius(CornerRadius::same(12))
-        .inner_margin(Margin::same(5))
-        .show(ui, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
-                for kind in ReportKind::ALL {
-                    let selected = state.kind == kind;
-                    let (rect, response) =
-                        ui.allocate_exact_size(Vec2::new(124.0, 36.0), Sense::click());
-                    let on = ui.ctx().animate_bool_with_time(
-                        Id::new(("rep_tab_on", kind.slug())),
-                        selected,
-                        0.2,
-                    );
-                    let hover =
-                        ui.ctx()
-                            .animate_bool_with_time(response.id, response.hovered(), 0.14);
-                    let fill = mix(mix(PURPLE_TINT, WHITE, hover * 0.6), WHITE, on);
-                    ui.painter().rect_filled(rect, CornerRadius::same(9), fill);
-                    if on > 0.0 {
-                        let bar = Rect::from_center_size(
-                            Pos2::new(rect.center().x, rect.bottom() - 4.0),
-                            Vec2::new(36.0 * on, 3.0),
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        ui.add_space(side);
+        egui::Frame::new()
+            .fill(PURPLE_TINT)
+            .corner_radius(CornerRadius::same(12))
+            .inner_margin(Margin::same(PAD as i8))
+            .show(ui, |ui| {
+                ui.set_width(tabs_w);
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(GAP, GAP);
+                    for kind in ReportKind::ALL {
+                        let selected = state.kind == kind;
+                        let (rect, response) =
+                            ui.allocate_exact_size(Vec2::new(TAB_W, TAB_H), Sense::click());
+                        let on = ui.ctx().animate_bool_with_time(
+                            Id::new(("rep_tab_on", kind.slug())),
+                            selected,
+                            0.2,
                         );
-                        ui.painter().rect_filled(bar, CornerRadius::same(2), PURPLE);
+                        let hover = ui
+                            .ctx()
+                            .animate_bool_with_time(response.id, response.hovered(), 0.14);
+                        let fill = mix(mix(PURPLE_TINT, WHITE, hover * 0.6), WHITE, on);
+                        ui.painter().rect_filled(rect, CornerRadius::same(9), fill);
+                        if on > 0.0 {
+                            let bar = Rect::from_center_size(
+                                Pos2::new(rect.center().x, rect.bottom() - 4.0),
+                                Vec2::new(36.0 * on, 3.0),
+                            );
+                            ui.painter().rect_filled(bar, CornerRadius::same(2), PURPLE);
+                        }
+                        ui.painter().text(
+                            rect.center(),
+                            Align2::CENTER_CENTER,
+                            kind.title(),
+                            FontId::proportional(13.0),
+                            if selected { PURPLE } else { MUTED },
+                        );
+                        let response = response
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .on_hover_text(kind.description());
+                        if response.clicked() && !selected {
+                            chosen = Some(kind);
+                        }
                     }
-                    ui.painter().text(
-                        rect.center(),
-                        Align2::CENTER_CENTER,
-                        kind.title(),
-                        FontId::proportional(13.0),
-                        if selected { PURPLE } else { MUTED },
-                    );
-                    let response = response
-                        .on_hover_cursor(egui::CursorIcon::PointingHand)
-                        .on_hover_text(kind.description());
-                    if response.clicked() && !selected {
-                        chosen = Some(kind);
-                    }
-                }
+                });
             });
-        });
+    });
 
     if let Some(kind) = chosen {
         state.kind = kind;
