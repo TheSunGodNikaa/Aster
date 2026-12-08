@@ -4,18 +4,18 @@ use eframe::egui::{
 
 use crate::{
     app::AsterApp,
-    database::{CompanySettings, GST_STATES, is_valid_state_code, state_name},
+    database::{is_valid_state_code, state_name, CompanySettings, GST_STATES},
 };
 
-const INK: Color32 = Color32::from_rgb(43, 39, 52);
-const MUTED: Color32 = Color32::from_rgb(100, 94, 111);
-const SOFT: Color32 = Color32::from_rgb(127, 120, 139);
-const PURPLE: Color32 = Color32::from_rgb(91, 65, 139);
-const PURPLE_DEEP: Color32 = Color32::from_rgb(74, 50, 120);
-const PURPLE_TINT: Color32 = Color32::from_rgb(241, 237, 248);
-const BORDER: Color32 = Color32::from_rgb(226, 223, 232);
-const DANGER: Color32 = Color32::from_rgb(176, 58, 58);
-const AMBER: Color32 = Color32::from_rgb(200, 133, 30);
+const INK: Color32 = crate::theme::color::ON_SURFACE;
+const MUTED: Color32 = crate::theme::color::ON_SURFACE_VARIANT;
+const SOFT: Color32 = crate::theme::color::OUTLINE;
+const PURPLE: Color32 = crate::theme::color::PRIMARY;
+const PURPLE_DEEP: Color32 = crate::theme::color::PRIMARY_DEEP;
+const PURPLE_TINT: Color32 = crate::theme::color::PRIMARY_CONTAINER;
+const BORDER: Color32 = crate::theme::color::OUTLINE_VARIANT;
+const DANGER: Color32 = crate::theme::color::ERROR;
+const AMBER: Color32 = crate::theme::color::WARNING;
 
 #[derive(Clone)]
 struct CompanyForm {
@@ -28,14 +28,11 @@ struct CompanyForm {
 // ------------------------------------------------------------------ helpers
 
 fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
-    let t = t.clamp(0.0, 1.0);
-    let l = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
-    Color32::from_rgb(l(a.r(), b.r()), l(a.g(), b.g()), l(a.b(), b.b()))
+    crate::theme::lerp_color(a, b, t)
 }
 
 fn anim(ctx: &egui::Context) -> f32 {
-    ctx.data(|d| d.get_temp::<f32>(Id::new("aster_anim_time")))
-        .unwrap_or(0.14)
+    crate::theme::anim(ctx)
 }
 
 fn fingerprint(s: &CompanySettings) -> String {
@@ -246,185 +243,193 @@ fn all_errors(s: &CompanySettings) -> Vec<String> {
 // --------------------------------------------------------------------- page
 
 pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
-    let id = Id::new("aster_company_settings_form");
-    let year = app.selected_year;
-    let ctx = ui.ctx().clone();
+    crate::theme::page_fade_in(ui, "company_settings", |ui| {
+        let id = Id::new("aster_company_settings_form");
+        let year = app.selected_year;
+        let ctx = ui.ctx().clone();
 
-    let mut form = ctx.data_mut(|data| data.get_temp::<CompanyForm>(id));
-    if form.as_ref().map_or(true, |form| form.year != year) {
-        let settings = match app.db.as_ref() {
-            Some(db) => match db.company_settings(year) {
-                Ok(settings) => settings,
-                Err(error) => {
-                    app.profile_message = error;
+        let mut form = ctx.data_mut(|data| data.get_temp::<CompanyForm>(id));
+        if form.as_ref().map_or(true, |form| form.year != year) {
+            let settings = match app.db.as_ref() {
+                Some(db) => match db.company_settings(year) {
+                    Ok(settings) => settings,
+                    Err(error) => {
+                        app.profile_message = error;
+                        CompanySettings::default()
+                    }
+                },
+                None => {
+                    app.profile_message = "Database is not available.".into();
                     CompanySettings::default()
                 }
-            },
-            None => {
-                app.profile_message = "Database is not available.".into();
-                CompanySettings::default()
-            }
-        };
-        form = Some(CompanyForm {
-            year,
-            original: fingerprint(&settings),
-            settings,
-        });
-        set_flag(ui, Id::new("aster_company_submitted"), false);
-    }
-    let mut form = form.expect("company settings form initialised");
+            };
+            form = Some(CompanyForm {
+                year,
+                original: fingerprint(&settings),
+                settings,
+            });
+            set_flag(ui, Id::new("aster_company_submitted"), false);
+        }
+        let mut form = form.expect("company settings form initialised");
 
-    let dirty = fingerprint(&form.settings) != form.original;
-    let submitted_id = Id::new("aster_company_submitted");
-    let mut save_clicked = false;
-    let mut discard_clicked = false;
+        let dirty = fingerprint(&form.settings) != form.original;
+        let submitted_id = Id::new("aster_company_submitted");
+        let mut save_clicked = false;
+        let mut discard_clicked = false;
 
-    // ---- header row
-    ui.horizontal(|ui| {
-        ui.vertical(|ui| {
-            ui.label(RichText::new("MASTERS").size(11.0).strong().color(SOFT));
-            ui.add_space(4.0);
-            ui.label(
-                RichText::new("Company settings")
-                    .size(28.0)
-                    .strong()
-                    .color(INK),
-            );
-            ui.add_space(2.0);
-            ui.label(
-                RichText::new(format!(
+        // ---- header row
+        ui.horizontal(|ui| {
+            ui.vertical(|ui| {
+                ui.label(
+                    RichText::new("MASTERS")
+                        .size(11.0)
+                        .family(crate::theme::label_family())
+                        .color(SOFT),
+                );
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new("Company settings")
+                        .size(26.0)
+                        .family(crate::theme::display_family())
+                        .color(INK),
+                );
+                ui.add_space(2.0);
+                ui.label(
+                    RichText::new(format!(
                     "Business details for financial year {year}–{}. Fields marked * are required.",
                     year + 1
                 ))
-                .size(14.5)
-                .color(MUTED),
-            );
-        });
-        ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-            if button(ui, "Save changes", 142.0, dirty, true).clicked() {
-                save_clicked = true;
-            }
-            ui.add_space(8.0);
-            if button(ui, "Discard", 96.0, dirty, false).clicked() {
-                discard_clicked = true;
-            }
-            ui.add_space(8.0);
-            let t = ctx.animate_bool_with_time(Id::new("aster_company_dirty"), dirty, anim(&ctx));
-            if t > 0.0 {
-                ui.label(
-                    RichText::new("Unsaved changes")
-                        .size(12.0)
-                        .color(AMBER.gamma_multiply(t)),
+                    .size(14.5)
+                    .color(MUTED),
                 );
-                let (r, _) = ui.allocate_exact_size(Vec2::new(8.0, 20.0), Sense::hover());
-                ui.painter()
-                    .circle_filled(r.center(), 3.5, AMBER.gamma_multiply(t));
-            }
+            });
+            ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                if button(ui, "Save changes", 142.0, dirty, true).clicked() {
+                    save_clicked = true;
+                }
+                ui.add_space(8.0);
+                if button(ui, "Discard", 96.0, dirty, false).clicked() {
+                    discard_clicked = true;
+                }
+                ui.add_space(8.0);
+                let t =
+                    ctx.animate_bool_with_time(Id::new("aster_company_dirty"), dirty, anim(&ctx));
+                if t > 0.0 {
+                    ui.label(
+                        RichText::new("Unsaved changes")
+                            .size(12.0)
+                            .color(AMBER.gamma_multiply(t)),
+                    );
+                    let (r, _) = ui.allocate_exact_size(Vec2::new(8.0, 20.0), Sense::hover());
+                    ui.painter()
+                        .circle_filled(r.center(), 3.5, AMBER.gamma_multiply(t));
+                }
+            });
         });
-    });
-    ui.add_space(22.0);
+        ui.add_space(22.0);
 
-    if ui.input(|i| i.modifiers.command && i.key_pressed(Key::S)) && dirty {
-        save_clicked = true;
-    }
-
-    let submitted = flag(ui, submitted_id);
-    let s = &mut form.settings;
-
-    let wide = ui.available_width() >= 900.0;
-    let gap = 16.0;
-
-    // ---- the four cards; placed in 2 columns when there is room
-    if wide {
-        let col_w = (ui.available_width() - gap) / 2.0;
-        ui.horizontal_top(|ui| {
-            ui.spacing_mut().item_spacing.x = gap;
-            ui.allocate_ui_with_layout(
-                Vec2::new(col_w, 0.0),
-                egui::Layout::top_down(Align::Min),
-                |ui| {
-                    card_business(ui, s, submitted);
-                    ui.add_space(gap);
-                    card_invoice(ui, s, submitted);
-                },
-            );
-            ui.allocate_ui_with_layout(
-                Vec2::new(col_w, 0.0),
-                egui::Layout::top_down(Align::Min),
-                |ui| {
-                    card_contact(ui, s, submitted);
-                    ui.add_space(gap);
-                    card_bank(ui, s, submitted);
-                },
-            );
-        });
-    } else {
-        card_business(ui, s, submitted);
-        ui.add_space(gap);
-        card_contact(ui, s, submitted);
-        ui.add_space(gap);
-        card_invoice(ui, s, submitted);
-        ui.add_space(gap);
-        card_bank(ui, s, submitted);
-    }
-
-    // ---- actions
-    if discard_clicked {
-        if let Some(db) = app.db.as_ref() {
-            if let Ok(settings) = db.company_settings(year) {
-                form.original = fingerprint(&settings);
-                form.settings = settings;
-            }
+        if ui.input(|i| i.modifiers.command && i.key_pressed(Key::S)) && dirty {
+            save_clicked = true;
         }
-        set_flag(ui, submitted_id, false);
-    }
 
-    if save_clicked {
-        set_flag(ui, submitted_id, true);
-        let errors = all_errors(&form.settings);
-        if !errors.is_empty() {
-            app.profile_message = format!(
-                "Please correct the highlighted fields ({} to fix).",
-                errors.len()
-            );
+        let submitted = flag(ui, submitted_id);
+        let s = &mut form.settings;
+
+        let wide = ui.available_width() >= 900.0;
+        let gap = 16.0;
+
+        // ---- the four cards; placed in 2 columns when there is room
+        if wide {
+            let col_w = (ui.available_width() - gap) / 2.0;
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = gap;
+                ui.allocate_ui_with_layout(
+                    Vec2::new(col_w, 0.0),
+                    egui::Layout::top_down(Align::Min),
+                    |ui| {
+                        card_business(ui, s, submitted);
+                        ui.add_space(gap);
+                        card_invoice(ui, s, submitted);
+                    },
+                );
+                ui.allocate_ui_with_layout(
+                    Vec2::new(col_w, 0.0),
+                    egui::Layout::top_down(Align::Min),
+                    |ui| {
+                        card_contact(ui, s, submitted);
+                        ui.add_space(gap);
+                        card_bank(ui, s, submitted);
+                    },
+                );
+            });
         } else {
-            // Normalise whitespace before saving.
-            let st = &mut form.settings;
-            for field in [
-                &mut st.legal_name,
-                &mut st.trade_name,
-                &mut st.gstin,
-                &mut st.drug_license_1,
-                &mut st.drug_license_2,
-                &mut st.address_line1,
-                &mut st.address_line2,
-                &mut st.city,
-                &mut st.pincode,
-                &mut st.phone,
-                &mut st.email,
-                &mut st.invoice_prefix,
-                &mut st.bank_name,
-                &mut st.bank_account_name,
-                &mut st.bank_account_number,
-                &mut st.bank_ifsc,
-            ] {
-                *field = field.trim().to_owned();
+            card_business(ui, s, submitted);
+            ui.add_space(gap);
+            card_contact(ui, s, submitted);
+            ui.add_space(gap);
+            card_invoice(ui, s, submitted);
+            ui.add_space(gap);
+            card_bank(ui, s, submitted);
+        }
+
+        // ---- actions
+        if discard_clicked {
+            if let Some(db) = app.db.as_ref() {
+                if let Ok(settings) = db.company_settings(year) {
+                    form.original = fingerprint(&settings);
+                    form.settings = settings;
+                }
             }
-            match app.db.as_ref() {
-                Some(db) => match db.save_company_settings(year, &form.settings) {
-                    Ok(()) => {
-                        form.original = fingerprint(&form.settings);
-                        set_flag(ui, submitted_id, false);
-                        app.profile_message = "Company settings saved successfully.".into();
-                    }
-                    Err(error) => app.profile_message = error,
-                },
-                None => app.profile_message = "Database is not available.".into(),
+            set_flag(ui, submitted_id, false);
+        }
+
+        if save_clicked {
+            set_flag(ui, submitted_id, true);
+            let errors = all_errors(&form.settings);
+            if !errors.is_empty() {
+                app.profile_message = format!(
+                    "Please correct the highlighted fields ({} to fix).",
+                    errors.len()
+                );
+            } else {
+                // Normalise whitespace before saving.
+                let st = &mut form.settings;
+                for field in [
+                    &mut st.legal_name,
+                    &mut st.trade_name,
+                    &mut st.gstin,
+                    &mut st.drug_license_1,
+                    &mut st.drug_license_2,
+                    &mut st.address_line1,
+                    &mut st.address_line2,
+                    &mut st.city,
+                    &mut st.pincode,
+                    &mut st.phone,
+                    &mut st.email,
+                    &mut st.invoice_prefix,
+                    &mut st.bank_name,
+                    &mut st.bank_account_name,
+                    &mut st.bank_account_number,
+                    &mut st.bank_ifsc,
+                ] {
+                    *field = field.trim().to_owned();
+                }
+                match app.db.as_ref() {
+                    Some(db) => match db.save_company_settings(year, &form.settings) {
+                        Ok(()) => {
+                            form.original = fingerprint(&form.settings);
+                            set_flag(ui, submitted_id, false);
+                            app.profile_message = "Company settings saved successfully.".into();
+                        }
+                        Err(error) => app.profile_message = error,
+                    },
+                    None => app.profile_message = "Database is not available.".into(),
+                }
             }
         }
-    }
 
-    ctx.data_mut(|data| data.insert_temp(id, form));
+        ctx.data_mut(|data| data.insert_temp(id, form));
+    });
 }
 
 // -------------------------------------------------------------------- cards

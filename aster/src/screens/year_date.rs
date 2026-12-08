@@ -8,15 +8,15 @@ use crate::{
     date::local_date,
 };
 
-const INK: Color32 = Color32::from_rgb(43, 38, 53);
-const MUTED: Color32 = Color32::from_rgb(116, 109, 128);
-const SOFT: Color32 = Color32::from_rgb(132, 123, 147);
-const PURPLE: Color32 = Color32::from_rgb(91, 65, 139);
-const PURPLE_DEEP: Color32 = Color32::from_rgb(74, 50, 120);
-const PURPLE_TINT: Color32 = Color32::from_rgb(241, 237, 248);
-const BORDER: Color32 = Color32::from_rgb(234, 231, 240);
-const PANE_FILL: Color32 = Color32::from_rgb(247, 245, 251);
-const DANGER: Color32 = Color32::from_rgb(171, 54, 62);
+const INK: Color32 = crate::theme::color::ON_SURFACE;
+const MUTED: Color32 = crate::theme::color::ON_SURFACE_VARIANT;
+const SOFT: Color32 = crate::theme::color::OUTLINE;
+const PURPLE: Color32 = crate::theme::color::PRIMARY;
+const PURPLE_DEEP: Color32 = crate::theme::color::PRIMARY_DEEP;
+const PURPLE_TINT: Color32 = crate::theme::color::PRIMARY_CONTAINER;
+const BORDER: Color32 = crate::theme::color::OUTLINE_VARIANT;
+const PANE_FILL: Color32 = crate::theme::color::SURFACE_LOW;
+const DANGER: Color32 = crate::theme::color::ERROR;
 const DISABLED: Color32 = Color32::from_rgb(205, 200, 216);
 
 const CARD_SIZE: Vec2 = Vec2::new(800.0, 500.0);
@@ -106,7 +106,11 @@ fn weekday_mon0(date: Ymd) -> usize {
 }
 
 fn fy_of(date: Ymd) -> i32 {
-    if date.1 >= 4 { date.0 } else { date.0 - 1 }
+    if date.1 >= 4 {
+        date.0
+    } else {
+        date.0 - 1
+    }
 }
 
 fn in_fy(date: Ymd, fy: i32) -> bool {
@@ -190,14 +194,11 @@ impl CalState {
 }
 
 fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
-    let t = t.clamp(0.0, 1.0);
-    let l = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
-    Color32::from_rgb(l(a.r(), b.r()), l(a.g(), b.g()), l(a.b(), b.b()))
+    crate::theme::lerp_color(a, b, t)
 }
 
 fn anim(ctx: &egui::Context) -> f32 {
-    ctx.data(|d| d.get_temp::<f32>(Id::new("aster_anim_time")))
-        .unwrap_or(0.14)
+    crate::theme::anim(ctx)
 }
 
 // ------------------------------------------------------------------- screen
@@ -470,7 +471,12 @@ impl AsterApp {
     ) {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
-            ui.label(RichText::new("ASTER").size(20.0).strong().color(PURPLE));
+            ui.label(
+                RichText::new("ASTER")
+                    .size(20.0)
+                    .family(crate::theme::heading_family())
+                    .color(PURPLE),
+            );
             ui.label(RichText::new("BILLING").size(10.5).strong().color(SOFT));
         });
         ui.add_space(18.0);

@@ -8,21 +8,21 @@ use std::collections::BTreeMap;
 use std::f32::consts::{PI, TAU};
 
 // ───────────────────────── Palette ─────────────────────────
-const TEXT: Color32 = Color32::from_rgb(28, 25, 38);
-const MUTED: Color32 = Color32::from_rgb(92, 86, 108);
-const FAINT: Color32 = Color32::from_rgb(150, 145, 162);
-const PURPLE: Color32 = Color32::from_rgb(99, 68, 151);
-const PURPLE_BG: Color32 = Color32::from_rgb(240, 235, 249);
-const CARD: Color32 = Color32::WHITE;
-const BORDER: Color32 = Color32::from_rgb(219, 214, 229);
-const ROW_ALT: Color32 = Color32::from_rgb(249, 247, 253);
-const HEADER_BG: Color32 = Color32::from_rgb(242, 239, 249);
-const GREEN: Color32 = Color32::from_rgb(28, 124, 82);
-const GREEN_BG: Color32 = Color32::from_rgb(225, 244, 234);
-const ORANGE: Color32 = Color32::from_rgb(190, 104, 8);
-const ORANGE_BG: Color32 = Color32::from_rgb(253, 240, 221);
-const RED: Color32 = Color32::from_rgb(190, 50, 50);
-const RED_BG: Color32 = Color32::from_rgb(250, 229, 229);
+const TEXT: Color32 = crate::theme::color::ON_SURFACE;
+const MUTED: Color32 = crate::theme::color::ON_SURFACE_VARIANT;
+const FAINT: Color32 = crate::theme::color::OUTLINE;
+const PURPLE: Color32 = crate::theme::color::PRIMARY;
+const PURPLE_BG: Color32 = crate::theme::color::PRIMARY_CONTAINER;
+const CARD: Color32 = crate::theme::color::SURFACE;
+const BORDER: Color32 = crate::theme::color::OUTLINE_VARIANT;
+const ROW_ALT: Color32 = crate::theme::color::SURFACE_LOW;
+const HEADER_BG: Color32 = crate::theme::color::SURFACE_CONTAINER_LOW;
+const GREEN: Color32 = crate::theme::color::ON_SUCCESS_CONTAINER;
+const GREEN_BG: Color32 = crate::theme::color::SUCCESS_CONTAINER;
+const ORANGE: Color32 = crate::theme::color::WARNING;
+const ORANGE_BG: Color32 = crate::theme::color::WARNING_CONTAINER;
+const RED: Color32 = crate::theme::color::ERROR;
+const RED_BG: Color32 = crate::theme::color::ERROR_CONTAINER;
 
 const MODES: [&str; 4] = ["Cash", "UPI", "Bank transfer", "Cheque"];
 const MONTHS: [&str; 12] = [
@@ -212,9 +212,7 @@ fn ease_out(t: f32) -> f32 {
 }
 
 fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
-    let t = t.clamp(0.0, 1.0);
-    let l = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
-    Color32::from_rgb(l(a.r(), b.r()), l(a.g(), b.g()), l(a.b(), b.b()))
+    crate::theme::lerp_color(a, b, t)
 }
 
 /// Staggered section entrance: section `index` starts a little after the previous one.
@@ -308,409 +306,397 @@ fn tween_money(
 
 // ───────────────────────── Entry point ─────────────────────────
 pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
-    let ctx = ui.ctx().clone();
-    let now = ctx.input(|i| i.time);
-    let state_id = Id::new("aster_invoice_register_state");
-    let mut state = ctx.data_mut(|d| d.get_temp::<State>(state_id).unwrap_or_default());
+    crate::theme::page_fade_in(ui, "invoices", |ui| {
+        let ctx = ui.ctx().clone();
+        let now = ctx.input(|i| i.time);
+        let state_id = Id::new("aster_invoice_register_state");
+        let mut state = ctx.data_mut(|d| d.get_temp::<State>(state_id).unwrap_or_default());
 
-    // The screen counts as "opened" when it was not drawn on the previous frame
-    // (first visit, or the user navigated away and came back).
-    let frame_nr = ctx.cumulative_frame_nr();
-    let opened = !state.seen || state.last_frame + 1 < frame_nr;
-    state.last_frame = frame_nr;
-    if opened {
-        state.seen = true;
-        state.intro_start = now;
-        state.epoch = state.epoch.wrapping_add(1);
-        state.message.clear();
-        state.payment = None;
-        state.history_for = None;
-        state.history.clear();
-    }
-
-    if opened || !state.loaded || state.year != app.selected_year {
-        load(app, &mut state);
-    }
-
-    // Distinct customers for the picker.
-    let mut customers: Vec<String> = state.invoices.iter().map(|i| i.customer.clone()).collect();
-    customers.sort_by_key(|c| c.to_lowercase());
-    customers.dedup();
-
-    if let Some(selected) = &state.customer {
-        if !customers.contains(selected) {
-            state.customer = None;
+        // The screen counts as "opened" when it was not drawn on the previous frame
+        // (first visit, or the user navigated away and came back).
+        let frame_nr = ctx.cumulative_frame_nr();
+        let opened = !state.seen || state.last_frame + 1 < frame_nr;
+        state.last_frame = frame_nr;
+        if opened {
+            state.seen = true;
+            state.intro_start = now;
+            state.epoch = state.epoch.wrapping_add(1);
+            state.message.clear();
+            state.payment = None;
+            state.history_for = None;
+            state.history.clear();
         }
-    }
 
-    // Everything on the page (KPIs, charts, register) is scoped to the chosen customer.
-    let scoped: Vec<Invoice> = state
-        .invoices
-        .iter()
-        .filter(|i| state.customer.as_ref().map_or(true, |c| &i.customer == c))
-        .cloned()
-        .collect();
-    let st = stats(&scoped);
+        if opened || !state.loaded || state.year != app.selected_year {
+            load(app, &mut state);
+        }
 
-    // Animation progress
-    let start = state.intro_start;
-    let epoch = state.epoch;
-    if now - start < 1.8 {
-        ctx.request_repaint();
-    }
-    let chart_grow = grow_progress(now, start, 0.55, 0.9);
-    let kpi_total = tween_money(&ctx, epoch, "total", st.total, now, start + 0.15);
-    let kpi_received = tween_money(&ctx, epoch, "received", st.received, now, start + 0.2);
-    let kpi_outstanding = tween_money(
-        &ctx,
-        epoch,
-        "outstanding",
-        st.outstanding,
-        now,
-        start + 0.25,
-    );
+        // Distinct customers for the picker.
+        let mut customers: Vec<String> =
+            state.invoices.iter().map(|i| i.customer.clone()).collect();
+        customers.sort_by_key(|c| c.to_lowercase());
+        customers.dedup();
 
-    let mut open_payment: Option<Invoice> = None;
-    let mut open_history: Option<i64> = None;
-    let mut open_invoice: Option<i64> = None;
-
-    ScrollArea::vertical()
-        .id_salt("invoice_register_scroll")
-        .auto_shrink([false, false])
-        .show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-            apply_style(ui);
-            ui.add_space(6.0);
-
-            reveal(ui, reveal_progress(now, start, 0), |ui| {
-                header(ui, app, &mut state);
-            });
-            ui.add_space(18.0);
-
-            // Notices
-            if !state.error.is_empty() {
-                let mut retry = false;
-                egui::Frame::new()
-                    .fill(RED_BG)
-                    .stroke(Stroke::new(1.0_f32, RED))
-                    .corner_radius(CornerRadius::same(10))
-                    .inner_margin(Margin::symmetric(14, 10))
-                    .show(ui, |ui| {
-                        ui.set_min_width(ui.available_width());
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new(&state.error).size(13.5).strong().color(RED));
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if ui.button("Retry").clicked() {
-                                    retry = true;
-                                }
-                            });
-                        });
-                    });
-                if retry {
-                    load(app, &mut state);
-                }
-                ui.add_space(12.0);
+        if let Some(selected) = &state.customer {
+            if !customers.contains(selected) {
+                state.customer = None;
             }
+        }
 
-            if !state.message.is_empty() {
-                let mut dismiss = false;
-                egui::Frame::new()
-                    .fill(GREEN_BG)
-                    .stroke(Stroke::new(1.0_f32, GREEN))
-                    .corner_radius(CornerRadius::same(10))
-                    .inner_margin(Margin::symmetric(14, 10))
-                    .show(ui, |ui| {
-                        ui.set_min_width(ui.available_width());
-                        ui.horizontal(|ui| {
-                            ui.label(
-                                RichText::new(format!("✓  {}", state.message))
-                                    .size(13.5)
-                                    .strong()
-                                    .color(GREEN),
-                            );
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if ui.button("Dismiss").clicked() {
-                                    dismiss = true;
-                                }
-                            });
-                        });
-                    });
-                if dismiss {
-                    state.message.clear();
-                }
-                ui.add_space(12.0);
-            }
-
-            // Customer scope banner
-            if let Some(name) = state.customer.clone() {
-                egui::Frame::new()
-                    .fill(PURPLE_BG)
-                    .stroke(Stroke::new(1.0_f32, PURPLE))
-                    .corner_radius(CornerRadius::same(10))
-                    .inner_margin(Margin::symmetric(14, 10))
-                    .show(ui, |ui| {
-                        ui.set_min_width(ui.available_width());
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new("CUSTOMER").size(11.0).strong().color(PURPLE));
-                            ui.label(RichText::new(&name).size(15.0).strong().color(TEXT));
-                            ui.label(
-                                RichText::new(format!("·  {} invoices", scoped.len()))
-                                    .size(13.0)
-                                    .color(MUTED),
-                            );
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if ui.button("Show all customers").clicked() {
-                                    state.customer = None;
-                                }
-                            });
-                        });
-                    });
-                ui.add_space(12.0);
-            }
-
-            // KPI row
-            reveal(ui, reveal_progress(now, start, 1), |ui| {
-                ui.columns(4, |cols| {
-                    metric(
-                        &mut cols[0],
-                        "INVOICED",
-                        &money(kpi_total),
-                        "Posted invoice value",
-                        PURPLE,
-                    );
-                    metric(
-                        &mut cols[1],
-                        "COLLECTED",
-                        &money(kpi_received),
-                        &format!("{:.1}% of invoiced", st.percent()),
-                        GREEN,
-                    );
-                    metric(
-                        &mut cols[2],
-                        "OUTSTANDING",
-                        &money(kpi_outstanding),
-                        "Balance to collect",
-                        if st.outstanding > 0 { ORANGE } else { GREEN },
-                    );
-                    metric(
-                        &mut cols[3],
-                        "PENDING INVOICES",
-                        &st.pending().to_string(),
-                        &format!("{} unpaid · {} partial", st.unpaid, st.partial),
-                        RED,
-                    );
-                });
-            });
-
-            ui.add_space(14.0);
-
-            // Register comes first, ahead of the charts.
-            reveal(ui, reveal_progress(now, start, 2), |ui| {
-                register_card(
-                    ui,
-                    &mut state,
-                    &scoped,
-                    &customers,
-                    &mut open_payment,
-                    &mut open_history,
-                    &mut open_invoice,
-                    now,
-                );
-            });
-
-            ui.add_space(14.0);
-
-            // Charts
-            reveal(ui, reveal_progress(now, start, 3), |ui| {
-                ui.columns(2, |cols| {
-                    donut_card(&mut cols[0], &mut state, &st, chart_grow);
-                    top_customers_card(&mut cols[1], &mut state, &scoped, chart_grow);
-                });
-            });
-
-            ui.add_space(14.0);
-            reveal(ui, reveal_progress(now, start, 4), |ui| {
-                monthly_card(ui, app.selected_year, &scoped, chart_grow);
-            });
-
-            ui.add_space(20.0);
-        });
-
-    // Actions raised by the register.
-    if let Some(invoice) = open_payment {
-        let (year, month, day) = local_date();
-        state.payment = Some(PaymentDraft {
-            invoice,
-            amount: String::new(),
-            mode: 0,
-            date: format!("{year:04}-{month:02}-{day:02}"),
-            reference: String::new(),
-            notes: String::new(),
-            error: String::new(),
-        });
-        state.message.clear();
-    }
-
-    if let Some(invoice_id) = open_history {
-        state.history_for = Some(invoice_id);
-        load_history(app, &mut state, invoice_id);
-    }
-
-    if let Some(invoice_id) = open_invoice {
-        if let Some(invoice) = state
+        // Everything on the page (KPIs, charts, register) is scoped to the chosen customer.
+        let scoped: Vec<Invoice> = state
             .invoices
             .iter()
-            .find(|invoice| invoice.id == invoice_id)
-        {
-            match crate::invoice_export::invoice_file_paths(app.selected_year, &invoice.number) {
-                Ok((pdf_path, xlsx_path)) => {
-                    app.pdf_viewer
-                        .open(&ctx, pdf_path, xlsx_path, invoice.number.clone())
-                }
-                Err(error) => app.profile_message = error,
-            }
+            .filter(|i| state.customer.as_ref().map_or(true, |c| &i.customer == c))
+            .cloned()
+            .collect();
+        let st = stats(&scoped);
+
+        // Animation progress
+        let start = state.intro_start;
+        let epoch = state.epoch;
+        if now - start < 1.8 {
+            ctx.request_repaint();
         }
-    }
-
-    // Dialogs
-    let mut cancel = false;
-    let mut save = false;
-    let mut close_history = false;
-
-    // Esc closes the top-most dialog.
-    if ctx.input(|i| i.key_pressed(Key::Escape)) {
-        if state.history_for.is_some() {
-            close_history = true;
-        } else if state.payment.is_some() {
-            cancel = true;
-        }
-    }
-
-    let pay_p = open_progress(&ctx, "payment", state.payment.is_some(), now);
-    let his_p = open_progress(&ctx, "history", state.history_for.is_some(), now);
-
-    if let Some(payment) = state.payment.as_mut() {
-        backdrop(&ctx, "inv_backdrop_payment", pay_p);
-        payment_window(&ctx, payment, &mut cancel, &mut save, pay_p);
-    }
-    if cancel {
-        state.payment = None;
-    }
-
-    if let Some(invoice_id) = state.history_for {
-        let invoice = state.invoices.iter().find(|i| i.id == invoice_id).cloned();
-        if backdrop(&ctx, "inv_backdrop_history", his_p) {
-            close_history = true;
-        }
-        history_window(
+        let chart_grow = grow_progress(now, start, 0.55, 0.9);
+        let kpi_total = tween_money(&ctx, epoch, "total", st.total, now, start + 0.15);
+        let kpi_received = tween_money(&ctx, epoch, "received", st.received, now, start + 0.2);
+        let kpi_outstanding = tween_money(
             &ctx,
-            invoice.as_ref(),
-            &state.history,
-            &mut close_history,
-            his_p,
+            epoch,
+            "outstanding",
+            st.outstanding,
+            now,
+            start + 0.25,
         );
-    }
-    if close_history {
-        state.history_for = None;
-        state.history.clear();
-    }
 
-    if save {
-        if let Some(payment) = state.payment.clone() {
-            let amount = parse_rupees(&payment.amount).unwrap_or(0);
-            let mode = MODES.get(payment.mode).copied().unwrap_or("Cash");
+        let mut open_payment: Option<Invoice> = None;
+        let mut open_history: Option<i64> = None;
+        let mut open_invoice: Option<i64> = None;
 
-            let result = app
-                .db
-                .as_ref()
-                .ok_or_else(|| "Database connection is unavailable.".to_owned())
-                .and_then(|db| {
-                    db.record_sales_payment(
-                        app.selected_year,
-                        payment.invoice.id,
-                        amount,
-                        mode,
-                        &payment.date,
-                        &payment.reference,
-                        &payment.notes,
-                    )
+        ScrollArea::vertical()
+            .id_salt("invoice_register_scroll")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                apply_style(ui);
+                ui.add_space(6.0);
+
+                reveal(ui, reveal_progress(now, start, 0), |ui| {
+                    header(ui, app, &mut state);
+                });
+                ui.add_space(18.0);
+
+                // Notices
+                if !state.error.is_empty() {
+                    let mut retry = false;
+                    egui::Frame::new()
+                        .fill(RED_BG)
+                        .stroke(Stroke::new(1.0_f32, RED))
+                        .corner_radius(CornerRadius::same(10))
+                        .inner_margin(Margin::symmetric(14, 10))
+                        .show(ui, |ui| {
+                            ui.set_min_width(ui.available_width());
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    RichText::new(&state.error).size(13.5).strong().color(RED),
+                                );
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    if ui.button("Retry").clicked() {
+                                        retry = true;
+                                    }
+                                });
+                            });
+                        });
+                    if retry {
+                        load(app, &mut state);
+                    }
+                    ui.add_space(12.0);
+                }
+
+                if !state.message.is_empty() {
+                    let mut dismiss = false;
+                    egui::Frame::new()
+                        .fill(GREEN_BG)
+                        .stroke(Stroke::new(1.0_f32, GREEN))
+                        .corner_radius(CornerRadius::same(10))
+                        .inner_margin(Margin::symmetric(14, 10))
+                        .show(ui, |ui| {
+                            ui.set_min_width(ui.available_width());
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    RichText::new(format!("✓  {}", state.message))
+                                        .size(13.5)
+                                        .strong()
+                                        .color(GREEN),
+                                );
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    if ui.button("Dismiss").clicked() {
+                                        dismiss = true;
+                                    }
+                                });
+                            });
+                        });
+                    if dismiss {
+                        state.message.clear();
+                    }
+                    ui.add_space(12.0);
+                }
+
+                // Customer scope banner
+                if let Some(name) = state.customer.clone() {
+                    egui::Frame::new()
+                        .fill(PURPLE_BG)
+                        .stroke(Stroke::new(1.0_f32, PURPLE))
+                        .corner_radius(CornerRadius::same(10))
+                        .inner_margin(Margin::symmetric(14, 10))
+                        .show(ui, |ui| {
+                            ui.set_min_width(ui.available_width());
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    RichText::new("CUSTOMER")
+                                        .size(11.0)
+                                        .family(crate::theme::label_family())
+                                        .color(PURPLE),
+                                );
+                                ui.label(RichText::new(&name).size(15.0).strong().color(TEXT));
+                                ui.label(
+                                    RichText::new(format!("·  {} invoices", scoped.len()))
+                                        .size(13.0)
+                                        .color(MUTED),
+                                );
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    if ui.button("Show all customers").clicked() {
+                                        state.customer = None;
+                                    }
+                                });
+                            });
+                        });
+                    ui.add_space(12.0);
+                }
+
+                // KPI row
+                reveal(ui, reveal_progress(now, start, 1), |ui| {
+                    ui.columns(4, |cols| {
+                        metric(
+                            &mut cols[0],
+                            "INVOICED",
+                            &money(kpi_total),
+                            "Posted invoice value",
+                            PURPLE,
+                        );
+                        metric(
+                            &mut cols[1],
+                            "COLLECTED",
+                            &money(kpi_received),
+                            &format!("{:.1}% of invoiced", st.percent()),
+                            GREEN,
+                        );
+                        metric(
+                            &mut cols[2],
+                            "OUTSTANDING",
+                            &money(kpi_outstanding),
+                            "Balance to collect",
+                            if st.outstanding > 0 { ORANGE } else { GREEN },
+                        );
+                        metric(
+                            &mut cols[3],
+                            "PENDING INVOICES",
+                            &st.pending().to_string(),
+                            &format!("{} unpaid · {} partial", st.unpaid, st.partial),
+                            RED,
+                        );
+                    });
                 });
 
-            match result {
-                Ok(_) => {
-                    state.payment = None;
-                    state.message = format!(
-                        "Payment saved for {}. The invoice balance has been updated.",
-                        payment.invoice.number
+                ui.add_space(14.0);
+
+                // Register comes first, ahead of the charts.
+                reveal(ui, reveal_progress(now, start, 2), |ui| {
+                    register_card(
+                        ui,
+                        &mut state,
+                        &scoped,
+                        &customers,
+                        &mut open_payment,
+                        &mut open_history,
+                        &mut open_invoice,
+                        now,
                     );
-                    load(app, &mut state);
-                    if let Some(invoice_id) = state.history_for {
-                        load_history(app, &mut state, invoice_id);
+                });
+
+                ui.add_space(14.0);
+
+                // Charts
+                reveal(ui, reveal_progress(now, start, 3), |ui| {
+                    ui.columns(2, |cols| {
+                        donut_card(&mut cols[0], &mut state, &st, chart_grow);
+                        top_customers_card(&mut cols[1], &mut state, &scoped, chart_grow);
+                    });
+                });
+
+                ui.add_space(14.0);
+                reveal(ui, reveal_progress(now, start, 4), |ui| {
+                    monthly_card(ui, app.selected_year, &scoped, chart_grow);
+                });
+
+                ui.add_space(20.0);
+            });
+
+        // Actions raised by the register.
+        if let Some(invoice) = open_payment {
+            let (year, month, day) = local_date();
+            state.payment = Some(PaymentDraft {
+                invoice,
+                amount: String::new(),
+                mode: 0,
+                date: format!("{year:04}-{month:02}-{day:02}"),
+                reference: String::new(),
+                notes: String::new(),
+                error: String::new(),
+            });
+            state.message.clear();
+        }
+
+        if let Some(invoice_id) = open_history {
+            state.history_for = Some(invoice_id);
+            load_history(app, &mut state, invoice_id);
+        }
+
+        if let Some(invoice_id) = open_invoice {
+            if let Some(invoice) = state
+                .invoices
+                .iter()
+                .find(|invoice| invoice.id == invoice_id)
+            {
+                match crate::invoice_export::invoice_file_paths(app.selected_year, &invoice.number)
+                {
+                    Ok((pdf_path, xlsx_path)) => {
+                        app.pdf_viewer
+                            .open(&ctx, pdf_path, xlsx_path, invoice.number.clone())
                     }
+                    Err(error) => app.profile_message = error,
                 }
-                Err(error) => {
-                    if let Some(form) = state.payment.as_mut() {
-                        form.error = error;
+            }
+        }
+
+        // Dialogs
+        let mut cancel = false;
+        let mut save = false;
+        let mut close_history = false;
+
+        // Esc closes the top-most dialog.
+        if ctx.input(|i| i.key_pressed(Key::Escape)) {
+            if state.history_for.is_some() {
+                close_history = true;
+            } else if state.payment.is_some() {
+                cancel = true;
+            }
+        }
+
+        let pay_p = open_progress(&ctx, "payment", state.payment.is_some(), now);
+        let his_p = open_progress(&ctx, "history", state.history_for.is_some(), now);
+
+        if let Some(payment) = state.payment.as_mut() {
+            backdrop(&ctx, "inv_backdrop_payment", pay_p);
+            payment_window(&ctx, payment, &mut cancel, &mut save, pay_p);
+        }
+        if cancel {
+            state.payment = None;
+        }
+
+        if let Some(invoice_id) = state.history_for {
+            let invoice = state.invoices.iter().find(|i| i.id == invoice_id).cloned();
+            if backdrop(&ctx, "inv_backdrop_history", his_p) {
+                close_history = true;
+            }
+            history_window(
+                &ctx,
+                invoice.as_ref(),
+                &state.history,
+                &mut close_history,
+                his_p,
+            );
+        }
+        if close_history {
+            state.history_for = None;
+            state.history.clear();
+        }
+
+        if save {
+            if let Some(payment) = state.payment.clone() {
+                let amount = parse_rupees(&payment.amount).unwrap_or(0);
+                let mode = MODES.get(payment.mode).copied().unwrap_or("Cash");
+
+                let result = app
+                    .db
+                    .as_ref()
+                    .ok_or_else(|| "Database connection is unavailable.".to_owned())
+                    .and_then(|db| {
+                        db.record_sales_payment(
+                            app.selected_year,
+                            payment.invoice.id,
+                            amount,
+                            mode,
+                            &payment.date,
+                            &payment.reference,
+                            &payment.notes,
+                        )
+                    });
+
+                match result {
+                    Ok(_) => {
+                        state.payment = None;
+                        state.message = format!(
+                            "Payment saved for {}. The invoice balance has been updated.",
+                            payment.invoice.number
+                        );
+                        load(app, &mut state);
+                        if let Some(invoice_id) = state.history_for {
+                            load_history(app, &mut state, invoice_id);
+                        }
+                    }
+                    Err(error) => {
+                        if let Some(form) = state.payment.as_mut() {
+                            form.error = error;
+                        }
                     }
                 }
             }
         }
-    }
 
-    ctx.data_mut(|d| d.insert_temp(state_id, state));
+        ctx.data_mut(|d| d.insert_temp(state_id, state));
+    });
 }
 
 // ───────────────────────── Sections ─────────────────────────
 fn header(ui: &mut Ui, app: &AsterApp, state: &mut State) {
     ui.horizontal(|ui| {
         ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
             ui.label(
                 RichText::new("TRANSACTIONS  /  RECEIVABLES")
                     .size(11.0)
-                    .strong()
+                    .family(crate::theme::label_family())
                     .color(PURPLE),
             );
-            ui.add_space(2.0);
             ui.label(
                 RichText::new("Invoice Management")
-                    .size(28.0)
-                    .strong()
+                    .size(26.0)
+                    .family(crate::theme::display_family())
                     .color(TEXT),
             );
-            ui.add_space(2.0);
             ui.label(
                 RichText::new("Track balances, record collections and review receipts.")
-                    .size(13.0)
+                    .size(12.5)
                     .color(MUTED),
             );
         });
 
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if ui
-                .add(
-                    egui::Button::new(RichText::new("↻  Refresh").size(13.5).strong())
-                        .min_size(Vec2::new(0.0, 34.0)),
-                )
-                .clicked()
-            {
+            if crate::theme::refresh_button(ui, "invoices_refresh", "Refresh").clicked() {
                 load(app, state);
             }
-            egui::Frame::new()
-                .fill(PURPLE_BG)
-                .corner_radius(CornerRadius::same(8))
-                .inner_margin(Margin::symmetric(12, 7))
-                .show(ui, |ui| {
-                    ui.label(
-                        RichText::new(format!(
-                            "FY {}–{}",
-                            app.selected_year,
-                            app.selected_year + 1
-                        ))
-                        .size(13.0)
-                        .strong()
-                        .color(PURPLE),
-                    );
-                });
         });
     });
 }
@@ -1289,7 +1275,11 @@ fn register_card(
                 SortKey::Received => a.received.cmp(&b.received),
                 SortKey::Balance => a.balance().cmp(&b.balance()),
             };
-            if sort_asc { ord } else { ord.reverse() }
+            if sort_asc {
+                ord
+            } else {
+                ord.reverse()
+            }
         });
 
         ui.add_space(14.0);
@@ -1384,7 +1374,7 @@ fn register_card(
                         ui.label(
                             RichText::new("No matching invoices")
                                 .size(16.0)
-                                .strong()
+                                .family(crate::theme::heading_family())
                                 .color(TEXT),
                         );
                         ui.add_space(4.0);
@@ -2200,7 +2190,10 @@ fn apply_style(ui: &mut Ui) {
 }
 
 fn caps(text: &str) -> RichText {
-    RichText::new(text).size(11.0).strong().color(MUTED)
+    RichText::new(text)
+        .size(11.0)
+        .family(crate::theme::label_family())
+        .color(MUTED)
 }
 
 fn card(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
@@ -2228,7 +2221,12 @@ fn metric(ui: &mut Ui, label: &str, value: &str, hint: &str, accent: Color32) {
             ui.label(caps(label));
         });
         ui.add_space(4.0);
-        ui.label(RichText::new(value).size(24.0).strong().color(TEXT));
+        ui.label(
+            RichText::new(value)
+                .size(26.0)
+                .family(crate::theme::display_family())
+                .color(TEXT),
+        );
         ui.label(RichText::new(hint).size(12.5).color(MUTED));
     });
 }

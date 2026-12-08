@@ -198,6 +198,8 @@ impl AsterApp {
 
 impl eframe::App for AsterApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // Sync design-system motion/density preferences for all screens.
+        crate::theme::motion::set_context(ctx, self.reduced_motion, self.compact_density);
         // The first stage never goes through set_stage, so size/centre it here.
         if !self.layout_ready {
             self.layout_ready = true;

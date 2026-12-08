@@ -8,20 +8,20 @@ use rusqlite::params;
 use std::f32::consts::{PI, TAU};
 
 // ───────────────────────── Palette ─────────────────────────
-const TEXT: Color32 = Color32::from_rgb(28, 25, 38);
-const MUTED: Color32 = Color32::from_rgb(92, 86, 108);
-const PURPLE: Color32 = Color32::from_rgb(99, 68, 151);
-const PURPLE_BG: Color32 = Color32::from_rgb(240, 235, 249);
-const CARD: Color32 = Color32::WHITE;
-const BORDER: Color32 = Color32::from_rgb(219, 214, 229);
-const ROW_ALT: Color32 = Color32::from_rgb(249, 247, 253);
-const HEADER_BG: Color32 = Color32::from_rgb(242, 239, 249);
-const GREEN: Color32 = Color32::from_rgb(28, 124, 82);
-const GREEN_BG: Color32 = Color32::from_rgb(225, 244, 234);
-const ORANGE: Color32 = Color32::from_rgb(190, 104, 8);
-const ORANGE_BG: Color32 = Color32::from_rgb(253, 240, 221);
-const RED: Color32 = Color32::from_rgb(190, 50, 50);
-const RED_BG: Color32 = Color32::from_rgb(250, 229, 229);
+const TEXT: Color32 = crate::theme::color::ON_SURFACE;
+const MUTED: Color32 = crate::theme::color::ON_SURFACE_VARIANT;
+const PURPLE: Color32 = crate::theme::color::PRIMARY;
+const PURPLE_BG: Color32 = crate::theme::color::PRIMARY_CONTAINER;
+const CARD: Color32 = crate::theme::color::SURFACE;
+const BORDER: Color32 = crate::theme::color::OUTLINE_VARIANT;
+const ROW_ALT: Color32 = crate::theme::color::SURFACE_LOW;
+const HEADER_BG: Color32 = crate::theme::color::SURFACE_CONTAINER_LOW;
+const GREEN: Color32 = crate::theme::color::ON_SUCCESS_CONTAINER;
+const GREEN_BG: Color32 = crate::theme::color::SUCCESS_CONTAINER;
+const ORANGE: Color32 = crate::theme::color::WARNING;
+const ORANGE_BG: Color32 = crate::theme::color::WARNING_CONTAINER;
+const RED: Color32 = crate::theme::color::ERROR;
+const RED_BG: Color32 = crate::theme::color::ERROR_CONTAINER;
 const BLUE: Color32 = Color32::from_rgb(54, 104, 178);
 
 const MONTHS: [&str; 12] = [
@@ -141,111 +141,95 @@ struct State {
 
 // ───────────────────────── Entry point ─────────────────────────
 pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
-    let state_id = Id::new("aster_accounts_workspace_v4");
+    crate::theme::page_fade_in(ui, "accounts", |ui| {
+        let state_id = Id::new("aster_accounts_workspace_v4");
 
-    let mut state = ui
-        .ctx()
-        .data_mut(|data| data.get_temp::<State>(state_id).unwrap_or_default());
+        let mut state = ui
+            .ctx()
+            .data_mut(|data| data.get_temp::<State>(state_id).unwrap_or_default());
 
-    let needs_reload =
-        !state.loaded || state.year != app.selected_year || state.loaded_search != state.search;
+        let needs_reload =
+            !state.loaded || state.year != app.selected_year || state.loaded_search != state.search;
 
-    if needs_reload {
-        load_accounts(app, &mut state);
-    }
+        if needs_reload {
+            load_accounts(app, &mut state);
+        }
 
-    // Restart the fade each time this screen is opened.
-    let now = ui.input(|i| i.time);
-    let pass = ui.ctx().cumulative_pass_nr();
-    if state.last_pass == 0 || pass > state.last_pass + 1 {
-        state.entered_at = now;
-    }
-    state.last_pass = pass;
+        // Restart the fade each time this screen is opened.
+        let now = ui.input(|i| i.time);
+        let pass = ui.ctx().cumulative_pass_nr();
+        if state.last_pass == 0 || pass > state.last_pass + 1 {
+            state.entered_at = now;
+        }
+        state.last_pass = pass;
 
-    let t = ((now - state.entered_at) / 0.35).clamp(0.0, 1.0) as f32;
-    if t < 1.0 {
-        ui.ctx().request_repaint();
-    }
-    let fade = 1.0 - (1.0 - t).powi(3);
+        let t = ((now - state.entered_at) / 0.35).clamp(0.0, 1.0) as f32;
+        if t < 1.0 {
+            ui.ctx().request_repaint();
+        }
+        let fade = 1.0 - (1.0 - t).powi(3);
 
-    ScrollArea::vertical()
-        .id_salt("aster_accounts_full_page")
-        .auto_shrink([false, false])
-        .show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-            apply_style(ui);
+        ScrollArea::vertical()
+            .id_salt("aster_accounts_full_page")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                apply_style(ui);
 
-            ui.set_opacity(fade);
-            ui.add_space((1.0 - fade) * 12.0); // slight upward slide
-            ui.add_space(6.0);
-            draw_header(ui, app, &mut state);
-            ui.add_space(18.0);
-
-            draw_type_selector(ui, &mut state);
-            ui.add_space(14.0);
-
-            if !state.error.is_empty() {
-                draw_error(ui, app, &mut state);
-            } else {
-                draw_metrics(ui, &state);
+                ui.set_opacity(fade);
+                ui.add_space((1.0 - fade) * 12.0); // slight upward slide
+                ui.add_space(6.0);
+                draw_header(ui, app, &mut state);
                 ui.add_space(18.0);
-                draw_workspace(ui, app, &mut state);
-                ui.add_space(18.0);
-                draw_overview(ui, app, &mut state);
-            }
 
-            ui.add_space(22.0);
-        });
+                draw_type_selector(ui, &mut state);
+                ui.add_space(14.0);
 
-    ui.ctx().data_mut(|data| data.insert_temp(state_id, state));
+                if !state.error.is_empty() {
+                    draw_error(ui, app, &mut state);
+                } else {
+                    draw_metrics(ui, &state);
+                    ui.add_space(18.0);
+                    draw_workspace(ui, app, &mut state);
+                    ui.add_space(18.0);
+                    draw_overview(ui, app, &mut state);
+                }
+
+                ui.add_space(22.0);
+            });
+
+        ui.ctx().data_mut(|data| data.insert_temp(state_id, state));
+    });
 }
 
 // ───────────────────────── Page sections ─────────────────────────
 fn draw_header(ui: &mut Ui, app: &AsterApp, state: &mut State) {
     ui.horizontal(|ui| {
         ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
             ui.label(
-                RichText::new("FINANCIAL MANAGEMENT")
+                RichText::new("FINANCIAL RECORDS")
                     .size(11.0)
-                    .strong()
+                    .family(crate::theme::label_family())
                     .color(PURPLE),
             );
-            ui.add_space(2.0);
-            ui.label(RichText::new("Accounts").size(28.0).strong().color(TEXT));
-            ui.add_space(2.0);
             ui.label(
-                RichText::new("Customer receivables and supplier account activity")
-                    .size(13.0)
+                RichText::new("Accounts")
+                    .size(26.0)
+                    .family(crate::theme::display_family())
+                    .color(TEXT),
+            );
+            ui.label(
+                RichText::new("Customer and supplier balances, limits and transaction activity")
+                    .size(12.5)
                     .color(MUTED),
             );
         });
 
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if ui
-                .add(
-                    egui::Button::new(RichText::new("↻  Refresh").size(13.5).strong())
-                        .min_size(Vec2::new(0.0, 34.0)),
-                )
-                .clicked()
-            {
+            if crate::theme::refresh_button(ui, "accounts_refresh", "Refresh").clicked() {
                 load_accounts(app, state);
             }
-            egui::Frame::new()
-                .fill(PURPLE_BG)
-                .corner_radius(CornerRadius::same(8))
-                .inner_margin(Margin::symmetric(12, 7))
-                .show(ui, |ui| {
-                    ui.label(
-                        RichText::new(format!(
-                            "FY {}–{}",
-                            app.selected_year,
-                            app.selected_year + 1
-                        ))
-                        .size(13.0)
-                        .strong()
-                        .color(PURPLE),
-                    );
-                });
         });
     });
 }
@@ -1879,7 +1863,10 @@ fn apply_style(ui: &mut Ui) {
 }
 
 fn caps(text: &str) -> RichText {
-    RichText::new(text).size(11.0).strong().color(MUTED)
+    RichText::new(text)
+        .size(11.0)
+        .family(crate::theme::label_family())
+        .color(MUTED)
 }
 
 fn card(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
@@ -1907,7 +1894,12 @@ fn metric(ui: &mut Ui, label: &str, value: &str, hint: &str, accent: Color32) {
             ui.label(caps(label));
         });
         ui.add_space(4.0);
-        ui.label(RichText::new(value).size(24.0).strong().color(TEXT));
+        ui.label(
+            RichText::new(value)
+                .size(26.0)
+                .family(crate::theme::display_family())
+                .color(TEXT),
+        );
         ui.label(RichText::new(hint).size(12.5).color(MUTED));
     });
 }

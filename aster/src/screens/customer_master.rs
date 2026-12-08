@@ -1,31 +1,31 @@
 use crate::{
     app::AsterApp,
-    database::{CustomerRecord, GST_STATES, is_valid_state_code, state_name, validate_gstin_state},
+    database::{is_valid_state_code, state_name, validate_gstin_state, CustomerRecord, GST_STATES},
 };
 use eframe::egui::{
-    self, Align, Align2, Color32, CursorIcon, FontId, Id, Layout, Margin, Rect, RichText,
-    ScrollArea, Sense, Stroke, Vec2, pos2, vec2,
+    self, pos2, vec2, Align, Align2, Color32, CursorIcon, FontId, Id, Layout, Margin, Rect,
+    RichText, ScrollArea, Sense, Stroke, Vec2,
 };
 use std::sync::Arc;
 
 // ───────────────────────────── Palette ─────────────────────────────
-const INK: Color32 = Color32::from_rgb(35, 32, 43);
-const MUTED: Color32 = Color32::from_rgb(112, 106, 122);
-const FAINT: Color32 = Color32::from_rgb(166, 160, 178);
-const PURPLE: Color32 = Color32::from_rgb(91, 65, 139);
-const PURPLE_DARK: Color32 = Color32::from_rgb(74, 50, 120);
-const TINT: Color32 = Color32::from_rgb(243, 239, 249);
-const HOVER: Color32 = Color32::from_rgb(248, 246, 252);
-const BORDER: Color32 = Color32::from_rgb(232, 228, 238);
-const BORDER_STRONG: Color32 = Color32::from_rgb(214, 208, 224);
-const PANEL: Color32 = Color32::WHITE;
-const CANVAS: Color32 = Color32::from_rgb(250, 249, 252);
-const GREEN: Color32 = Color32::from_rgb(38, 110, 72);
-const GREEN_BG: Color32 = Color32::from_rgb(230, 244, 236);
-const RED: Color32 = Color32::from_rgb(176, 58, 58);
-const RED_BG: Color32 = Color32::from_rgb(252, 236, 236);
-const AMBER: Color32 = Color32::from_rgb(170, 111, 22);
-const AMBER_BG: Color32 = Color32::from_rgb(252, 243, 224);
+const INK: Color32 = crate::theme::color::ON_SURFACE;
+const MUTED: Color32 = crate::theme::color::ON_SURFACE_VARIANT;
+const FAINT: Color32 = crate::theme::color::OUTLINE;
+const PURPLE: Color32 = crate::theme::color::PRIMARY;
+const PURPLE_DARK: Color32 = crate::theme::color::PRIMARY_DEEP;
+const TINT: Color32 = crate::theme::color::PRIMARY_CONTAINER;
+const HOVER: Color32 = crate::theme::color::SURFACE_LOW;
+const BORDER: Color32 = crate::theme::color::OUTLINE_VARIANT;
+const BORDER_STRONG: Color32 = crate::theme::color::OUTLINE;
+const PANEL: Color32 = crate::theme::color::SURFACE;
+const CANVAS: Color32 = crate::theme::color::BACKGROUND;
+const GREEN: Color32 = crate::theme::color::ON_SUCCESS_CONTAINER;
+const GREEN_BG: Color32 = crate::theme::color::SUCCESS_CONTAINER;
+const RED: Color32 = crate::theme::color::ERROR;
+const RED_BG: Color32 = crate::theme::color::ERROR_CONTAINER;
+const AMBER: Color32 = crate::theme::color::WARNING;
+const AMBER_BG: Color32 = crate::theme::color::WARNING_CONTAINER;
 
 /// Soft background / foreground pairs used for customer initials.
 const AVATARS: [(Color32, Color32); 6] = [
@@ -207,18 +207,20 @@ impl State {
 
 // ───────────────────────────── Entry point ─────────────────────────────
 pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
-    let key = Id::new(("customer-master", app.selected_year));
-    let mut s = ui
-        .ctx()
-        .data_mut(|d| d.get_temp::<State>(key).unwrap_or_default());
-    if !s.loaded {
-        reload(&mut s, app);
-    }
-    ui.scope(|ui| {
-        apply_theme(ui);
-        page(ui, &mut s, app);
+    crate::theme::page_fade_in(ui, "customer_master", |ui| {
+        let key = Id::new(("customer-master", app.selected_year));
+        let mut s = ui
+            .ctx()
+            .data_mut(|d| d.get_temp::<State>(key).unwrap_or_default());
+        if !s.loaded {
+            reload(&mut s, app);
+        }
+        ui.scope(|ui| {
+            apply_theme(ui);
+            page(ui, &mut s, app);
+        });
+        ui.ctx().data_mut(|d| d.insert_temp(key, s));
     });
-    ui.ctx().data_mut(|d| d.insert_temp(key, s));
 }
 
 /// Local style tweaks so every widget on this page shares one look.
@@ -251,14 +253,15 @@ fn page(ui: &mut egui::Ui, s: &mut State, app: &AsterApp) {
             ui.spacing_mut().item_spacing.y = 2.0;
             ui.label(
                 RichText::new("MASTERS  /  ACCOUNTS RECEIVABLE")
-                    .size(10.5)
-                    .strong()
+                    .size(11.0)
+                    .family(crate::theme::label_family())
                     .color(PURPLE),
             );
+            ui.add_space(4.0);
             ui.label(
                 RichText::new("Customer Master")
-                    .size(28.0)
-                    .strong()
+                    .size(26.0)
+                    .family(crate::theme::display_family())
                     .color(INK),
             );
             ui.label(
@@ -271,7 +274,7 @@ fn page(ui: &mut egui::Ui, s: &mut State, app: &AsterApp) {
             if button(ui, "+  New customer", Kind::Primary).clicked() {
                 s.open_new();
             }
-            if button(ui, "Refresh", Kind::Secondary).clicked() {
+            if crate::theme::refresh_button(ui, "customer_refresh", "Refresh").clicked() {
                 reload(s, app);
             }
         });
@@ -350,7 +353,7 @@ fn directory(ui: &mut egui::Ui, s: &mut State, app: &AsterApp) {
             ui.label(
                 RichText::new("Customer directory")
                     .size(16.0)
-                    .strong()
+                    .family(crate::theme::heading_family())
                     .color(INK),
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -1167,7 +1170,12 @@ fn stat_card(
                 ui.painter().circle_filled(r.center(), 4.0, accent);
                 ui.label(RichText::new(label).size(10.0).strong().color(MUTED));
             });
-            ui.label(RichText::new(value).size(26.0).strong().color(INK));
+            ui.label(
+                RichText::new(value)
+                    .size(26.0)
+                    .family(crate::theme::display_family())
+                    .color(INK),
+            );
             ui.label(RichText::new(caption).size(11.0).color(MUTED));
         });
 }
@@ -1226,7 +1234,11 @@ fn initials(name: &str) -> String {
         .take(2)
         .collect::<String>()
         .to_uppercase();
-    if s.is_empty() { "?".into() } else { s }
+    if s.is_empty() {
+        "?".into()
+    } else {
+        s
+    }
 }
 
 /// Magnifier drawn with strokes so it doesn't depend on font glyph coverage.

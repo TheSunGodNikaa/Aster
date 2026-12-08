@@ -10,17 +10,17 @@ use crate::{
     screens,
 };
 
-const INK: Color32 = Color32::from_rgb(43, 38, 53);
-const MUTED: Color32 = Color32::from_rgb(116, 109, 128);
-const SOFT: Color32 = Color32::from_rgb(132, 123, 147);
-const PURPLE: Color32 = Color32::from_rgb(91, 65, 139);
-const PURPLE_DEEP: Color32 = Color32::from_rgb(74, 50, 120);
-const PURPLE_TINT: Color32 = Color32::from_rgb(241, 237, 248);
-const BORDER: Color32 = Color32::from_rgb(234, 231, 240);
-const DANGER: Color32 = Color32::from_rgb(171, 54, 62);
-const DANGER_TINT: Color32 = Color32::from_rgb(253, 240, 240);
-const SUCCESS: Color32 = Color32::from_rgb(45, 146, 94);
-const AMBER: Color32 = Color32::from_rgb(200, 133, 30);
+const INK: Color32 = crate::theme::color::ON_SURFACE;
+const MUTED: Color32 = crate::theme::color::ON_SURFACE_VARIANT;
+const SOFT: Color32 = crate::theme::color::OUTLINE;
+const PURPLE: Color32 = crate::theme::color::PRIMARY;
+const PURPLE_DEEP: Color32 = crate::theme::color::PRIMARY_DEEP;
+const PURPLE_TINT: Color32 = crate::theme::color::PRIMARY_CONTAINER;
+const BORDER: Color32 = crate::theme::color::OUTLINE_VARIANT;
+const DANGER: Color32 = crate::theme::color::ERROR;
+const DANGER_TINT: Color32 = crate::theme::color::ERROR_CONTAINER;
+const SUCCESS: Color32 = crate::theme::color::SUCCESS;
+const AMBER: Color32 = crate::theme::color::WARNING;
 
 const LOGIN_CARD: Vec2 = Vec2::new(440.0, 492.0);
 const SETUP_CARD: Vec2 = Vec2::new(440.0, 600.0);
@@ -154,14 +154,11 @@ struct LoginUi {
 }
 
 fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
-    let t = t.clamp(0.0, 1.0);
-    let l = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
-    Color32::from_rgb(l(a.r(), b.r()), l(a.g(), b.g()), l(a.b(), b.b()))
+    crate::theme::lerp_color(a, b, t)
 }
 
 fn anim(ctx: &egui::Context) -> f32 {
-    ctx.data(|d| d.get_temp::<f32>(Id::new("aster_anim_time")))
-        .unwrap_or(0.14)
+    crate::theme::anim(ctx)
 }
 
 fn initial_of(name: &str) -> String {
@@ -248,277 +245,287 @@ impl AsterApp {
             )
             .show(ctx, |ui| {
                 screens::paint_wallpaper(ui, self);
-                let card = Rect::from_center_size(ui.max_rect().center(), LOGIN_CARD);
-                paint_card(ui, card);
+                crate::theme::page_fade_in(ui, "login", |ui| {
+                    let card = Rect::from_center_size(ui.max_rect().center(), LOGIN_CARD);
+                    paint_card(ui, card);
 
-                let mut form = ui.new_child(
-                    egui::UiBuilder::new()
-                        .max_rect(card.shrink2(CARD_PADDING))
-                        .layout(egui::Layout::top_down(Align::Min)),
-                );
-                let ui = &mut form;
+                    let mut form = ui.new_child(
+                        egui::UiBuilder::new()
+                            .max_rect(card.shrink2(CARD_PADDING))
+                            .layout(egui::Layout::top_down(Align::Min)),
+                    );
+                    let ui = &mut form;
 
-                brand(ui, self.logo.as_ref());
-                ui.add_space(22.0);
-                ui.label(RichText::new("Welcome back").size(26.0).strong().color(INK));
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    ui.label(RichText::new("Signing in to").size(13.5).color(MUTED));
-                    year_pill(ui, self.selected_year);
-                    ui.label(RichText::new(&self.date_text).size(13.0).color(SOFT));
-                });
-                ui.add_space(22.0);
-
-                // ---- user name
-                field_label(ui, "User name");
-                let user_id = Id::new("aster_login_user");
-                let pass_id = Id::new("aster_login_pass");
-                if !ls.focused_once {
-                    ls.focused_once = true;
-                    let target = if self.username.trim().is_empty() {
-                        user_id
-                    } else {
-                        pass_id
-                    };
-                    ui.memory_mut(|m| m.request_focus(target));
-                }
-
-                // keyboard navigation of the suggestion list (consumed before the text box)
-                let query = self.username.trim().to_lowercase();
-                let show_list = !query.is_empty() || ls.open_all;
-                let mut suggestions: Vec<String> = ls
-                    .users
-                    .iter()
-                    .filter(|u| {
-                        let lower = u.to_lowercase();
-                        lower != query && (query.is_empty() || lower.contains(&query))
-                    })
-                    .cloned()
-                    .collect();
-                suggestions.sort_by_key(|u| !u.to_lowercase().starts_with(&query));
-                suggestions.truncate(5);
-
-                let user_has_focus = ui.memory(|m| m.has_focus(user_id));
-                let list_visible = (user_has_focus || ls.popup_hover)
-                    && show_list
-                    && !ls.dismissed
-                    && !suggestions.is_empty();
-
-                let mut picked: Option<String> = None;
-                if user_has_focus {
-                    if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::ArrowDown)) {
-                        if list_visible {
-                            ls.highlight = (ls.highlight + 1).rem_euclid(suggestions.len() as i32);
-                        } else {
-                            ls.open_all = true;
-                            ls.dismissed = false;
-                        }
-                    }
-                    if list_visible {
-                        if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::ArrowUp)) {
-                            ls.highlight = if ls.highlight <= 0 {
-                                suggestions.len() as i32 - 1
-                            } else {
-                                ls.highlight - 1
-                            };
-                        }
-                        if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
-                            ls.dismissed = true;
-                        }
-                        if ls.highlight >= 0
-                            && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter))
-                        {
-                            picked = suggestions.get(ls.highlight as usize).cloned();
-                        }
-                        if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Tab)) {
-                            let index = ls.highlight.max(0) as usize;
-                            picked = suggestions.get(index).cloned();
-                        }
-                    }
-                }
-
-                let user_width = ui.available_width();
-                let user_response = ui.add(
-                    egui::TextEdit::singleline(&mut self.username)
-                        .id(user_id)
-                        .desired_width(user_width)
-                        .margin(Margin::symmetric(12, 10))
-                        .hint_text("Enter your user name"),
-                );
-                if user_response.changed() {
-                    ls.highlight = -1;
-                    ls.open_all = false;
-                    ls.dismissed = false;
-                    self.message.clear();
-                }
-                if user_response.clicked() {
-                    ls.open_all = true;
-                    ls.dismissed = false;
-                }
-                if user_response.lost_focus()
-                    && ui.input(|i| i.key_pressed(Key::Enter))
-                    && picked.is_none()
-                {
-                    ui.memory_mut(|m| m.request_focus(pass_id));
-                }
-
-                // suggestion popup
-                ls.popup_hover = false;
-                if list_visible {
-                    let popup_pos = user_response.rect.left_bottom() + Vec2::new(0.0, 6.0);
-                    let width = user_response.rect.width();
-                    let area = egui::Area::new(Id::new("aster_user_suggestions"))
-                        .order(egui::Order::Foreground)
-                        .fixed_pos(popup_pos)
-                        .show(ui.ctx(), |ui| {
-                            egui::Frame::new()
-                                .fill(Color32::WHITE)
-                                .stroke(Stroke::new(1.0_f32, BORDER))
-                                .corner_radius(12.0)
-                                .shadow(egui::Shadow {
-                                    offset: [0, 6],
-                                    blur: 18,
-                                    spread: 0,
-                                    color: Color32::from_black_alpha(28),
-                                })
-                                .inner_margin(6.0)
-                                .show(ui, |ui| {
-                                    ui.set_width(width - 12.0);
-                                    ui.spacing_mut().item_spacing.y = 2.0;
-                                    ui.label(
-                                        RichText::new("SUGGESTED USERS")
-                                            .size(10.0)
-                                            .strong()
-                                            .color(SOFT),
-                                    );
-                                    ui.add_space(2.0);
-                                    for (index, name) in suggestions.iter().enumerate() {
-                                        let highlighted = ls.highlight == index as i32;
-                                        if suggestion_row(ui, name, &query, highlighted).clicked() {
-                                            picked = Some(name.clone());
-                                        }
-                                    }
-                                });
-                        });
-                    let pointer = ui.ctx().input(|i| i.pointer.hover_pos());
-                    ls.popup_hover = pointer.map_or(false, |p| area.response.rect.contains(p));
-                }
-
-                if let Some(name) = picked {
-                    self.username = name;
-                    ls.highlight = -1;
-                    ls.open_all = false;
-                    ls.dismissed = true;
-                    ls.popup_hover = false;
-                    self.message.clear();
-                    ui.memory_mut(|m| m.request_focus(pass_id));
-                }
-                ui.add_space(14.0);
-
-                // ---- password
-                field_label(ui, "Password");
-                let pass_response = password_input(
-                    ui,
-                    &mut self.password,
-                    pass_id,
-                    "Enter your password",
-                    &mut ls.show_password,
-                );
-                if pass_response.changed() {
-                    ls.autofilled = false;
-                    self.message.clear();
-                }
-                if pass_response.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
-                    submit = true;
-                }
-                ui.add_space(12.0);
-
-                // ---- remember (Windows Credential Manager)
-                if credentials::AVAILABLE {
+                    brand(ui, self.logo.as_ref());
+                    ui.add_space(22.0);
+                    ui.label(
+                        RichText::new("Welcome back")
+                            .size(26.0)
+                            .family(crate::theme::display_family())
+                            .color(INK),
+                    );
+                    ui.add_space(6.0);
                     ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 10.0;
-                        check_box(ui, &mut ls.remember);
-                        ui.vertical(|ui| {
-                            ui.spacing_mut().item_spacing.y = 1.0;
-                            ui.label(
-                                RichText::new("Remember my password on this PC")
-                                    .size(13.0)
-                                    .color(INK),
-                            );
-                            let (note, note_color) = if ls.cred_note.is_empty() {
-                                (
-                                    "Saved securely in Windows Credential Manager".to_owned(),
-                                    SOFT,
-                                )
-                            } else if ls.cred_note.starts_with("Could not") {
-                                (ls.cred_note.clone(), DANGER)
-                            } else {
-                                (ls.cred_note.clone(), SUCCESS)
-                            };
-                            ui.label(RichText::new(note).size(11.5).color(note_color));
-                        });
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        ui.label(RichText::new("Signing in to").size(13.5).color(MUTED));
+                        year_pill(ui, self.selected_year);
+                        ui.label(RichText::new(&self.date_text).size(13.0).color(SOFT));
                     });
-                } else {
-                    ui.add_space(2.0);
-                }
+                    ui.add_space(22.0);
 
-                // ---- error banner (fades in)
-                if !self.message.is_empty() && self.message != ls.last_error {
-                    ls.last_error = self.message.clone();
-                    ls.error_at = now;
-                }
-                if self.message.is_empty() {
-                    ls.last_error.clear();
-                }
-                ui.add_space(12.0);
-                if !self.message.is_empty() {
-                    let t = if anim(ui.ctx()) == 0.0 {
-                        1.0
-                    } else {
-                        (((now - ls.error_at) / 0.2) as f32).clamp(0.0, 1.0)
-                    };
-                    if t < 1.0 {
-                        ui.ctx().request_repaint();
+                    // ---- user name
+                    field_label(ui, "User name");
+                    let user_id = Id::new("aster_login_user");
+                    let pass_id = Id::new("aster_login_pass");
+                    if !ls.focused_once {
+                        ls.focused_once = true;
+                        let target = if self.username.trim().is_empty() {
+                            user_id
+                        } else {
+                            pass_id
+                        };
+                        ui.memory_mut(|m| m.request_focus(target));
                     }
-                    error_banner(ui, &self.message, t);
-                } else {
-                    ui.add_space(0.0);
-                }
 
-                // ---- actions (pinned to the bottom of the card)
-                let actions = Rect::from_min_size(
-                    Pos2::new(
-                        card.left() + CARD_PADDING.x,
-                        card.bottom() - CARD_PADDING.y - 44.0 - 34.0,
-                    ),
-                    Vec2::new(card.width() - CARD_PADDING.x * 2.0, 44.0),
-                );
-                if back_button_at(ui, Rect::from_min_size(actions.min, Vec2::new(92.0, 44.0)))
+                    // keyboard navigation of the suggestion list (consumed before the text box)
+                    let query = self.username.trim().to_lowercase();
+                    let show_list = !query.is_empty() || ls.open_all;
+                    let mut suggestions: Vec<String> = ls
+                        .users
+                        .iter()
+                        .filter(|u| {
+                            let lower = u.to_lowercase();
+                            lower != query && (query.is_empty() || lower.contains(&query))
+                        })
+                        .cloned()
+                        .collect();
+                    suggestions.sort_by_key(|u| !u.to_lowercase().starts_with(&query));
+                    suggestions.truncate(5);
+
+                    let user_has_focus = ui.memory(|m| m.has_focus(user_id));
+                    let list_visible = (user_has_focus || ls.popup_hover)
+                        && show_list
+                        && !ls.dismissed
+                        && !suggestions.is_empty();
+
+                    let mut picked: Option<String> = None;
+                    if user_has_focus {
+                        if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::ArrowDown)) {
+                            if list_visible {
+                                ls.highlight =
+                                    (ls.highlight + 1).rem_euclid(suggestions.len() as i32);
+                            } else {
+                                ls.open_all = true;
+                                ls.dismissed = false;
+                            }
+                        }
+                        if list_visible {
+                            if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::ArrowUp)) {
+                                ls.highlight = if ls.highlight <= 0 {
+                                    suggestions.len() as i32 - 1
+                                } else {
+                                    ls.highlight - 1
+                                };
+                            }
+                            if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+                                ls.dismissed = true;
+                            }
+                            if ls.highlight >= 0
+                                && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter))
+                            {
+                                picked = suggestions.get(ls.highlight as usize).cloned();
+                            }
+                            if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Tab)) {
+                                let index = ls.highlight.max(0) as usize;
+                                picked = suggestions.get(index).cloned();
+                            }
+                        }
+                    }
+
+                    let user_width = ui.available_width();
+                    let user_response = ui.add(
+                        egui::TextEdit::singleline(&mut self.username)
+                            .id(user_id)
+                            .desired_width(user_width)
+                            .margin(Margin::symmetric(12, 10))
+                            .hint_text("Enter your user name"),
+                    );
+                    if user_response.changed() {
+                        ls.highlight = -1;
+                        ls.open_all = false;
+                        ls.dismissed = false;
+                        self.message.clear();
+                    }
+                    if user_response.clicked() {
+                        ls.open_all = true;
+                        ls.dismissed = false;
+                    }
+                    if user_response.lost_focus()
+                        && ui.input(|i| i.key_pressed(Key::Enter))
+                        && picked.is_none()
+                    {
+                        ui.memory_mut(|m| m.request_focus(pass_id));
+                    }
+
+                    // suggestion popup
+                    ls.popup_hover = false;
+                    if list_visible {
+                        let popup_pos = user_response.rect.left_bottom() + Vec2::new(0.0, 6.0);
+                        let width = user_response.rect.width();
+                        let area = egui::Area::new(Id::new("aster_user_suggestions"))
+                            .order(egui::Order::Foreground)
+                            .fixed_pos(popup_pos)
+                            .show(ui.ctx(), |ui| {
+                                egui::Frame::new()
+                                    .fill(Color32::WHITE)
+                                    .stroke(Stroke::new(1.0_f32, BORDER))
+                                    .corner_radius(12.0)
+                                    .shadow(egui::Shadow {
+                                        offset: [0, 6],
+                                        blur: 18,
+                                        spread: 0,
+                                        color: Color32::from_black_alpha(28),
+                                    })
+                                    .inner_margin(6.0)
+                                    .show(ui, |ui| {
+                                        ui.set_width(width - 12.0);
+                                        ui.spacing_mut().item_spacing.y = 2.0;
+                                        ui.label(
+                                            RichText::new("SUGGESTED USERS")
+                                                .size(10.0)
+                                                .strong()
+                                                .color(SOFT),
+                                        );
+                                        ui.add_space(2.0);
+                                        for (index, name) in suggestions.iter().enumerate() {
+                                            let highlighted = ls.highlight == index as i32;
+                                            if suggestion_row(ui, name, &query, highlighted)
+                                                .clicked()
+                                            {
+                                                picked = Some(name.clone());
+                                            }
+                                        }
+                                    });
+                            });
+                        let pointer = ui.ctx().input(|i| i.pointer.hover_pos());
+                        ls.popup_hover = pointer.map_or(false, |p| area.response.rect.contains(p));
+                    }
+
+                    if let Some(name) = picked {
+                        self.username = name;
+                        ls.highlight = -1;
+                        ls.open_all = false;
+                        ls.dismissed = true;
+                        ls.popup_hover = false;
+                        self.message.clear();
+                        ui.memory_mut(|m| m.request_focus(pass_id));
+                    }
+                    ui.add_space(14.0);
+
+                    // ---- password
+                    field_label(ui, "Password");
+                    let pass_response = password_input(
+                        ui,
+                        &mut self.password,
+                        pass_id,
+                        "Enter your password",
+                        &mut ls.show_password,
+                    );
+                    if pass_response.changed() {
+                        ls.autofilled = false;
+                        self.message.clear();
+                    }
+                    if pass_response.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+                        submit = true;
+                    }
+                    ui.add_space(12.0);
+
+                    // ---- remember (Windows Credential Manager)
+                    if credentials::AVAILABLE {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 10.0;
+                            check_box(ui, &mut ls.remember);
+                            ui.vertical(|ui| {
+                                ui.spacing_mut().item_spacing.y = 1.0;
+                                ui.label(
+                                    RichText::new("Remember my password on this PC")
+                                        .size(13.0)
+                                        .color(INK),
+                                );
+                                let (note, note_color) = if ls.cred_note.is_empty() {
+                                    (
+                                        "Saved securely in Windows Credential Manager".to_owned(),
+                                        SOFT,
+                                    )
+                                } else if ls.cred_note.starts_with("Could not") {
+                                    (ls.cred_note.clone(), DANGER)
+                                } else {
+                                    (ls.cred_note.clone(), SUCCESS)
+                                };
+                                ui.label(RichText::new(note).size(11.5).color(note_color));
+                            });
+                        });
+                    } else {
+                        ui.add_space(2.0);
+                    }
+
+                    // ---- error banner (fades in)
+                    if !self.message.is_empty() && self.message != ls.last_error {
+                        ls.last_error = self.message.clone();
+                        ls.error_at = now;
+                    }
+                    if self.message.is_empty() {
+                        ls.last_error.clear();
+                    }
+                    ui.add_space(12.0);
+                    if !self.message.is_empty() {
+                        let t = if anim(ui.ctx()) == 0.0 {
+                            1.0
+                        } else {
+                            (((now - ls.error_at) / 0.2) as f32).clamp(0.0, 1.0)
+                        };
+                        if t < 1.0 {
+                            ui.ctx().request_repaint();
+                        }
+                        error_banner(ui, &self.message, t);
+                    } else {
+                        ui.add_space(0.0);
+                    }
+
+                    // ---- actions (pinned to the bottom of the card)
+                    let actions = Rect::from_min_size(
+                        Pos2::new(
+                            card.left() + CARD_PADDING.x,
+                            card.bottom() - CARD_PADDING.y - 44.0 - 34.0,
+                        ),
+                        Vec2::new(card.width() - CARD_PADDING.x * 2.0, 44.0),
+                    );
+                    if back_button_at(ui, Rect::from_min_size(actions.min, Vec2::new(92.0, 44.0)))
+                        .clicked()
+                    {
+                        back = true;
+                    }
+                    if primary_button_at(
+                        ui,
+                        Rect::from_min_max(
+                            Pos2::new(actions.left() + 104.0, actions.top()),
+                            actions.max,
+                        ),
+                        "Sign in",
+                    )
                     .clicked()
-                {
-                    back = true;
-                }
-                if primary_button_at(
-                    ui,
-                    Rect::from_min_max(
-                        Pos2::new(actions.left() + 104.0, actions.top()),
-                        actions.max,
-                    ),
-                    "Sign in",
-                )
-                .clicked()
-                {
-                    submit = true;
-                }
-                let link_rect = Rect::from_min_size(
-                    Pos2::new(actions.left(), actions.bottom() + 8.0),
-                    Vec2::new(actions.width(), 26.0),
-                );
-                if create_account_link(ui, link_rect).clicked() {
-                    create_account = true;
-                }
-                screens::show_background_error(ui, self);
+                    {
+                        submit = true;
+                    }
+                    let link_rect = Rect::from_min_size(
+                        Pos2::new(actions.left(), actions.bottom() + 8.0),
+                        Vec2::new(actions.width(), 26.0),
+                    );
+                    if create_account_link(ui, link_rect).clicked() {
+                        create_account = true;
+                    }
+                    screens::show_background_error(ui, self);
+                });
             });
 
         if back {
@@ -672,7 +679,12 @@ impl AsterApp {
                         "Set up the first account for this installation.",
                     )
                 };
-                ui.label(RichText::new(title).size(26.0).strong().color(INK));
+                ui.label(
+                    RichText::new(title)
+                        .size(26.0)
+                        .family(crate::theme::display_family())
+                        .color(INK),
+                );
                 ui.add_space(6.0);
                 ui.label(RichText::new(subtitle).size(13.5).color(MUTED));
                 ui.add_space(22.0);
@@ -935,7 +947,12 @@ fn brand(ui: &mut egui::Ui, logo: Option<&egui::TextureHandle>) {
         if let Some(logo) = logo {
             ui.add(egui::Image::new(logo).fit_to_exact_size(Vec2::splat(32.0)));
         }
-        ui.label(RichText::new("ASTER").size(20.0).strong().color(PURPLE));
+        ui.label(
+            RichText::new("ASTER")
+                .size(20.0)
+                .family(crate::theme::heading_family())
+                .color(PURPLE),
+        );
         ui.label(RichText::new("BILLING").size(10.5).strong().color(SOFT));
     });
 }

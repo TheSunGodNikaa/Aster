@@ -1,25 +1,52 @@
-use eframe::egui::{self, Color32, CornerRadius, Pos2, Rect, Stroke};
+use eframe::egui::{self, Color32, CornerRadius, Pos2, Rect, Stroke, Ui, Vec2};
+use std::f32::consts::PI;
 
 // ---------------------------------------------------------------------------------------
-//  ASTER Billing design system (Stitch "aster_billing_design_system.md")
-//  Colour tokens, radii, outlines, shadows and motion timing are applied here.
-//  Fonts and individual components are intentionally left as they were.
+//  ASTER design system (single source of truth)
+//  design.md is the visual spec. This module centralizes tokens and reusable styling.
+//  Limitations: egui does not expose CSS line-height/letter-spacing or native
+//  Apple-continuous-corner (G2) geometry. We approximate continuous corners with a
+//  reusable superellipse-like path and keep hitboxes aligned to the same rect.
 // ---------------------------------------------------------------------------------------
 
-/// THE single source of truth for colours (light mode). Every screen should import from here
-/// (`use crate::theme::color::*;` or `theme::color::PRIMARY`) instead of writing
-/// `Color32::from_rgb(..)` itself, so changing a value here restyles the whole app.
+/// Global color tokens (light mode). Screens should import from here instead of hardcoding.
 pub(crate) mod color {
     use eframe::egui::Color32;
 
-    pub(crate) const PRIMARY: Color32 = Color32::from_rgb(0x5B, 0x41, 0x8B);
-    pub(crate) const PRIMARY_DEEP: Color32 = Color32::from_rgb(0x4A, 0x32, 0x78);
+    // Brand
+    pub(crate) const BRAND_PURPLE: Color32 = Color32::from_rgb(0x5B, 0x41, 0x8B);
+    pub(crate) const BRAND_PURPLE_DEEP: Color32 = Color32::from_rgb(0x4A, 0x32, 0x78);
+
+    // Primary / secondary / tertiary
+    pub(crate) const PRIMARY: Color32 = BRAND_PURPLE;
+    pub(crate) const PRIMARY_DEEP: Color32 = BRAND_PURPLE_DEEP;
     pub(crate) const PRIMARY_SOFT: Color32 = Color32::from_rgb(0xAA, 0x98, 0xD0);
     pub(crate) const ON_PRIMARY: Color32 = Color32::from_rgb(0xFF, 0xFF, 0xFF);
     pub(crate) const PRIMARY_CONTAINER: Color32 = Color32::from_rgb(0xF1, 0xED, 0xF8);
     pub(crate) const ON_PRIMARY_CONTAINER: Color32 = Color32::from_rgb(0x3B, 0x20, 0x69);
+    pub(crate) const SECONDARY: Color32 = Color32::from_rgb(0x6E, 0x61, 0x82);
     pub(crate) const SECONDARY_CONTAINER: Color32 = Color32::from_rgb(0xE9, 0xD9, 0xFF);
+    pub(crate) const ON_SECONDARY_CONTAINER: Color32 = Color32::from_rgb(0x2E, 0x24, 0x40);
+    pub(crate) const TERTIARY: Color32 = Color32::from_rgb(0x7A, 0x5A, 0x6A);
+    pub(crate) const TERTIARY_CONTAINER: Color32 = Color32::from_rgb(0xF6, 0xE7, 0xEE);
 
+    // Surfaces / text / outlines
+    pub(crate) const BACKGROUND: Color32 = Color32::from_rgb(0xF6, 0xF5, 0xF9);
+    pub(crate) const SURFACE: Color32 = Color32::from_rgb(0xFF, 0xFF, 0xFF);
+    pub(crate) const SURFACE_LOW: Color32 = Color32::from_rgb(0xFA, 0xF9, 0xFC);
+    pub(crate) const SURFACE_CONTAINER_LOW: Color32 = SURFACE_LOW;
+    pub(crate) const SURFACE_CONTAINER: Color32 = Color32::from_rgb(0xF4, 0xF1, 0xF8);
+    pub(crate) const SURFACE_HIGH: Color32 = Color32::from_rgb(0xF1, 0xED, 0xF8);
+    pub(crate) const SURFACE_CONTAINER_HIGH: Color32 = SURFACE_HIGH;
+    pub(crate) const SURFACE_HIGHEST: Color32 = Color32::from_rgb(0xE7, 0xDF, 0xF1);
+    pub(crate) const SURFACE_CONTAINER_HIGHEST: Color32 = SURFACE_HIGHEST;
+    pub(crate) const ON_SURFACE: Color32 = Color32::from_rgb(0x2B, 0x27, 0x34);
+    pub(crate) const ON_SURFACE_VARIANT: Color32 = Color32::from_rgb(0x64, 0x5E, 0x6F);
+    pub(crate) const MUTED_TEXT: Color32 = ON_SURFACE_VARIANT;
+    pub(crate) const OUTLINE: Color32 = Color32::from_rgb(0x7F, 0x78, 0x8B);
+    pub(crate) const OUTLINE_VARIANT: Color32 = Color32::from_rgb(0xE2, 0xDF, 0xE8);
+
+    // Status
     pub(crate) const SUCCESS: Color32 = Color32::from_rgb(0x2D, 0x92, 0x5E);
     pub(crate) const SUCCESS_CONTAINER: Color32 = Color32::from_rgb(0xE8, 0xF5, 0xEE);
     pub(crate) const ON_SUCCESS_CONTAINER: Color32 = Color32::from_rgb(0x26, 0x6E, 0x48);
@@ -30,34 +57,386 @@ pub(crate) mod color {
     pub(crate) const ERROR_CONTAINER: Color32 = Color32::from_rgb(0xFD, 0xF0, 0xF0);
     pub(crate) const ON_ERROR_CONTAINER: Color32 = Color32::from_rgb(0x8C, 0x26, 0x26);
 
-    pub(crate) const BACKGROUND: Color32 = Color32::from_rgb(0xF6, 0xF5, 0xF9);
-    pub(crate) const SURFACE: Color32 = Color32::from_rgb(0xFF, 0xFF, 0xFF);
-    pub(crate) const SURFACE_LOW: Color32 = Color32::from_rgb(0xFA, 0xF9, 0xFC);
-    pub(crate) const SURFACE_HIGH: Color32 = Color32::from_rgb(0xF1, 0xED, 0xF8);
-    pub(crate) const SURFACE_HIGHEST: Color32 = Color32::from_rgb(0xE7, 0xDF, 0xF1);
-    pub(crate) const ON_SURFACE: Color32 = Color32::from_rgb(0x2B, 0x27, 0x34);
-    pub(crate) const ON_SURFACE_VARIANT: Color32 = Color32::from_rgb(0x64, 0x5E, 0x6F);
-    pub(crate) const OUTLINE: Color32 = Color32::from_rgb(0x7F, 0x78, 0x8B);
-    pub(crate) const OUTLINE_VARIANT: Color32 = Color32::from_rgb(0xE2, 0xDF, 0xE8);
+    // Legacy aliases used by existing code.
+    pub(crate) const TEXT: Color32 = ON_SURFACE;
 }
 
-/// `rounded.DEFAULT` – buttons, inputs, cards, table containers.
-pub(crate) const RADIUS: u8 = 8;
-/// `rounded.md` – modal dialogs and large cards.
-pub(crate) const RADIUS_MD: u8 = 12;
-
-/// Standard white surface card (1px outline, 12px radius, 20px padding). Use this instead of
-/// hand-built `Frame::new().fill(..).stroke(..)` so every card in the app looks the same.
-#[allow(dead_code)]
-pub(crate) fn card_frame() -> egui::Frame {
-    egui::Frame::new()
-        .fill(color::SURFACE)
-        .stroke(Stroke::new(1.0, color::OUTLINE_VARIANT))
-        .corner_radius(RADIUS_MD)
-        .inner_margin(egui::Margin::same(20))
+pub(crate) mod radius {
+    pub(crate) const SMALL: u8 = 4;
+    pub(crate) const DEFAULT: u8 = 8;
+    pub(crate) const MD: u8 = 12;
+    pub(crate) const LG: u8 = 16;
+    pub(crate) const FULL: u8 = 255; // pill
 }
 
-/// Colour roles used to build egui's `Visuals` (Material-style names, 1:1 with the .md file).
+/// Backward-compatible radius constants.
+pub(crate) const RADIUS: u8 = radius::DEFAULT;
+pub(crate) const RADIUS_MD: u8 = radius::MD;
+pub(crate) const RADIUS_SM: u8 = radius::SMALL;
+pub(crate) const RADIUS_LG: u8 = radius::LG;
+
+pub(crate) mod space {
+    pub(crate) const GUTTER_XS: f32 = 4.0;
+    pub(crate) const GUTTER_SM: f32 = 8.0;
+    pub(crate) const GUTTER_MD: f32 = 16.0;
+    pub(crate) const GUTTER_LG: f32 = 24.0;
+    pub(crate) const GUTTER_XL: f32 = 32.0;
+    pub(crate) const SECTION: f32 = 24.0;
+    pub(crate) const PAGE_MARGIN: f32 = 24.0;
+    pub(crate) const CARD_PADDING: f32 = 20.0;
+    pub(crate) const COMPONENT_GAP: f32 = 16.0;
+    pub(crate) const FIELD_HEIGHT: f32 = 34.0;
+    pub(crate) const INVOICE_ROW_HEIGHT: f32 = 60.0;
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Density {
+    Comfortable,
+    Compact,
+}
+
+impl Density {
+    pub(crate) fn field_height(self) -> f32 {
+        match self {
+            Self::Comfortable => 34.0,
+            Self::Compact => 28.0,
+        }
+    }
+    pub(crate) fn row_height(self) -> f32 {
+        match self {
+            Self::Comfortable => 60.0,
+            Self::Compact => 48.0,
+        }
+    }
+    pub(crate) fn table_row_height(self) -> f32 {
+        match self {
+            Self::Comfortable => 40.0,
+            Self::Compact => 32.0,
+        }
+    }
+    pub(crate) fn gap(self) -> f32 {
+        match self {
+            Self::Comfortable => 16.0,
+            Self::Compact => 10.0,
+        }
+    }
+    pub(crate) fn small_gap(self) -> f32 {
+        match self {
+            Self::Comfortable => 8.0,
+            Self::Compact => 6.0,
+        }
+    }
+    pub(crate) fn card_padding(self) -> f32 {
+        match self {
+            Self::Comfortable => 20.0,
+            Self::Compact => 14.0,
+        }
+    }
+    pub(crate) fn page_margin(self) -> f32 {
+        match self {
+            Self::Comfortable => 24.0,
+            Self::Compact => 16.0,
+        }
+    }
+}
+
+pub(crate) mod motion {
+    use eframe::egui;
+
+    pub(crate) const STATE_CHANGE_MS: u64 = 140;
+    pub(crate) const SURFACE_ENTER_MS: u64 = 280;
+    pub(crate) const SURFACE_EXIT_MS: u64 = 200;
+    pub(crate) const STATE_CHANGE_SECS: f32 = 0.14;
+    pub(crate) const SURFACE_ENTER_SECS: f32 = 0.28;
+    pub(crate) const SURFACE_EXIT_SECS: f32 = 0.20;
+
+    pub(crate) fn set_context(ctx: &egui::Context, reduced_motion: bool, compact_density: bool) {
+        ctx.data_mut(|d| {
+            d.insert_temp(egui::Id::new("aster_reduced_motion"), reduced_motion);
+            d.insert_temp(egui::Id::new("aster_compact_density"), compact_density);
+            d.insert_temp(
+                egui::Id::new("aster_anim_time"),
+                if reduced_motion {
+                    0.0_f32
+                } else {
+                    STATE_CHANGE_SECS
+                },
+            );
+            d.insert_temp(
+                egui::Id::new("aster_enter_time"),
+                if reduced_motion {
+                    0.0_f32
+                } else {
+                    SURFACE_ENTER_SECS
+                },
+            );
+            d.insert_temp(
+                egui::Id::new("aster_exit_time"),
+                if reduced_motion {
+                    0.0_f32
+                } else {
+                    SURFACE_EXIT_SECS
+                },
+            );
+        });
+    }
+
+    pub(crate) fn reduced_motion(ctx: &egui::Context) -> bool {
+        ctx.data(|d| {
+            d.get_temp::<bool>(egui::Id::new("aster_reduced_motion"))
+                .unwrap_or(false)
+        })
+    }
+
+    pub(crate) fn compact_density(ctx: &egui::Context) -> bool {
+        ctx.data(|d| {
+            d.get_temp::<bool>(egui::Id::new("aster_compact_density"))
+                .unwrap_or(false)
+        })
+    }
+
+    pub(crate) fn density(ctx: &egui::Context) -> super::Density {
+        if compact_density(ctx) {
+            super::Density::Compact
+        } else {
+            super::Density::Comfortable
+        }
+    }
+
+    /// State-change animation duration in seconds (0 when reduced motion is enabled).
+    pub(crate) fn anim_secs(ctx: &egui::Context) -> f32 {
+        ctx.data(|d| d.get_temp::<f32>(egui::Id::new("aster_anim_time")))
+            .unwrap_or(if reduced_motion(ctx) {
+                0.0
+            } else {
+                STATE_CHANGE_SECS
+            })
+    }
+
+    pub(crate) fn enter_secs(ctx: &egui::Context) -> f32 {
+        ctx.data(|d| d.get_temp::<f32>(egui::Id::new("aster_enter_time")))
+            .unwrap_or(if reduced_motion(ctx) {
+                0.0
+            } else {
+                SURFACE_ENTER_SECS
+            })
+    }
+
+    pub(crate) fn exit_secs(ctx: &egui::Context) -> f32 {
+        ctx.data(|d| d.get_temp::<f32>(egui::Id::new("aster_exit_time")))
+            .unwrap_or(if reduced_motion(ctx) {
+                0.0
+            } else {
+                SURFACE_EXIT_SECS
+            })
+    }
+}
+
+/// Convenience for existing screen code.
+pub(crate) fn anim(ctx: &egui::Context) -> f32 {
+    motion::anim_secs(ctx)
+}
+pub(crate) fn density(ctx: &egui::Context) -> Density {
+    motion::density(ctx)
+}
+
+pub(crate) fn smoothstep(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Page-enter fade/slide used by screens (except dashboard). Respects reduced motion.
+pub(crate) fn page_fade_in(
+    ui: &mut egui::Ui,
+    id_salt: &str,
+    add_content: impl FnOnce(&mut egui::Ui),
+) {
+    let now = ui.input(|i| i.time);
+    let pass = ui.ctx().cumulative_pass_nr();
+    let id = egui::Id::new(("aster_page_fade", id_salt));
+    let start = match ui.ctx().data(|d| d.get_temp::<(f64, u64)>(id)) {
+        Some((s, p)) if pass <= p + 1 => s,
+        _ => now,
+    };
+    ui.ctx().data_mut(|d| d.insert_temp(id, (start, pass)));
+    let reduced = motion::reduced_motion(ui.ctx());
+    let dur = motion::enter_secs(ui.ctx()).max(0.001) as f64;
+    let t = if reduced {
+        1.0
+    } else {
+        ((now - start) / dur).clamp(0.0, 1.0) as f32
+    };
+    let eased = 1.0 - (1.0 - t).powi(3);
+    if eased < 1.0 {
+        ui.ctx().request_repaint();
+    }
+    ui.scope(|ui| {
+        ui.set_opacity(eased.max(0.001));
+        ui.add_space((1.0 - eased) * 10.0);
+        add_content(ui);
+    });
+}
+
+pub(crate) fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
+    let t = t.clamp(0.0, 1.0);
+    let l = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
+    Color32::from_rgb(l(a.r(), b.r()), l(a.g(), b.g()), l(a.b(), b.b()))
+}
+
+// ---------------------------------------------------------------- typography
+pub(crate) fn body_family() -> egui::FontFamily {
+    egui::FontFamily::Proportional
+}
+pub(crate) fn label_family() -> egui::FontFamily {
+    egui::FontFamily::Name("Aster Label".into())
+}
+pub(crate) fn heading_family() -> egui::FontFamily {
+    egui::FontFamily::Name("Aster Heading".into())
+}
+pub(crate) fn display_family() -> egui::FontFamily {
+    egui::FontFamily::Name("Aster Brand".into())
+}
+pub(crate) fn mono_family() -> egui::FontFamily {
+    egui::FontFamily::Name("Aster Mono".into())
+}
+
+pub(crate) fn body(size: f32) -> egui::FontId {
+    egui::FontId::new(size, body_family())
+}
+pub(crate) fn label(size: f32) -> egui::FontId {
+    egui::FontId::new(size, label_family())
+}
+pub(crate) fn label_font(size: f32) -> egui::FontId {
+    label(size)
+}
+pub(crate) fn heading(size: f32) -> egui::FontId {
+    egui::FontId::new(size, heading_family())
+}
+pub(crate) fn display(size: f32) -> egui::FontId {
+    egui::FontId::new(size, display_family())
+}
+pub(crate) fn mono(size: f32) -> egui::FontId {
+    egui::FontId::new(size, mono_family())
+}
+pub(crate) fn brand_font(size: f32) -> egui::FontId {
+    display(size)
+}
+
+pub(crate) mod type_scale {
+    use super::{body, display, heading, label_font, mono};
+    use eframe::egui;
+    // Design tokens: name -> (size, weight hint via family choice)
+    pub(crate) fn display_lg() -> egui::FontId {
+        display(36.0)
+    } // 700
+    pub(crate) fn display_lg_mobile() -> egui::FontId {
+        display(28.0)
+    }
+    pub(crate) fn headline_lg() -> egui::FontId {
+        display(26.0)
+    } // 700
+    pub(crate) fn headline_md() -> egui::FontId {
+        heading(20.0)
+    } // 600
+    pub(crate) fn title_md() -> egui::FontId {
+        heading(16.0)
+    } // 600
+    pub(crate) fn body_md() -> egui::FontId {
+        body(14.0)
+    } // 400
+    pub(crate) fn body_sm() -> egui::FontId {
+        body(12.0)
+    } // 400
+    pub(crate) fn label_lg() -> egui::FontId {
+        label_font(14.0)
+    } // 600
+    pub(crate) fn label_sm() -> egui::FontId {
+        label_font(11.0)
+    } // 600
+    pub(crate) fn mono_md() -> egui::FontId {
+        mono(13.0)
+    } // 500
+}
+
+// ---------------------------------------------------------------- fonts
+// Put these static .ttf files in  <project>/assets/fonts/
+const INSTRUMENT_REGULAR: &[u8] = include_bytes!("../assets/fonts/InstrumentSans-Regular.ttf");
+const INSTRUMENT_SEMIBOLD: &[u8] = include_bytes!("../assets/fonts/InstrumentSans-SemiBold.ttf");
+const REDHAT_TEXT_SEMIBOLD: &[u8] = include_bytes!("../assets/fonts/RedHatText-SemiBold.ttf");
+const REDHAT_TEXT_BOLD: &[u8] = include_bytes!("../assets/fonts/RedHatText-Bold.ttf");
+const REDHAT_MONO_MEDIUM: &[u8] = include_bytes!("../assets/fonts/RedHatMono-Medium.ttf");
+
+fn install_fonts(ctx: &egui::Context) {
+    use std::sync::Arc;
+    let mut fonts = egui::FontDefinitions::default();
+    let add = |fonts: &mut egui::FontDefinitions, name: &str, bytes: &'static [u8]| {
+        fonts.font_data.insert(
+            name.to_owned(),
+            Arc::new(egui::FontData::from_static(bytes)),
+        );
+    };
+    add(&mut fonts, "aster_instrument_regular", INSTRUMENT_REGULAR);
+    add(&mut fonts, "aster_instrument_semibold", INSTRUMENT_SEMIBOLD);
+    add(&mut fonts, "aster_redhat_semibold", REDHAT_TEXT_SEMIBOLD);
+    add(&mut fonts, "aster_redhat_bold", REDHAT_TEXT_BOLD);
+    add(&mut fonts, "aster_redhat_mono", REDHAT_MONO_MEDIUM);
+
+    let mut fallback: Vec<String> = Vec::new();
+    if let Some(windows_dir) = std::env::var_os("WINDIR") {
+        let fonts_dir = std::path::PathBuf::from(windows_dir).join("Fonts");
+        if let Ok(bytes) = std::fs::read(fonts_dir.join("segoeui.ttf")) {
+            fonts.font_data.insert(
+                "aster_segoe_ui".to_owned(),
+                Arc::new(egui::FontData::from_owned(bytes)),
+            );
+            fallback.push("aster_segoe_ui".to_owned());
+        }
+    }
+    let defaults_prop = fonts
+        .families
+        .get(&egui::FontFamily::Proportional)
+        .cloned()
+        .unwrap_or_default();
+    let defaults_mono = fonts
+        .families
+        .get(&egui::FontFamily::Monospace)
+        .cloned()
+        .unwrap_or_default();
+    let chain = |primary: &str, tail: &[String], extra: &[String]| -> Vec<String> {
+        let mut v = vec![primary.to_owned()];
+        v.extend(tail.iter().cloned());
+        v.extend(extra.iter().cloned());
+        v
+    };
+
+    fonts.families.insert(
+        egui::FontFamily::Proportional,
+        chain("aster_instrument_regular", &fallback, &defaults_prop),
+    );
+    fonts.families.insert(
+        egui::FontFamily::Monospace,
+        chain("aster_redhat_mono", &fallback, &defaults_mono),
+    );
+    fonts.families.insert(
+        label_family(),
+        chain("aster_instrument_semibold", &fallback, &defaults_prop),
+    );
+    fonts.families.insert(
+        heading_family(),
+        chain("aster_redhat_semibold", &fallback, &defaults_prop),
+    );
+    fonts.families.insert(
+        display_family(),
+        chain("aster_redhat_bold", &fallback, &defaults_prop),
+    );
+    fonts.families.insert(
+        mono_family(),
+        chain("aster_redhat_mono", &fallback, &defaults_mono),
+    );
+    ctx.set_fonts(fonts);
+}
+
+// ---------------------------------------------------------------- visuals
 struct Palette {
     dark: bool,
     primary: Color32,
@@ -93,7 +472,6 @@ const LIGHT: Palette = Palette {
     on_surface: color::ON_SURFACE,
     on_surface_variant: color::ON_SURFACE_VARIANT,
     outline_variant: color::OUTLINE_VARIANT,
-    // 0 4px 16px rgba(43, 39, 52, 0.08)
     shadow: Color32::from_rgba_premultiplied(3, 3, 4, 20),
 };
 
@@ -116,201 +494,393 @@ const DARK: Palette = Palette {
     shadow: Color32::from_rgba_premultiplied(0, 0, 0, 96),
 };
 
-/// `motion.state-change` – hover / focus transitions (140ms).
-const STATE_CHANGE_SECS: f32 = 0.14;
-
 pub(crate) fn set_light_theme(ctx: &egui::Context) {
     ctx.set_zoom_factor(1.05);
     install_fonts(ctx);
     apply(ctx, &LIGHT);
 }
 
-/// Dark companion palette from the design system. Not wired to anything yet; call it from a
-/// theme toggle when you want dark mode (fonts are already installed by `set_light_theme`).
 #[allow(dead_code)]
 pub(crate) fn set_dark_theme(ctx: &egui::Context) {
     apply(ctx, &DARK);
 }
 
-// ---- fonts -----------------------------------------------------------------------------
-// Put these static .ttf files in  <project>/assets/fonts/  (next to your other assets):
-//   InstrumentSans-Regular.ttf   InstrumentSans-SemiBold.ttf
-//   RedHatText-SemiBold.ttf      RedHatText-Bold.ttf
-//   RedHatMono-Medium.ttf
-const INSTRUMENT_REGULAR: &[u8] = include_bytes!("../assets/fonts/InstrumentSans-Regular.ttf");
-const INSTRUMENT_SEMIBOLD: &[u8] = include_bytes!("../assets/fonts/InstrumentSans-SemiBold.ttf");
-const REDHAT_TEXT_SEMIBOLD: &[u8] = include_bytes!("../assets/fonts/RedHatText-SemiBold.ttf");
-const REDHAT_TEXT_BOLD: &[u8] = include_bytes!("../assets/fonts/RedHatText-Bold.ttf");
-const REDHAT_MONO_MEDIUM: &[u8] = include_bytes!("../assets/fonts/RedHatMono-Medium.ttf");
-
-/// body-md / body-sm – Instrument Sans Regular (also egui's default proportional font).
-pub(crate) fn body_family() -> egui::FontFamily {
-    egui::FontFamily::Proportional
-}
-/// label-lg / label-sm – Instrument Sans SemiBold.
-pub(crate) fn label_family() -> egui::FontFamily {
-    egui::FontFamily::Name("Aster Label".into())
-}
-/// title-md / headline-md – Red Hat Text SemiBold.
-pub(crate) fn heading_family() -> egui::FontFamily {
-    egui::FontFamily::Name("Aster Heading".into())
-}
-/// display / headline-lg – Red Hat Text Bold (the existing "Aster Brand" family).
-pub(crate) fn display_family() -> egui::FontFamily {
-    egui::FontFamily::Name("Aster Brand".into())
-}
-/// mono-md – Red Hat Mono Medium, for amounts, invoice numbers, HSN and GST rates.
-pub(crate) fn mono_family() -> egui::FontFamily {
-    egui::FontFamily::Name("Aster Mono".into())
-}
-
-#[allow(dead_code)]
-pub(crate) fn body(size: f32) -> egui::FontId {
-    egui::FontId::new(size, body_family())
-}
-#[allow(dead_code)]
-pub(crate) fn label(size: f32) -> egui::FontId {
-    egui::FontId::new(size, label_family())
-}
-#[allow(dead_code)]
-pub(crate) fn heading(size: f32) -> egui::FontId {
-    egui::FontId::new(size, heading_family())
-}
-#[allow(dead_code)]
-pub(crate) fn mono(size: f32) -> egui::FontId {
-    egui::FontId::new(size, mono_family())
-}
-
-fn install_fonts(ctx: &egui::Context) {
-    use std::sync::Arc;
-    let mut fonts = egui::FontDefinitions::default();
-    let add = |fonts: &mut egui::FontDefinitions, name: &str, bytes: &'static [u8]| {
-        fonts.font_data.insert(name.to_owned(), Arc::new(egui::FontData::from_static(bytes)));
-    };
-    add(&mut fonts, "aster_instrument_regular", INSTRUMENT_REGULAR);
-    add(&mut fonts, "aster_instrument_semibold", INSTRUMENT_SEMIBOLD);
-    add(&mut fonts, "aster_redhat_semibold", REDHAT_TEXT_SEMIBOLD);
-    add(&mut fonts, "aster_redhat_bold", REDHAT_TEXT_BOLD);
-    add(&mut fonts, "aster_redhat_mono", REDHAT_MONO_MEDIUM);
-
-    // Segoe UI stays as the fallback (Windows only) so glyphs such as the rupee sign always render.
-    let mut fallback: Vec<String> = Vec::new();
-    if let Some(windows_dir) = std::env::var_os("WINDIR") {
-        let fonts_dir = std::path::PathBuf::from(windows_dir).join("Fonts");
-        if let Ok(bytes) = std::fs::read(fonts_dir.join("segoeui.ttf")) {
-            fonts.font_data.insert("aster_segoe_ui".to_owned(), Arc::new(egui::FontData::from_owned(bytes)));
-            fallback.push("aster_segoe_ui".to_owned());
-        }
-    }
-    // egui's built-in fonts come last in every chain.
-    let defaults_prop = fonts.families.get(&egui::FontFamily::Proportional).cloned().unwrap_or_default();
-    let defaults_mono = fonts.families.get(&egui::FontFamily::Monospace).cloned().unwrap_or_default();
-    let chain = |primary: &str, tail: &[String], extra: &[String]| -> Vec<String> {
-        let mut v = vec![primary.to_owned()];
-        v.extend(tail.iter().cloned());
-        v.extend(extra.iter().cloned());
-        v
-    };
-
-    fonts.families.insert(egui::FontFamily::Proportional, chain("aster_instrument_regular", &fallback, &defaults_prop));
-    fonts.families.insert(egui::FontFamily::Monospace, chain("aster_redhat_mono", &fallback, &defaults_mono));
-    fonts.families.insert(label_family(), chain("aster_instrument_semibold", &fallback, &defaults_prop));
-    fonts.families.insert(heading_family(), chain("aster_redhat_semibold", &fallback, &defaults_prop));
-    fonts.families.insert(display_family(), chain("aster_redhat_bold", &fallback, &defaults_prop));
-    fonts.families.insert(mono_family(), chain("aster_redhat_mono", &fallback, &defaults_mono));
-    ctx.set_fonts(fonts);
-}
-
 fn apply(ctx: &egui::Context, c: &Palette) {
-    let mut v = if c.dark { egui::Visuals::dark() } else { egui::Visuals::light() };
-
-    // Surfaces: white cards / panels sit on the lavender-gray canvas.
+    let mut v = if c.dark {
+        egui::Visuals::dark()
+    } else {
+        egui::Visuals::light()
+    };
     v.panel_fill = c.background;
     v.window_fill = c.surface;
-    v.window_stroke = Stroke::new(1.0, c.outline_variant);
-    v.window_corner_radius = CornerRadius::same(RADIUS_MD);
-    v.menu_corner_radius = CornerRadius::same(RADIUS);
-    v.faint_bg_color = c.surface_low; // table stripes / inset panels
-    v.extreme_bg_color = c.surface; // text inputs
+    v.window_stroke = Stroke::new(1.0_f32, c.outline_variant);
+    v.window_corner_radius = CornerRadius::same(radius::MD);
+    v.menu_corner_radius = CornerRadius::same(radius::DEFAULT);
+    v.faint_bg_color = c.surface_low;
+    v.extreme_bg_color = c.surface;
     v.code_bg_color = c.surface_high;
-
-    // Shadows are reserved for floating overlays (menus, popups, modals).
-    let shadow = egui::Shadow { offset: [0, 4], blur: 16, spread: 0, color: c.shadow };
+    let shadow = egui::Shadow {
+        offset: [0, 4],
+        blur: 16,
+        spread: 0,
+        color: c.shadow,
+    };
     v.window_shadow = shadow;
     v.popup_shadow = shadow;
-
-    // Text.
     v.override_text_color = None;
     v.weak_text_color = Some(c.on_surface_variant);
     v.hyperlink_color = c.primary;
     v.warn_fg_color = c.warning;
     v.error_fg_color = c.error;
+    v.selection.bg_fill = if c.dark {
+        c.primary_container
+    } else {
+        c.secondary_container
+    };
+    v.selection.stroke = Stroke::new(1.0_f32, c.primary);
 
-    // Selection / active state and focus ring (brand purple).
-    v.selection.bg_fill = if c.dark { c.primary_container } else { c.secondary_container };
-    v.selection.stroke = Stroke::new(1.0, c.primary);
-
-    // Widget states: 1px low-contrast outlines, 8px radius, tonal hover.
-    let radius = CornerRadius::same(RADIUS);
-
+    let r = CornerRadius::same(radius::DEFAULT);
     let w = &mut v.widgets.noninteractive;
     w.bg_fill = c.surface;
     w.weak_bg_fill = c.surface;
-    w.bg_stroke = Stroke::new(1.0, c.outline_variant); // separators, frames
-    w.fg_stroke = Stroke::new(1.0, c.on_surface);
-    w.corner_radius = radius;
-
+    w.bg_stroke = Stroke::new(1.0_f32, c.outline_variant);
+    w.fg_stroke = Stroke::new(1.0_f32, c.on_surface);
+    w.corner_radius = r;
     let w = &mut v.widgets.inactive;
     w.bg_fill = c.surface_low;
-    w.weak_bg_fill = c.surface_low; // button fill
-    w.bg_stroke = Stroke::new(1.0, c.outline_variant);
-    w.fg_stroke = Stroke::new(1.0, c.on_surface);
-    w.corner_radius = radius;
+    w.weak_bg_fill = c.surface_low;
+    w.bg_stroke = Stroke::new(1.0_f32, c.outline_variant);
+    w.fg_stroke = Stroke::new(1.0_f32, c.on_surface);
+    w.corner_radius = r;
     w.expansion = 0.0;
-
     let w = &mut v.widgets.hovered;
     w.bg_fill = c.primary_container;
     w.weak_bg_fill = c.primary_container;
-    w.bg_stroke = Stroke::new(1.0, c.primary.gamma_multiply(0.35));
-    w.fg_stroke = Stroke::new(1.5, c.on_primary_container);
-    w.corner_radius = radius;
+    w.bg_stroke = Stroke::new(1.0_f32, c.primary.gamma_multiply(0.35));
+    w.fg_stroke = Stroke::new(1.5_f32, c.on_primary_container);
+    w.corner_radius = r;
     w.expansion = 0.0;
-
     let w = &mut v.widgets.active;
     w.bg_fill = c.surface_highest;
     w.weak_bg_fill = c.surface_highest;
-    w.bg_stroke = Stroke::new(1.0, c.primary);
-    w.fg_stroke = Stroke::new(1.5, c.on_primary_container);
-    w.corner_radius = radius;
+    w.bg_stroke = Stroke::new(1.0_f32, c.primary);
+    w.fg_stroke = Stroke::new(1.5_f32, c.on_primary_container);
+    w.corner_radius = r;
     w.expansion = 0.0;
-
     let w = &mut v.widgets.open;
     w.bg_fill = c.primary_container;
     w.weak_bg_fill = c.primary_container;
-    w.bg_stroke = Stroke::new(1.0, c.outline_variant);
-    w.fg_stroke = Stroke::new(1.0, c.on_primary_container);
-    w.corner_radius = radius;
-
+    w.bg_stroke = Stroke::new(1.0_f32, c.outline_variant);
+    w.fg_stroke = Stroke::new(1.0_f32, c.on_primary_container);
+    w.corner_radius = r;
     ctx.set_visuals(v);
 
-    // 140ms state-change timing for hover / focus transitions.
     ctx.style_mut(|style| {
-        style.animation_time = STATE_CHANGE_SECS;
-        // Design-system type scale for every default widget.
+        style.animation_time = motion::STATE_CHANGE_SECS;
         use egui::TextStyle;
         style.text_styles = [
-            (TextStyle::Heading, heading(20.0)),   // headline-md
-            (TextStyle::Body, body(14.0)),         // body-md
-            (TextStyle::Button, label(14.0)),      // label-lg
-            (TextStyle::Small, body(12.0)),        // body-sm
-            (TextStyle::Monospace, mono(13.0)),    // mono-md
+            (TextStyle::Heading, type_scale::headline_md()),
+            (TextStyle::Body, type_scale::body_md()),
+            (TextStyle::Button, type_scale::label_lg()),
+            (TextStyle::Small, type_scale::body_sm()),
+            (TextStyle::Monospace, type_scale::mono_md()),
         ]
         .into();
     });
 }
 
-pub(crate) fn brand_font(size: f32) -> egui::FontId {
-    egui::FontId::new(size, display_family())
+// ---------------------------------------------------------------- continuous corners (G2-like approximation)
+// egui's CornerRadius is circular. We approximate Apple's continuous corners using a
+// superellipse-inspired quarter-curve (n=4.2) sampled per corner. This yields a smoother
+// edge-to-corner transition than circular arcs. Limitation: not Apple's exact Bezier
+// G2 spline; it is a reusable visual approximation with consistent hitboxes.
+fn continuous_corner_points(
+    center: Pos2,
+    radius: f32,
+    start_angle: f32,
+    end_angle: f32,
+    segments: usize,
+) -> Vec<Pos2> {
+    let n: f32 = 4.2; // superellipse exponent (>2 => squircle/continuous feel)
+    let mut pts = Vec::with_capacity(segments + 1);
+    for i in 0..=segments {
+        let t = i as f32 / segments as f32;
+        let angle = start_angle + (end_angle - start_angle) * t;
+        // superellipse radius modulation
+        let c = angle.cos().abs().powf(2.0 / n);
+        let s = angle.sin().abs().powf(2.0 / n);
+        let denom = (c.powf(n) + s.powf(n)).powf(1.0 / n).max(0.0001);
+        let k = 1.0 / denom;
+        let x = center.x + radius * k * angle.cos();
+        let y = center.y + radius * k * angle.sin();
+        pts.push(Pos2::new(x, y));
+    }
+    pts
+}
+
+pub(crate) fn continuous_corner_path(rect: Rect, radius: f32) -> Vec<Pos2> {
+    let r = radius
+        .min(rect.width() * 0.5)
+        .min(rect.height() * 0.5)
+        .max(0.0);
+    if r <= 0.5 {
+        return vec![
+            rect.left_top(),
+            rect.right_top(),
+            rect.right_bottom(),
+            rect.left_bottom(),
+        ];
+    }
+    let segs = ((r / 2.0).round() as usize).clamp(6, 12);
+    let mut pts = Vec::with_capacity(segs * 4 + 8);
+    // top-right, bottom-right, bottom-left, top-left (screen coords, y down)
+    let corners = [
+        (Pos2::new(rect.right() - r, rect.top() + r), -PI * 0.5, 0.0),
+        (
+            Pos2::new(rect.right() - r, rect.bottom() - r),
+            0.0,
+            PI * 0.5,
+        ),
+        (Pos2::new(rect.left() + r, rect.bottom() - r), PI * 0.5, PI),
+        (Pos2::new(rect.left() + r, rect.top() + r), PI, PI * 1.5),
+    ];
+    for (center, a0, a1) in corners {
+        pts.extend(continuous_corner_points(center, r, a0, a1, segs));
+    }
+    pts
+}
+
+pub(crate) fn paint_continuous_rect(
+    painter: &egui::Painter,
+    rect: Rect,
+    radius: f32,
+    fill: Color32,
+    stroke: Stroke,
+) {
+    let pts = continuous_corner_path(rect, radius);
+    if pts.len() < 3 {
+        return;
+    }
+    painter.add(egui::Shape::convex_polygon(pts.clone(), fill, stroke));
+}
+
+pub(crate) fn paint_continuous_rect_stroke_only(
+    painter: &egui::Painter,
+    rect: Rect,
+    radius: f32,
+    stroke: Stroke,
+) {
+    let mut pts = continuous_corner_path(rect, radius);
+    if pts.len() < 3 {
+        return;
+    }
+    pts.push(pts[0]);
+    painter.add(egui::Shape::line(pts, stroke));
+}
+
+/// Paint a filled continuous-corner surface. Use for cards/panels/buttons where
+/// a smoother-than-circular corner is desired. Hit-testing should use the same `rect`.
+pub(crate) fn paint_surface(ui: &Ui, rect: Rect, radius: f32, fill: Color32, stroke: Stroke) {
+    paint_continuous_rect(ui.painter(), rect, radius, fill, stroke);
+}
+
+pub(crate) fn card_frame() -> egui::Frame {
+    egui::Frame::new()
+        .fill(color::SURFACE)
+        .stroke(Stroke::new(1.0_f32, color::OUTLINE_VARIANT))
+        .corner_radius(CornerRadius::same(radius::MD))
+        .inner_margin(egui::Margin::same(space::CARD_PADDING as i8))
+}
+
+pub(crate) fn panel_frame() -> egui::Frame {
+    egui::Frame::new()
+        .fill(color::SURFACE_LOW)
+        .stroke(Stroke::new(1.0_f32, color::OUTLINE_VARIANT))
+        .corner_radius(CornerRadius::same(radius::DEFAULT))
+        .inner_margin(egui::Margin::same(space::GUTTER_MD as i8))
+}
+
+pub(crate) fn table_header_frame() -> egui::Frame {
+    egui::Frame::new()
+        .fill(color::SURFACE_CONTAINER_LOW)
+        .stroke(Stroke::new(1.0_f32, color::OUTLINE_VARIANT))
+        .corner_radius(CornerRadius::same(radius::SMALL))
+        .inner_margin(egui::Margin::symmetric(space::GUTTER_SM as i8, 6))
+}
+
+pub(crate) fn page_frame(ctx: &egui::Context) -> egui::Frame {
+    let d = density(ctx);
+    egui::Frame::new()
+        .fill(color::BACKGROUND)
+        .inner_margin(egui::Margin::same(d.page_margin() as i8))
+}
+
+// ---------------------------------------------------------------- shared component styling
+
+pub(crate) fn primary_button_visuals(fill: Color32) -> (Color32, Color32, Color32) {
+    // (normal, hover, text)
+    (
+        fill,
+        lerp_color(fill, Color32::WHITE, 0.08),
+        color::ON_PRIMARY,
+    )
+}
+
+pub(crate) fn secondary_button_visuals() -> (Color32, Color32, Color32, Stroke) {
+    (
+        color::SURFACE,
+        color::SURFACE_HIGH,
+        color::ON_SURFACE,
+        Stroke::new(1.0_f32, color::OUTLINE_VARIANT),
+    )
+}
+
+pub(crate) fn danger_button_fill() -> Color32 {
+    color::ERROR
+}
+
+pub(crate) fn field_stroke(focused: bool, error: bool) -> Stroke {
+    if error {
+        Stroke::new(1.0_f32, color::ERROR)
+    } else if focused {
+        Stroke::new(1.5_f32, color::PRIMARY)
+    } else {
+        Stroke::new(1.0_f32, color::OUTLINE_VARIANT)
+    }
+}
+
+pub(crate) fn field_bg() -> Color32 {
+    color::SURFACE
+}
+
+pub(crate) fn section_heading_ui(ui: &mut egui::Ui, text: &str) {
+    ui.label(
+        egui::RichText::new(text)
+            .font(type_scale::headline_md())
+            .color(color::ON_SURFACE),
+    );
+}
+
+/// Dashboard-style refresh action button (icon + label + hover/press + spin animation).
+pub(crate) fn refresh_button(ui: &mut egui::Ui, id_salt: impl std::hash::Hash, label: &str) -> egui::Response {
+    let id = ui.make_persistent_id(("aster_refresh_btn", id_salt));
+    let desired = egui::vec2(104.0, 32.0);
+    let (rect, resp) = ui.allocate_exact_size(desired, egui::Sense::click());
+    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+    let hover = ui.ctx().animate_bool_with_time(id.with("hover"), resp.hovered(), anim(ui.ctx()).max(0.01));
+    let press = ui.ctx().animate_bool_with_time(id.with("press"), resp.is_pointer_button_down_on(), anim(ui.ctx()).max(0.01));
+    let spin_start = ui.ctx().data(|d| d.get_temp::<f64>(id.with("spin"))).unwrap_or(-100.0);
+    let now = ui.input(|i| i.time);
+    let sp = ((now - spin_start) / 0.7) as f32;
+    let angle = if sp < 1.0 {
+        ui.ctx().request_repaint();
+        (1.0 - (1.0 - sp.clamp(0.0, 1.0)).powi(3)) * std::f32::consts::TAU
+    } else {
+        0.0
+    };
+    if resp.clicked() {
+        ui.ctx().data_mut(|d| d.insert_temp(id.with("spin"), now));
+        ui.ctx().request_repaint();
+    }
+    let fill = lerp_color(color::SURFACE_LOW, color::SURFACE_HIGH, hover);
+    let stroke = egui::Stroke::new(1.0, lerp_color(color::OUTLINE_VARIANT, color::PRIMARY_SOFT, hover));
+    let p = ui.painter().with_clip_rect(rect);
+    let rr = 8.0;
+    p.rect_filled(rect, rr, fill);
+    p.rect_stroke(rect, rr, stroke, egui::StrokeKind::Inside);
+    let icon_c = egui::pos2(rect.left() + 18.0, rect.center().y);
+    let text_c = egui::pos2(rect.left() + 56.0, rect.center().y + if press > 0.5 { 0.5 } else { 0.0 });
+    paint_refresh_icon(&p, icon_c, 14.0, color::PRIMARY, angle);
+    p.text(text_c, egui::Align2::CENTER_CENTER, label, label_font(12.5), color::ON_SURFACE);
+    resp
+}
+
+pub(crate) fn paint_refresh_icon(p: &egui::Painter, c: egui::Pos2, s: f32, color: Color32, spin: f32) {
+    let st = egui::Stroke::new(1.6, color);
+    let rad = s * 0.36;
+    let start = -0.6 + spin;
+    let sweep = std::f32::consts::TAU * 0.78;
+    let pts: Vec<egui::Pos2> = (0..=20)
+        .map(|i| {
+            let a = start + sweep * i as f32 / 20.0;
+            c + egui::vec2(a.cos(), a.sin()) * rad
+        })
+        .collect();
+    let end = pts[pts.len() - 1];
+    let a = start + sweep;
+    p.add(egui::Shape::line(pts, st));
+    let tangent = egui::vec2(-a.sin(), a.cos());
+    let normal = egui::vec2(a.cos(), a.sin());
+    let tip = end + tangent * 3.5;
+    p.add(egui::Shape::convex_polygon(vec![tip, end + normal * 3.0, end - normal * 3.0], color, egui::Stroke::NONE));
+}
+
+pub(crate) fn label_ui(ui: &mut egui::Ui, text: &str) {
+    ui.label(
+        egui::RichText::new(text)
+            .font(type_scale::label_lg())
+            .color(color::ON_SURFACE_VARIANT),
+    );
+}
+
+pub(crate) fn muted_ui(ui: &mut egui::Ui, text: &str) {
+    ui.label(
+        egui::RichText::new(text)
+            .font(type_scale::body_sm())
+            .color(color::MUTED_TEXT),
+    );
+}
+
+pub(crate) fn mono_text(text: impl Into<String>, size: f32) -> egui::RichText {
+    egui::RichText::new(text)
+        .font(mono(size))
+        .color(color::ON_SURFACE)
+}
+
+pub(crate) fn format_money_rupees(amount_paise_or_rupees: f64) -> String {
+    // Presentation helper (does not change stored data). Input is rupees.
+    let negative = amount_paise_or_rupees < 0.0;
+    let cents = (amount_paise_or_rupees.abs() * 100.0).round() as u64;
+    let whole = cents / 100;
+    let frac = cents % 100;
+    let s = whole.to_string();
+    let mut out = String::new();
+    let chars: Vec<char> = s.chars().collect();
+    for (i, ch) in chars.iter().enumerate() {
+        let pos_from_end = chars.len() - i;
+        out.push(*ch);
+        if pos_from_end > 1 {
+            // Indian grouping: first group of 3 from right, then groups of 2
+            if pos_from_end == 4 || (pos_from_end > 4 && (pos_from_end - 4) % 2 == 0) {
+                out.push(',');
+            }
+        }
+    }
+    if negative {
+        format!("-?{}.{:02}", out, frac)
+    } else {
+        format!("?{}.{:02}", out, frac)
+    }
+}
+
+pub(crate) fn format_gst_percent(value: f64) -> String {
+    if (value.fract()).abs() < 0.0001 {
+        format!("{}%", value as i64)
+    } else {
+        format!("{:.2}%", value)
+    }
+}
+
+/// Paint a soft ambient shadow for floating overlays only.
+pub(crate) fn paint_soft_shadow(painter: &egui::Painter, rect: Rect, radius: f32) {
+    let shadow = Color32::from_rgba_premultiplied(20, 16, 28, 18);
+    let expand = 6.0;
+    let sr = Rect::from_min_max(
+        rect.min + Vec2::new(0.0, 3.0),
+        rect.max + Vec2::new(0.0, 6.0),
+    )
+    .expand(expand);
+    paint_continuous_rect(painter, sr, radius + expand, shadow, Stroke::NONE);
 }
 
 pub(crate) fn paint_cover(ui: &egui::Ui, texture: &egui::TextureHandle, bounds: Rect) {

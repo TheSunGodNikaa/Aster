@@ -342,7 +342,11 @@ impl AsterApp {
         // --------------------------------------------------------------- sidebar
         let sidebar_target = !self.sidebar_collapsed;
         let sidebar_progress = if self.reduced_motion {
-            if sidebar_target { 1.0 } else { 0.0 }
+            if sidebar_target {
+                1.0
+            } else {
+                0.0
+            }
         } else {
             ctx.animate_bool_with_time(
                 egui::Id::new("aster_sidebar_animation"),
@@ -417,10 +421,11 @@ impl AsterApp {
         }
 
         // --------------------------------------------------------------- content
-        let margin = if self.compact_density {
-            Margin::symmetric(20, 16)
+        let d = crate::theme::density(ctx);
+        let margin = if d == crate::theme::Density::Compact {
+            Margin::symmetric(16, 12)
         } else {
-            Margin::symmetric(32, 26)
+            Margin::symmetric(24, 20)
         };
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(CANVAS).inner_margin(margin))
@@ -628,7 +633,7 @@ fn show_open_tabs(ui: &mut egui::Ui, app: &mut AsterApp) {
                     if avail > 18.0 {
                         let mut job = egui::text::LayoutJob::simple_singleline(
                             page.title().to_owned(),
-                            FontId::proportional(13.0),
+                            crate::theme::label_font(14.0),
                             text_color,
                         );
                         job.wrap.max_width = avail;
@@ -1000,7 +1005,12 @@ fn draw_icon(painter: &egui::Painter, center: Pos2, icon: NavIcon, color: Color3
 fn page_header(ui: &mut egui::Ui, eyebrow: &str, title: &str, subtitle: &str) {
     ui.label(RichText::new(eyebrow).size(11.0).strong().color(SOFT));
     ui.add_space(4.0);
-    ui.label(RichText::new(title).size(28.0).strong().color(INK));
+    ui.label(
+        RichText::new(title)
+            .size(26.0)
+            .family(crate::theme::display_family())
+            .color(INK),
+    );
     if !subtitle.is_empty() {
         ui.add_space(2.0);
         ui.label(RichText::new(subtitle).size(14.5).color(MUTED));

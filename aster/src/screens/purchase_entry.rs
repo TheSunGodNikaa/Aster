@@ -12,18 +12,18 @@ use eframe::egui::{
 
 // ------------------------------------------------------------------ palette
 
-const INK: Color32 = Color32::from_rgb(43, 39, 52);
-const MUTED: Color32 = Color32::from_rgb(100, 94, 111);
-const FAINT: Color32 = Color32::from_rgb(150, 145, 162);
-const PURPLE: Color32 = Color32::from_rgb(91, 65, 139);
-const PURPLE_DEEP: Color32 = Color32::from_rgb(74, 50, 120);
-const BORDER: Color32 = Color32::from_rgb(226, 223, 232);
-const BORDER_STRONG: Color32 = Color32::from_rgb(208, 201, 221);
-const GREEN: Color32 = Color32::from_rgb(38, 110, 72);
-const RED: Color32 = Color32::from_rgb(176, 58, 58);
-const AMBER: Color32 = Color32::from_rgb(170, 111, 22);
-const CANVAS: Color32 = Color32::from_rgb(248, 247, 251);
-const TINT: Color32 = Color32::from_rgb(243, 239, 249);
+const INK: Color32 = crate::theme::color::ON_SURFACE;
+const MUTED: Color32 = crate::theme::color::ON_SURFACE_VARIANT;
+const FAINT: Color32 = crate::theme::color::OUTLINE;
+const PURPLE: Color32 = crate::theme::color::PRIMARY;
+const PURPLE_DEEP: Color32 = crate::theme::color::PRIMARY_DEEP;
+const BORDER: Color32 = crate::theme::color::OUTLINE_VARIANT;
+const BORDER_STRONG: Color32 = crate::theme::color::OUTLINE;
+const GREEN: Color32 = crate::theme::color::ON_SUCCESS_CONTAINER;
+const RED: Color32 = crate::theme::color::ERROR;
+const AMBER: Color32 = crate::theme::color::WARNING;
+const CANVAS: Color32 = crate::theme::color::BACKGROUND;
+const TINT: Color32 = crate::theme::color::PRIMARY_CONTAINER;
 
 const RECENT_W: f32 = 336.0;
 const WIDE_BREAKPOINT: f32 = 1120.0;
@@ -304,14 +304,11 @@ fn field_id(uid: u64, k: usize) -> Id {
 // ------------------------------------------------------------------ helpers
 
 fn anim(ctx: &egui::Context) -> f32 {
-    ctx.data(|d| d.get_temp::<f32>(Id::new("aster_anim_time")))
-        .unwrap_or(0.14)
+    crate::theme::anim(ctx)
 }
 
 fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
-    let t = t.clamp(0.0, 1.0);
-    let l = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
-    Color32::from_rgb(l(a.r(), b.r()), l(a.g(), b.g()), l(a.b(), b.b()))
+    crate::theme::lerp_color(a, b, t)
 }
 
 fn ease_out(t: f32) -> f32 {
@@ -810,117 +807,119 @@ fn entry_column(ui: &mut egui::Ui, s: &mut State, app: &mut AsterApp, w: f32, h:
 // -------------------------------------------------------------------- page
 
 pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
-    let ctx = ui.ctx().clone();
-    let now = ui.input(|i| i.time);
-    let key = Id::new(("purchase-entry", app.selected_year));
-    let mut s = ctx.data_mut(|d| d.get_temp::<State>(key).unwrap_or_default());
+    crate::theme::page_fade_in(ui, "purchase_entry", |ui| {
+        let ctx = ui.ctx().clone();
+        let now = ui.input(|i| i.time);
+        let key = Id::new(("purchase-entry", app.selected_year));
+        let mut s = ctx.data_mut(|d| d.get_temp::<State>(key).unwrap_or_default());
 
-    if !s.loaded {
-        s.loaded = true;
-        s.reset(&app.date_text, now - 10.0);
-        reload(&mut s, app);
-    }
+        if !s.loaded {
+            s.loaded = true;
+            s.reset(&app.date_text, now - 10.0);
+            reload(&mut s, app);
+        }
 
-    // Shortcuts are ignored while the create-product dialog is open.
-    let dialog_open = s.new_product_form.is_some();
-    let (post_key, add_key) = ctx.input(|i| {
-        (
-            i.modifiers.command && i.key_pressed(Key::Enter),
-            i.modifiers.command && i.key_pressed(Key::N),
-        )
-    });
-    if add_key && !dialog_open {
-        s.add_line(now);
-    }
-    if post_key && !dialog_open {
-        post(&mut s, app, now);
-    }
-
-    let intro = ctx.animate_bool_with_time(Id::new("pe_intro"), true, anim(&ctx));
-    let page_top = ui.cursor().top();
-
-    ui.scope(|ui| {
-        ui.set_opacity(intro);
-        apply_style(ui);
-
-        // ---- header
-        let total_w = ui.available_width();
-        let wide = total_w >= WIDE_BREAKPOINT;
-        ui.horizontal(|ui| {
-            ui.vertical(|ui| {
-                ui.label(
-                    RichText::new("TRANSACTIONS  ·  INVENTORY INWARD")
-                        .size(10.5)
-                        .strong()
-                        .color(PURPLE),
-                );
-                ui.add_space(2.0);
-                ui.label(
-                    RichText::new("Purchase Entry")
-                        .size(28.0)
-                        .strong()
-                        .color(INK),
-                );
-                ui.add_space(1.0);
-                ui.label(
-                    RichText::new(format!(
-                        "Financial year {}–{}   ·   Working date {}",
-                        app.selected_year,
-                        app.selected_year + 1,
-                        working_date_dmy(&app.date_text)
-                    ))
-                    .size(12.0)
-                    .color(FAINT),
-                );
-            });
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if button(ui, "Refresh", 104.0, 34.0, Style::Ghost, true, "pe_refresh").clicked() {
-                    reload(&mut s, app);
-                    s.message = "Suppliers, products and recent purchases refreshed.".into();
-                    s.error = false;
-                }
-                if !wide {
-                    ui.add_space(4.0);
-                    segmented(
-                        ui,
-                        &mut s.tab,
-                        &[(Tab::Entry, "New purchase"), (Tab::Recent, "Recent")],
-                    );
-                }
-            });
+        // Shortcuts are ignored while the create-product dialog is open.
+        let dialog_open = s.new_product_form.is_some();
+        let (post_key, add_key) = ctx.input(|i| {
+            (
+                i.modifiers.command && i.key_pressed(Key::Enter),
+                i.modifiers.command && i.key_pressed(Key::N),
+            )
         });
-        ui.add_space(18.0);
-
-        // ---- body
-        let free = ui.available_height();
-        let body_h = if free.is_finite() && free < 6000.0 {
-            free
-        } else {
-            ctx.content_rect().bottom() - page_top - 96.0
+        if add_key && !dialog_open {
+            s.add_line(now);
         }
-        .max(420.0);
+        if post_key && !dialog_open {
+            post(&mut s, app, now);
+        }
 
-        if wide {
-            let entry_w = total_w - RECENT_W - COLUMN_GAP;
-            ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = COLUMN_GAP;
+        let intro = ctx.animate_bool_with_time(Id::new("pe_intro"), true, anim(&ctx));
+        let page_top = ui.cursor().top();
+
+        ui.scope(|ui| {
+            ui.set_opacity(intro);
+            apply_style(ui);
+
+            // ---- header
+            let total_w = ui.available_width();
+            let wide = total_w >= WIDE_BREAKPOINT;
+            ui.horizontal(|ui| {
                 ui.vertical(|ui| {
-                    entry_column(ui, &mut s, app, entry_w, body_h, now);
+                    ui.label(
+                        RichText::new("TRANSACTIONS  ·  INVENTORY INWARD")
+                            .size(10.5)
+                            .strong()
+                            .color(PURPLE),
+                    );
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new("Purchase Entry")
+                            .size(26.0)
+                            .family(crate::theme::display_family())
+                            .color(INK),
+                    );
+                    ui.add_space(2.0);
+                    ui.label(
+                        RichText::new(format!(
+                            "Financial year {}–{}   ·   Working date {}",
+                            app.selected_year,
+                            app.selected_year + 1,
+                            working_date_dmy(&app.date_text)
+                        ))
+                        .size(12.0)
+                        .color(FAINT),
+                    );
                 });
-                recent_panel(ui, &s, RECENT_W, body_h);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if crate::theme::refresh_button(ui, "pe_refresh", "Refresh").clicked() {
+                        reload(&mut s, app);
+                        s.message = "Suppliers, products and recent purchases refreshed.".into();
+                        s.error = false;
+                    }
+                    if !wide {
+                        ui.add_space(4.0);
+                        segmented(
+                            ui,
+                            &mut s.tab,
+                            &[(Tab::Entry, "New purchase"), (Tab::Recent, "Recent")],
+                        );
+                    }
+                });
             });
-        } else if s.tab == Tab::Entry {
-            ui.vertical(|ui| {
-                entry_column(ui, &mut s, app, total_w, body_h, now);
-            });
-        } else {
-            recent_panel(ui, &s, total_w, body_h);
-        }
+            ui.add_space(18.0);
 
-        render_new_product_dialog(&ctx, &mut s, now);
+            // ---- body
+            let free = ui.available_height();
+            let body_h = if free.is_finite() && free < 6000.0 {
+                free
+            } else {
+                ctx.content_rect().bottom() - page_top - 96.0
+            }
+            .max(420.0);
+
+            if wide {
+                let entry_w = total_w - RECENT_W - COLUMN_GAP;
+                ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = COLUMN_GAP;
+                    ui.vertical(|ui| {
+                        entry_column(ui, &mut s, app, entry_w, body_h, now);
+                    });
+                    recent_panel(ui, &s, RECENT_W, body_h);
+                });
+            } else if s.tab == Tab::Entry {
+                ui.vertical(|ui| {
+                    entry_column(ui, &mut s, app, total_w, body_h, now);
+                });
+            } else {
+                recent_panel(ui, &s, total_w, body_h);
+            }
+
+            render_new_product_dialog(&ctx, &mut s, now);
+        });
+
+        ctx.data_mut(|d| d.insert_temp(key, s));
     });
-
-    ctx.data_mut(|d| d.insert_temp(key, s));
 }
 
 /// Page-local look. Scoped to this page; nothing leaks into other screens.
@@ -2340,8 +2339,7 @@ fn footer_card(ui: &mut egui::Ui, s: &mut State, app: &mut AsterApp, w: f32, now
                         );
                         ui.label(
                             RichText::new(money(shown_total))
-                                .size(28.0)
-                                .color(PURPLE_DEEP),
+                                .size(26.0).family(crate::theme::display_family()).color(PURPLE_DEEP),
                         );
                     });
                 });

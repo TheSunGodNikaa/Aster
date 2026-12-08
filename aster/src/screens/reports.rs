@@ -4,22 +4,22 @@ use eframe::egui::{
     self, Align, Align2, Color32, CornerRadius, FontId, Id, Label, Layout, Margin, Pos2, Rect,
     Response, RichText, ScrollArea, Sense, Shape, Stroke, Vec2,
 };
-use rusqlite::{Connection, Row, params};
+use rusqlite::{params, Connection, Row};
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
 // ───────────────────────────── palette ─────────────────────────────
 
-const INK: Color32 = Color32::from_rgb(43, 39, 52);
-const MUTED: Color32 = Color32::from_rgb(105, 99, 116);
-const PURPLE: Color32 = Color32::from_rgb(91, 65, 139);
-const PURPLE_TINT: Color32 = Color32::from_rgb(241, 237, 248);
-const BORDER: Color32 = Color32::from_rgb(226, 223, 232);
-const GREEN: Color32 = Color32::from_rgb(38, 125, 83);
-const RED: Color32 = Color32::from_rgb(177, 57, 57);
-const RED_TINT: Color32 = Color32::from_rgb(253, 244, 244);
-const RED_BORDER: Color32 = Color32::from_rgb(236, 205, 205);
-const AMBER: Color32 = Color32::from_rgb(176, 112, 20);
+const INK: Color32 = crate::theme::color::ON_SURFACE;
+const MUTED: Color32 = crate::theme::color::ON_SURFACE_VARIANT;
+const PURPLE: Color32 = crate::theme::color::PRIMARY;
+const PURPLE_TINT: Color32 = crate::theme::color::PRIMARY_CONTAINER;
+const BORDER: Color32 = crate::theme::color::OUTLINE_VARIANT;
+const GREEN: Color32 = crate::theme::color::ON_SUCCESS_CONTAINER;
+const RED: Color32 = crate::theme::color::ERROR;
+const RED_TINT: Color32 = crate::theme::color::ERROR_CONTAINER;
+const RED_BORDER: Color32 = crate::theme::color::ERROR_CONTAINER;
+const AMBER: Color32 = crate::theme::color::WARNING;
 const BLUE: Color32 = Color32::from_rgb(52, 98, 170);
 const WHITE: Color32 = Color32::WHITE;
 
@@ -331,63 +331,65 @@ impl ReportState {
 // ───────────────────────────── entry point ─────────────────────────────
 
 pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
-    let id = Id::new("aster_reports_workspace_v2");
-    let mut state = ui
-        .ctx()
-        .data_mut(|data| data.get_temp::<ReportState>(id).unwrap_or_default());
+    crate::theme::page_fade_in(ui, "reports", |ui| {
+        let id = Id::new("aster_reports_workspace_v2");
+        let mut state = ui
+            .ctx()
+            .data_mut(|data| data.get_temp::<ReportState>(id).unwrap_or_default());
 
-    if state.year != app.selected_year {
-        let kind = state.kind;
-        state = ReportState::for_year(app.selected_year);
-        state.kind = kind;
-    }
-
-    if !state.loaded && state.error.is_none() {
-        load_report(app, &mut state);
-    }
-
-    // Two animation clocks: one for opening the screen, one for fresh data.
-    let now = ui.input(|i| i.time);
-    let pass = ui.ctx().cumulative_pass_nr();
-    if state.last_pass == 0 || pass > state.last_pass + 1 {
-        state.opened_at = now;
-        state.data_at = now;
-    }
-    state.last_pass = pass;
-    if state.generation != state.shown_generation {
-        state.shown_generation = state.generation;
-        state.data_at = now;
-    }
-
-    // No ScrollArea here: the app already scrolls this screen.
-    ui.scope(|ui| {
-        ui.set_width(ui.available_width() - 10.0);
-        ui.spacing_mut().item_spacing = Vec2::new(10.0, 8.0);
-        let opened = state.opened_at;
-
-        reveal(ui, opened, 0, |ui| draw_header(ui, app, &mut state));
-        ui.add_space(SECTION_GAP);
-        reveal(ui, opened, 1, |ui| {
-            draw_report_selector(ui, app, &mut state)
-        });
-        ui.add_space(14.0);
-        reveal(ui, opened, 2, |ui| draw_filters(ui, app, &mut state));
-        ui.add_space(SECTION_GAP);
-
-        let data = state.data_at;
-        if state.error.is_some() {
-            reveal(ui, data, 0, |ui| draw_error(ui, app, &mut state));
-        } else {
-            reveal(ui, data, 1, |ui| draw_metrics(ui, &state));
-            reveal(ui, data, 2, |ui| draw_breakdown(ui, &state));
-            ui.add_space(SECTION_GAP);
-            reveal(ui, data, 3, |ui| draw_table(ui, &mut state));
+        if state.year != app.selected_year {
+            let kind = state.kind;
+            state = ReportState::for_year(app.selected_year);
+            state.kind = kind;
         }
 
-        ui.add_space(32.0);
-    });
+        if !state.loaded && state.error.is_none() {
+            load_report(app, &mut state);
+        }
 
-    ui.ctx().data_mut(|data| data.insert_temp(id, state));
+        // Two animation clocks: one for opening the screen, one for fresh data.
+        let now = ui.input(|i| i.time);
+        let pass = ui.ctx().cumulative_pass_nr();
+        if state.last_pass == 0 || pass > state.last_pass + 1 {
+            state.opened_at = now;
+            state.data_at = now;
+        }
+        state.last_pass = pass;
+        if state.generation != state.shown_generation {
+            state.shown_generation = state.generation;
+            state.data_at = now;
+        }
+
+        // No ScrollArea here: the app already scrolls this screen.
+        ui.scope(|ui| {
+            ui.set_width(ui.available_width() - 10.0);
+            ui.spacing_mut().item_spacing = Vec2::new(10.0, 8.0);
+            let opened = state.opened_at;
+
+            reveal(ui, opened, 0, |ui| draw_header(ui, app, &mut state));
+            ui.add_space(SECTION_GAP);
+            reveal(ui, opened, 1, |ui| {
+                draw_report_selector(ui, app, &mut state)
+            });
+            ui.add_space(14.0);
+            reveal(ui, opened, 2, |ui| draw_filters(ui, app, &mut state));
+            ui.add_space(SECTION_GAP);
+
+            let data = state.data_at;
+            if state.error.is_some() {
+                reveal(ui, data, 0, |ui| draw_error(ui, app, &mut state));
+            } else {
+                reveal(ui, data, 1, |ui| draw_metrics(ui, &state));
+                reveal(ui, data, 2, |ui| draw_breakdown(ui, &state));
+                ui.add_space(SECTION_GAP);
+                reveal(ui, data, 3, |ui| draw_table(ui, &mut state));
+            }
+
+            ui.add_space(32.0);
+        });
+
+        ui.ctx().data_mut(|data| data.insert_temp(id, state));
+    });
 }
 
 // ───────────────────────────── ui helpers ─────────────────────────────
@@ -629,13 +631,19 @@ fn arc_points(center: Pos2, radius: f32, a0: f32, a1: f32) -> Vec<Pos2> {
 fn draw_header(ui: &mut egui::Ui, app: &AsterApp, state: &mut ReportState) {
     ui.horizontal(|ui| {
         ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
             ui.label(
                 RichText::new("BUSINESS INTELLIGENCE")
                     .size(11.0)
+                    .family(crate::theme::label_family())
                     .color(PURPLE),
             );
-            ui.add_space(2.0);
-            ui.label(RichText::new("Reports").size(30.0).color(INK));
+            ui.label(
+                RichText::new("Reports")
+                    .size(26.0)
+                    .family(crate::theme::display_family())
+                    .color(INK),
+            );
             ui.label(
                 RichText::new(format!(
                     "Financial year {}–{}  ·  {}",
@@ -661,7 +669,7 @@ fn draw_header(ui: &mut egui::Ui, app: &AsterApp, state: &mut ReportState) {
                     }
                 }
             }
-            if action(ui, "Refresh", Icon::Refresh, Look::Secondary, true).clicked() {
+            if crate::theme::refresh_button(ui, "reports_refresh", "Refresh").clicked() {
                 load_report(app, state);
             }
         });
@@ -724,9 +732,9 @@ fn draw_report_selector(ui: &mut egui::Ui, app: &AsterApp, state: &mut ReportSta
                             selected,
                             0.2,
                         );
-                        let hover = ui
-                            .ctx()
-                            .animate_bool_with_time(response.id, response.hovered(), 0.14);
+                        let hover =
+                            ui.ctx()
+                                .animate_bool_with_time(response.id, response.hovered(), 0.14);
                         let fill = mix(mix(PURPLE_TINT, WHITE, hover * 0.6), WHITE, on);
                         ui.painter().rect_filled(rect, CornerRadius::same(9), fill);
                         if on > 0.0 {
@@ -936,7 +944,12 @@ fn draw_metrics(ui: &mut egui::Ui, state: &ReportState) {
                         ui.set_min_height(86.0);
                         ui.label(RichText::new(&metric.label).size(12.0).color(MUTED));
                         ui.add_space(6.0);
-                        ui.label(RichText::new(&metric.value).size(26.0).color(INK));
+                        ui.label(
+                            RichText::new(&metric.value)
+                                .size(26.0)
+                                .family(crate::theme::display_family())
+                                .color(INK),
+                        );
                         ui.add_space(2.0);
                         ui.label(RichText::new(&metric.note).size(11.0).color(FAINT));
                     })
@@ -1804,7 +1817,11 @@ fn percent(part: i64, whole: i64) -> f64 {
 }
 
 fn average(total: i64, count: usize) -> i64 {
-    if count > 0 { total / count as i64 } else { 0 }
+    if count > 0 {
+        total / count as i64
+    } else {
+        0
+    }
 }
 
 fn set_breakdown(

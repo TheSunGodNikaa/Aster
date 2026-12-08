@@ -9,18 +9,18 @@ use crate::{
 
 // ------------------------------------------------------------------ palette
 
-const INK: Color32 = Color32::from_rgb(43, 39, 52);
-const MUTED: Color32 = Color32::from_rgb(100, 94, 111);
-const SOFT: Color32 = Color32::from_rgb(127, 120, 139);
-const PURPLE: Color32 = Color32::from_rgb(91, 65, 139);
-const PURPLE_DEEP: Color32 = Color32::from_rgb(74, 50, 120);
-const PURPLE_TINT: Color32 = Color32::from_rgb(241, 237, 248);
-const BORDER: Color32 = Color32::from_rgb(226, 223, 232);
-const PANE: Color32 = Color32::from_rgb(249, 248, 252);
-const DANGER: Color32 = Color32::from_rgb(176, 58, 58);
-const AMBER: Color32 = Color32::from_rgb(200, 133, 30);
-const GREEN: Color32 = Color32::from_rgb(38, 110, 72);
-const GREEN_TINT: Color32 = Color32::from_rgb(232, 245, 238);
+const INK: Color32 = crate::theme::color::ON_SURFACE;
+const MUTED: Color32 = crate::theme::color::ON_SURFACE_VARIANT;
+const SOFT: Color32 = crate::theme::color::OUTLINE;
+const PURPLE: Color32 = crate::theme::color::PRIMARY;
+const PURPLE_DEEP: Color32 = crate::theme::color::PRIMARY_DEEP;
+const PURPLE_TINT: Color32 = crate::theme::color::PRIMARY_CONTAINER;
+const BORDER: Color32 = crate::theme::color::OUTLINE_VARIANT;
+const PANE: Color32 = crate::theme::color::SURFACE_LOW;
+const DANGER: Color32 = crate::theme::color::ERROR;
+const AMBER: Color32 = crate::theme::color::WARNING;
+const GREEN: Color32 = crate::theme::color::ON_SUCCESS_CONTAINER;
+const GREEN_TINT: Color32 = crate::theme::color::SUCCESS_CONTAINER;
 
 const ROW_H: f32 = 54.0;
 const HEADER_H: f32 = 42.0;
@@ -320,14 +320,11 @@ fn validate_barcode(v: &str) -> Option<String> {
 // ------------------------------------------------------------------ helpers
 
 fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
-    let t = t.clamp(0.0, 1.0);
-    let l = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
-    Color32::from_rgb(l(a.r(), b.r()), l(a.g(), b.g()), l(a.b(), b.b()))
+    crate::theme::lerp_color(a, b, t)
 }
 
 fn anim(ctx: &egui::Context) -> f32 {
-    ctx.data(|d| d.get_temp::<f32>(Id::new("aster_anim_time")))
-        .unwrap_or(0.14)
+    crate::theme::anim(ctx)
 }
 
 fn flag(ui: &egui::Ui, id: Id) -> bool {
@@ -438,198 +435,205 @@ fn schedule_colors(schedule: &str) -> (Color32, Color32) {
 // ------------------------------------------------------------------- screen
 
 pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
-    let ctx = ui.ctx().clone();
-    let year = app.selected_year;
-    let view_id = Id::new("aster_pm_view");
-    let form_id = Id::new("aster_product_master_form");
-    let cache_id = Id::new("aster_pm_cache");
-    let search_id = Id::new("aster_pm_search");
+    crate::theme::page_fade_in(ui, "product_master", |ui| {
+        let ctx = ui.ctx().clone();
+        let year = app.selected_year;
+        let view_id = Id::new("aster_pm_view");
+        let form_id = Id::new("aster_product_master_form");
+        let cache_id = Id::new("aster_pm_cache");
+        let search_id = Id::new("aster_pm_search");
 
-    let mut view: View = ctx.data(|d| d.get_temp(view_id)).unwrap_or_default();
-    let mut form: ProductForm = ctx
-        .data(|d| d.get_temp::<ProductForm>(form_id))
-        .filter(|f| f.year == year)
-        .unwrap_or_else(|| ProductForm::new(year));
-    let mut cache: Option<Cache> = ctx.data(|d| d.get_temp(cache_id));
-    if view.reload || cache.as_ref().map_or(true, |c| c.year != year) {
-        cache = Some(load(app, year, &view.search));
-        view.reload = false;
-    }
-    let mut cache = cache.expect("cache loaded");
-
-    // ---- keyboard shortcuts
-    let (new_key, find_key, save_key, esc_key) = ctx.input(|i| {
-        (
-            i.modifiers.command && i.key_pressed(Key::N),
-            i.modifiers.command && i.key_pressed(Key::F),
-            i.modifiers.command && i.key_pressed(Key::S),
-            i.key_pressed(Key::Escape),
-        )
-    });
-    let mut save_requested = save_key && view.open;
-    if new_key {
-        if view.open && form.is_dirty() {
-            app.profile_message =
-                "Save or cancel the current product before creating another.".into();
-        } else {
-            form = ProductForm::new(year);
-            view.open = true;
-            view.selected = None;
-            reset_touched(ui);
+        let mut view: View = ctx.data(|d| d.get_temp(view_id)).unwrap_or_default();
+        let mut form: ProductForm = ctx
+            .data(|d| d.get_temp::<ProductForm>(form_id))
+            .filter(|f| f.year == year)
+            .unwrap_or_else(|| ProductForm::new(year));
+        let mut cache: Option<Cache> = ctx.data(|d| d.get_temp(cache_id));
+        if view.reload || cache.as_ref().map_or(true, |c| c.year != year) {
+            cache = Some(load(app, year, &view.search));
+            view.reload = false;
         }
-    }
-    if find_key {
-        ctx.memory_mut(|m| m.request_focus(search_id));
-    }
-    if esc_key && view.open && ctx.memory(|m| m.focused().is_none()) {
-        if form.is_dirty() {
-            app.profile_message =
-                "Save or cancel the current product before closing the editor.".into();
-        } else {
-            view.open = false;
-            view.selected = None;
-        }
-    }
+        let mut cache = cache.expect("cache loaded");
 
-    // ---- page header
-    ui.horizontal(|ui| {
-        ui.vertical(|ui| {
-            ui.label(RichText::new("MASTERS").size(11.0).strong().color(SOFT));
-            ui.add_space(4.0);
-            ui.label(
-                RichText::new("Products / medicines")
-                    .size(28.0)
-                    .strong()
-                    .color(INK),
+        // ---- keyboard shortcuts
+        let (new_key, find_key, save_key, esc_key) = ctx.input(|i| {
+            (
+                i.modifiers.command && i.key_pressed(Key::N),
+                i.modifiers.command && i.key_pressed(Key::F),
+                i.modifiers.command && i.key_pressed(Key::S),
+                i.key_pressed(Key::Escape),
+            )
+        });
+        let mut save_requested = save_key && view.open;
+        if new_key {
+            if view.open && form.is_dirty() {
+                app.profile_message =
+                    "Save or cancel the current product before creating another.".into();
+            } else {
+                form = ProductForm::new(year);
+                view.open = true;
+                view.selected = None;
+                reset_touched(ui);
+            }
+        }
+        if find_key {
+            ctx.memory_mut(|m| m.request_focus(search_id));
+        }
+        if esc_key && view.open && ctx.memory(|m| m.focused().is_none()) {
+            if form.is_dirty() {
+                app.profile_message =
+                    "Save or cancel the current product before closing the editor.".into();
+            } else {
+                view.open = false;
+                view.selected = None;
+            }
+        }
+
+        // ---- page header
+        ui.horizontal(|ui| {
+            ui.vertical(|ui| {
+                ui.label(
+                    RichText::new("MASTERS  /  INVENTORY")
+                        .size(11.0)
+                        .family(crate::theme::label_family())
+                        .color(PURPLE),
+                );
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new("Products / medicines")
+                        .size(26.0)
+                        .family(crate::theme::display_family())
+                        .color(INK),
+                );
+                ui.add_space(2.0);
+                ui.label(
+                    RichText::new(format!(
+                        "Product master for financial year {year}–{}",
+                        year + 1
+                    ))
+                    .size(14.5)
+                    .color(MUTED),
+                );
+            });
+            ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                if button(ui, "+  New product", 140.0, true, true).clicked() {
+                    if view.open && form.is_dirty() {
+                        app.profile_message =
+                            "Save or cancel the current product before creating another.".into();
+                    } else {
+                        form = ProductForm::new(year);
+                        view.open = true;
+                        view.selected = None;
+                        reset_touched(ui);
+                    }
+                }
+            });
+        });
+        ui.add_space(18.0);
+
+        // ---- stats
+        let total = cache.rows.len();
+        let active = cache.rows.iter().filter(|r| r.active).count();
+        let scheduled = cache.rows.iter().filter(|r| !r.schedule.is_empty()).count();
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 10.0;
+            stat_chip(ui, "Products", total, PURPLE, PURPLE_TINT);
+            stat_chip(ui, "Active", active, GREEN, GREEN_TINT);
+            stat_chip(
+                ui,
+                "Inactive",
+                total - active,
+                MUTED,
+                Color32::from_rgb(240, 238, 245),
             );
-            ui.add_space(2.0);
-            ui.label(
-                RichText::new(format!(
-                    "Product master for financial year {year}–{}",
-                    year + 1
-                ))
-                .size(14.5)
-                .color(MUTED),
+            stat_chip(
+                ui,
+                "Scheduled drugs",
+                scheduled,
+                Color32::from_rgb(160, 100, 20),
+                Color32::from_rgb(253, 242, 222),
             );
         });
-        ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-            if button(ui, "+  New product", 140.0, true, true).clicked() {
-                if view.open && form.is_dirty() {
-                    app.profile_message =
-                        "Save or cancel the current product before creating another.".into();
-                } else {
-                    form = ProductForm::new(year);
-                    view.open = true;
-                    view.selected = None;
-                    reset_touched(ui);
-                }
+        ui.add_space(14.0);
+
+        // ---- toolbar
+        toolbar(ui, &mut view, &cache, search_id);
+        ui.add_space(14.0);
+
+        // search changed → reload from the database
+        if view.search != cache.search {
+            cache = load(app, year, &view.search);
+        }
+
+        // ---- filtered + sorted rows
+        let mut shown: Vec<&Row> = cache
+            .rows
+            .iter()
+            .filter(|r| match view.status {
+                Status::All => true,
+                Status::Active => r.active,
+                Status::Inactive => !r.active,
+            })
+            .filter(|r| {
+                view.manufacturer_filter
+                    .map_or(true, |id| r.manufacturer_id == Some(id))
+            })
+            .collect();
+        shown.sort_by(|a, b| {
+            let order = match view.sort {
+                SortKey::Name => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
+                SortKey::Manufacturer => a
+                    .manufacturer
+                    .to_lowercase()
+                    .cmp(&b.manufacturer.to_lowercase()),
+                SortKey::Gst => a.gst_num.total_cmp(&b.gst_num),
+                SortKey::Reorder => a.reorder_num.total_cmp(&b.reorder_num),
+            };
+            if view.descending {
+                order.reverse()
+            } else {
+                order
             }
         });
-    });
-    ui.add_space(18.0);
 
-    // ---- stats
-    let total = cache.rows.len();
-    let active = cache.rows.iter().filter(|r| r.active).count();
-    let scheduled = cache.rows.iter().filter(|r| !r.schedule.is_empty()).count();
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 10.0;
-        stat_chip(ui, "Products", total, PURPLE, PURPLE_TINT);
-        stat_chip(ui, "Active", active, GREEN, GREEN_TINT);
-        stat_chip(
-            ui,
-            "Inactive",
-            total - active,
-            MUTED,
-            Color32::from_rgb(240, 238, 245),
-        );
-        stat_chip(
-            ui,
-            "Scheduled drugs",
-            scheduled,
-            Color32::from_rgb(160, 100, 20),
-            Color32::from_rgb(253, 242, 222),
-        );
-    });
-    ui.add_space(14.0);
+        // ---- table + drawer
+        let total_w = ui.available_width();
+        let drawer_t =
+            ctx.animate_bool_with_time(Id::new("aster_pm_drawer"), view.open, anim(&ctx) * 2.0);
+        let drawer_full = DRAWER_W.min(total_w * 0.46);
+        let drawer_w = drawer_full * (1.0 - (1.0 - drawer_t).powi(3));
+        let gap = 16.0 * drawer_t;
+        let table_w = (total_w - drawer_w - gap).max(320.0);
+        let avail_h = (ui.clip_rect().bottom() - ui.cursor().top() - 24.0).max(380.0);
 
-    // ---- toolbar
-    toolbar(ui, &mut view, &cache, search_id);
-    ui.add_space(14.0);
-
-    // search changed → reload from the database
-    if view.search != cache.search {
-        cache = load(app, year, &view.search);
-    }
-
-    // ---- filtered + sorted rows
-    let mut shown: Vec<&Row> = cache
-        .rows
-        .iter()
-        .filter(|r| match view.status {
-            Status::All => true,
-            Status::Active => r.active,
-            Status::Inactive => !r.active,
-        })
-        .filter(|r| {
-            view.manufacturer_filter
-                .map_or(true, |id| r.manufacturer_id == Some(id))
-        })
-        .collect();
-    shown.sort_by(|a, b| {
-        let order = match view.sort {
-            SortKey::Name => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
-            SortKey::Manufacturer => a
-                .manufacturer
-                .to_lowercase()
-                .cmp(&b.manufacturer.to_lowercase()),
-            SortKey::Gst => a.gst_num.total_cmp(&b.gst_num),
-            SortKey::Reorder => a.reorder_num.total_cmp(&b.reorder_num),
-        };
-        if view.descending {
-            order.reverse()
-        } else {
-            order
-        }
-    });
-
-    // ---- table + drawer
-    let total_w = ui.available_width();
-    let drawer_t =
-        ctx.animate_bool_with_time(Id::new("aster_pm_drawer"), view.open, anim(&ctx) * 2.0);
-    let drawer_full = DRAWER_W.min(total_w * 0.46);
-    let drawer_w = drawer_full * (1.0 - (1.0 - drawer_t).powi(3));
-    let gap = 16.0 * drawer_t;
-    let table_w = (total_w - drawer_w - gap).max(320.0);
-    let avail_h = (ui.clip_rect().bottom() - ui.cursor().top() - 24.0).max(380.0);
-
-    ui.horizontal_top(|ui| {
-        ui.spacing_mut().item_spacing.x = 0.0;
-        table(
-            ui, app, year, &mut view, &mut form, &cache, &shown, table_w, avail_h,
-        );
-        if drawer_t > 0.01 {
-            ui.add_space(gap);
-            drawer(
-                ui,
-                app,
-                year,
-                &mut view,
-                &mut form,
-                &cache,
-                drawer_w,
-                drawer_full,
-                avail_h,
-                drawer_t,
-                &mut save_requested,
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            table(
+                ui, app, year, &mut view, &mut form, &cache, &shown, table_w, avail_h,
             );
-        }
-    });
+            if drawer_t > 0.01 {
+                ui.add_space(gap);
+                drawer(
+                    ui,
+                    app,
+                    year,
+                    &mut view,
+                    &mut form,
+                    &cache,
+                    drawer_w,
+                    drawer_full,
+                    avail_h,
+                    drawer_t,
+                    &mut save_requested,
+                );
+            }
+        });
 
-    ctx.data_mut(|d| {
-        d.insert_temp(view_id, view);
-        d.insert_temp(form_id, form);
-        d.insert_temp(cache_id, cache);
+        ctx.data_mut(|d| {
+            d.insert_temp(view_id, view);
+            d.insert_temp(form_id, form);
+            d.insert_temp(cache_id, cache);
+        });
     });
 }
 

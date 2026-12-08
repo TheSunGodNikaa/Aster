@@ -1,125 +1,132 @@
 use crate::app::AsterApp;
 use eframe::egui::{self, Align, Color32, CornerRadius, Layout, Margin, RichText, Sense, Stroke};
 
-const INK: Color32 = Color32::from_rgb(43, 39, 52);
-const MUTED: Color32 = Color32::from_rgb(100, 94, 111);
-const PURPLE: Color32 = Color32::from_rgb(91, 65, 139);
-const PURPLE_TINT: Color32 = Color32::from_rgb(241, 237, 248);
-const BORDER: Color32 = Color32::from_rgb(226, 223, 232);
-const HAIRLINE: Color32 = Color32::from_rgb(238, 235, 243);
-const GREEN: Color32 = Color32::from_rgb(45, 146, 94);
-const GREEN_TINT: Color32 = Color32::from_rgb(236, 247, 241);
-const GREEN_BORDER: Color32 = Color32::from_rgb(197, 228, 211);
-const RED: Color32 = Color32::from_rgb(177, 57, 57);
-const RED_TINT: Color32 = Color32::from_rgb(253, 244, 244);
-const RED_BORDER: Color32 = Color32::from_rgb(236, 205, 205);
-const AMBER: Color32 = Color32::from_rgb(176, 112, 20);
-const AMBER_TINT: Color32 = Color32::from_rgb(255, 249, 237);
-const AMBER_BORDER: Color32 = Color32::from_rgb(240, 223, 187);
+const INK: Color32 = crate::theme::color::ON_SURFACE;
+const MUTED: Color32 = crate::theme::color::ON_SURFACE_VARIANT;
+const PURPLE: Color32 = crate::theme::color::PRIMARY;
+const PURPLE_TINT: Color32 = crate::theme::color::PRIMARY_CONTAINER;
+const BORDER: Color32 = crate::theme::color::OUTLINE_VARIANT;
+const HAIRLINE: Color32 = crate::theme::color::OUTLINE_VARIANT;
+const GREEN: Color32 = crate::theme::color::SUCCESS;
+const GREEN_TINT: Color32 = crate::theme::color::SUCCESS_CONTAINER;
+const GREEN_BORDER: Color32 = crate::theme::color::SUCCESS_CONTAINER;
+const RED: Color32 = crate::theme::color::ERROR;
+const RED_TINT: Color32 = crate::theme::color::ERROR_CONTAINER;
+const RED_BORDER: Color32 = crate::theme::color::ERROR_CONTAINER;
+const AMBER: Color32 = crate::theme::color::WARNING;
+const AMBER_TINT: Color32 = crate::theme::color::WARNING_CONTAINER;
+const AMBER_BORDER: Color32 = crate::theme::color::WARNING_CONTAINER;
 const WHITE: Color32 = Color32::WHITE;
 
 pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
-    // ── page header ─────────────────────────────────────────────
-    ui.label(RichText::new("SYSTEM").size(11.0).strong().color(PURPLE));
-    ui.add_space(3.0);
-    ui.heading(
-        RichText::new("System settings")
-            .size(28.0)
-            .strong()
-            .color(INK),
-    );
-    ui.label(
-        RichText::new("Manage application preferences, database information and maintenance.")
-            .size(13.5)
-            .color(MUTED),
-    );
-    ui.add_space(16.0);
-
-    // ── result banner (appears after a check / backup / restore) ─
-    draw_message(ui, app);
-
-    // Read once; every card below uses it.
-    let years_result = app.db.as_ref().map(|db| db.financial_years());
-    let db_connected = app.db.is_some();
-    let years_count = match &years_result {
-        Some(Ok(years)) => years.len().to_string(),
-        _ => "—".to_owned(),
-    };
-
-    // ── overview tiles ──────────────────────────────────────────
-    let selected = format!("{}–{}", app.selected_year, app.selected_year + 1);
-    ui.columns(4, |columns| {
-        tile(
-            &mut columns[0],
-            "Version",
-            env!("CARGO_PKG_VERSION"),
-            "ASTER",
-            PURPLE,
+    crate::theme::page_fade_in(ui, "settings", |ui| {
+        // ── page header ─────────────────────────────────────────────
+        ui.label(
+            RichText::new("SYSTEM")
+                .size(11.0)
+                .family(crate::theme::label_family())
+                .color(PURPLE),
         );
-        tile(
-            &mut columns[1],
-            "Financial year",
-            &selected,
-            "Currently selected",
-            PURPLE,
+        ui.add_space(4.0);
+        ui.heading(
+            RichText::new("System settings")
+                .size(26.0)
+                .family(crate::theme::display_family())
+                .color(INK),
         );
-        tile(
-            &mut columns[2],
-            "Registered years",
-            &years_count,
-            "In this installation",
-            PURPLE,
+        ui.add_space(2.0);
+        ui.label(
+            RichText::new("Manage application preferences, database information and maintenance.")
+                .size(12.5)
+                .color(MUTED),
         );
-        tile(
-            &mut columns[3],
-            "Database",
-            if db_connected {
-                "Connected"
-            } else {
-                "Unavailable"
-            },
-            "SQLite storage",
-            if db_connected { GREEN } else { RED },
-        );
-    });
+        ui.add_space(16.0);
 
-    ui.add_space(14.0);
+        // ── result banner (appears after a check / backup / restore) ─
+        draw_message(ui, app);
 
-    // ── preferences ─────────────────────────────────────────────
-    card(ui, |ui| {
-        section_heading(
-            ui,
-            "Application preferences",
-            "Changes apply immediately to this session.",
-        );
-        ui.add_space(10.0);
+        // Read once; every card below uses it.
+        let years_result = app.db.as_ref().map(|db| db.financial_years());
+        let db_connected = app.db.is_some();
+        let years_count = match &years_result {
+            Some(Ok(years)) => years.len().to_string(),
+            _ => "—".to_owned(),
+        };
 
-        setting_row(
-            ui,
-            "Compact spacing",
-            "Use tighter workspace spacing to fit more on screen.",
-            &mut app.compact_density,
-        );
-        hairline(ui);
-        setting_row(
-            ui,
-            "Navigation tooltips",
-            "Show page names when the sidebar is collapsed.",
-            &mut app.show_tooltips,
-        );
-        hairline(ui);
-        setting_row(
-            ui,
-            "Reduce motion",
-            "Disable interface animations.",
-            &mut app.reduced_motion,
-        );
-    });
+        // ── overview tiles ──────────────────────────────────────────
+        let selected = format!("{}–{}", app.selected_year, app.selected_year + 1);
+        ui.columns(4, |columns| {
+            tile(
+                &mut columns[0],
+                "Version",
+                env!("CARGO_PKG_VERSION"),
+                "ASTER",
+                PURPLE,
+            );
+            tile(
+                &mut columns[1],
+                "Financial year",
+                &selected,
+                "Currently selected",
+                PURPLE,
+            );
+            tile(
+                &mut columns[2],
+                "Registered years",
+                &years_count,
+                "In this installation",
+                PURPLE,
+            );
+            tile(
+                &mut columns[3],
+                "Database",
+                if db_connected {
+                    "Connected"
+                } else {
+                    "Unavailable"
+                },
+                "SQLite storage",
+                if db_connected { GREEN } else { RED },
+            );
+        });
 
-    ui.add_space(14.0);
+        ui.add_space(14.0);
 
-    // ── database information + maintenance ──────────────────────
-    ui.columns(2, |columns| {
+        // ── preferences ─────────────────────────────────────────────
+        card(ui, |ui| {
+            section_heading(
+                ui,
+                "Application preferences",
+                "Changes apply immediately to this session.",
+            );
+            ui.add_space(10.0);
+
+            setting_row(
+                ui,
+                "Compact spacing",
+                "Use tighter workspace spacing to fit more on screen.",
+                &mut app.compact_density,
+            );
+            hairline(ui);
+            setting_row(
+                ui,
+                "Navigation tooltips",
+                "Show page names when the sidebar is collapsed.",
+                &mut app.show_tooltips,
+            );
+            hairline(ui);
+            setting_row(
+                ui,
+                "Reduce motion",
+                "Disable interface animations.",
+                &mut app.reduced_motion,
+            );
+        });
+
+        ui.add_space(14.0);
+
+        // ── database information + maintenance ──────────────────────
+        ui.columns(2, |columns| {
         card(&mut columns[0], |ui| {
             ui.set_min_height(250.0);
             section_heading(ui, "Database information", "Current installation");
@@ -212,14 +219,14 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
         });
     });
 
-    ui.add_space(14.0);
+        ui.add_space(14.0);
 
-    // ── backup & restore ────────────────────────────────────────
-    card(ui, |ui| {
-        section_heading(ui, "Backup & restore", "Protect your business data.");
-        ui.add_space(8.0);
+        // ── backup & restore ────────────────────────────────────────
+        card(ui, |ui| {
+            section_heading(ui, "Backup & restore", "Protect your business data.");
+            ui.add_space(8.0);
 
-        ui.label(
+            ui.label(
             RichText::new(
                 "Create a complete backup of the global database and every registered financial year. \
                  Restore validates the archive and creates a safety backup before replacing data.",
@@ -228,31 +235,32 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
             .color(MUTED),
         );
 
-        ui.add_space(14.0);
+            ui.add_space(14.0);
 
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
 
-            if ui.add(primary_button("Create backup")).clicked() {
-                create_backup(app);
-            }
+                if ui.add(primary_button("Create backup")).clicked() {
+                    create_backup(app);
+                }
 
-            if ui.add(warning_button("Restore backup")).clicked() {
-                restore_backup(ui.ctx(), app);
-            }
-        });
+                if ui.add(warning_button("Restore backup")).clicked() {
+                    restore_backup(ui.ctx(), app);
+                }
+            });
 
-        ui.add_space(12.0);
-        notice(
+            ui.add_space(12.0);
+            notice(
             ui,
             "Important: close other ASTER instances before restoring. Keep the safety backup until you have verified the restored data.",
             AMBER,
             AMBER_TINT,
             AMBER_BORDER,
         );
-    });
+        });
 
-    ui.add_space(24.0);
+        ui.add_space(24.0);
+    });
 }
 
 // ───────────────────────────── actions (logic unchanged) ─────────────────────────────
@@ -461,7 +469,12 @@ fn tile(ui: &mut egui::Ui, label: &str, value: &str, note: &str, accent: Color32
 }
 
 fn section_heading(ui: &mut egui::Ui, title: &str, subtitle: &str) {
-    ui.label(RichText::new(title).size(16.0).strong().color(INK));
+    ui.label(
+        RichText::new(title)
+            .size(16.0)
+            .family(crate::theme::heading_family())
+            .color(INK),
+    );
     ui.add_space(2.0);
     ui.label(RichText::new(subtitle).size(12.5).color(MUTED));
 }

@@ -7,25 +7,25 @@ use eframe::egui::{
 use std::f32::consts::{PI, TAU};
 
 // ───────────────────────── Palette ─────────────────────────
-const TEXT: Color32 = Color32::from_rgb(28, 25, 38);
-const MUTED: Color32 = Color32::from_rgb(92, 86, 108);
-const PURPLE: Color32 = Color32::from_rgb(99, 68, 151);
-const PURPLE_BG: Color32 = Color32::from_rgb(240, 235, 249);
-const CARD: Color32 = Color32::WHITE;
-const BORDER: Color32 = Color32::from_rgb(219, 214, 229);
-const ROW_ALT: Color32 = Color32::from_rgb(249, 247, 253);
-const HEADER_BG: Color32 = Color32::from_rgb(242, 239, 249);
-const GREEN: Color32 = Color32::from_rgb(28, 124, 82);
-const GREEN_BG: Color32 = Color32::from_rgb(225, 244, 234);
-const AMBER: Color32 = Color32::from_rgb(190, 104, 8);
-const AMBER_BG: Color32 = Color32::from_rgb(253, 240, 221);
+const TEXT: Color32 = crate::theme::color::ON_SURFACE;
+const MUTED: Color32 = crate::theme::color::ON_SURFACE_VARIANT;
+const PURPLE: Color32 = crate::theme::color::PRIMARY;
+const PURPLE_BG: Color32 = crate::theme::color::PRIMARY_CONTAINER;
+const CARD: Color32 = crate::theme::color::SURFACE;
+const BORDER: Color32 = crate::theme::color::OUTLINE_VARIANT;
+const ROW_ALT: Color32 = crate::theme::color::SURFACE_LOW;
+const HEADER_BG: Color32 = crate::theme::color::SURFACE_CONTAINER_LOW;
+const GREEN: Color32 = crate::theme::color::ON_SUCCESS_CONTAINER;
+const GREEN_BG: Color32 = crate::theme::color::SUCCESS_CONTAINER;
+const AMBER: Color32 = crate::theme::color::WARNING;
+const AMBER_BG: Color32 = crate::theme::color::WARNING_CONTAINER;
 const YELLOW: Color32 = Color32::from_rgb(170, 130, 10);
 const YELLOW_BG: Color32 = Color32::from_rgb(251, 244, 211);
-const RED: Color32 = Color32::from_rgb(190, 50, 50);
-const RED_BG: Color32 = Color32::from_rgb(250, 229, 229);
-const GRAY: Color32 = Color32::from_rgb(120, 114, 136);
-const GRAY_BG: Color32 = Color32::from_rgb(236, 234, 241);
-const SOFT_GREEN: Color32 = Color32::from_rgb(98, 166, 108);
+const RED: Color32 = crate::theme::color::ERROR;
+const RED_BG: Color32 = crate::theme::color::ERROR_CONTAINER;
+const GRAY: Color32 = crate::theme::color::OUTLINE;
+const GRAY_BG: Color32 = crate::theme::color::SURFACE_CONTAINER;
+const SOFT_GREEN: Color32 = crate::theme::color::SUCCESS;
 
 const FAINT: Color32 = Color32::from_rgb(134, 128, 150);
 const GAP: f32 = 18.0;
@@ -217,89 +217,91 @@ struct State {
 
 // ───────────────────────── Entry point ─────────────────────────
 pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
-    let state_id = Id::new(STATE_ID);
+    crate::theme::page_fade_in(ui, "stock_overview", |ui| {
+        let state_id = Id::new(STATE_ID);
 
-    let mut state = ui
-        .ctx()
-        .data_mut(|d| d.get_temp::<State>(state_id).unwrap_or_default());
+        let mut state = ui
+            .ctx()
+            .data_mut(|d| d.get_temp::<State>(state_id).unwrap_or_default());
 
-    if !state.loaded || state.year != app.selected_year || state.loaded_search != state.search {
-        state.year = app.selected_year;
-        state.loaded_search = state.search.clone();
-        state.loaded = true;
-        reload(app, &mut state);
-    }
+        if !state.loaded || state.year != app.selected_year || state.loaded_search != state.search {
+            state.year = app.selected_year;
+            state.loaded_search = state.search.clone();
+            state.loaded = true;
+            reload(app, &mut state);
+        }
 
-    let today = today_days();
-    let now = ui.input(|i| i.time);
+        let today = today_days();
+        let now = ui.input(|i| i.time);
 
-    // Replay the entrance animation each time the screen is opened.
-    let pass = ui.ctx().cumulative_pass_nr();
-    if state.last_pass == 0 || pass > state.last_pass + 1 {
-        state.entered_at = now;
-    }
-    state.last_pass = pass;
+        // Replay the entrance animation each time the screen is opened.
+        let pass = ui.ctx().cumulative_pass_nr();
+        if state.last_pass == 0 || pass > state.last_pass + 1 {
+            state.entered_at = now;
+        }
+        state.last_pass = pass;
 
-    if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-        state.selected = None;
-    }
+        if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            state.selected = None;
+        }
 
-    // Height of the visible window, used to size the register.
-    let view_h = ui.available_height();
+        // Height of the visible window, used to size the register.
+        let view_h = ui.available_height();
 
-    ScrollArea::vertical()
-        .id_salt("aster_stock_full_page")
-        .auto_shrink([false, false])
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width() - 10.0);
-            apply_style(ui);
-            ui.add_space(8.0);
-            let start = state.entered_at;
+        ScrollArea::vertical()
+            .id_salt("aster_stock_full_page")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width() - 10.0);
+                apply_style(ui);
+                ui.add_space(8.0);
+                let start = state.entered_at;
 
-            reveal(ui, start, 0, |ui| draw_header(ui, app, &mut state));
-            ui.add_space(GAP + 4.0);
+                reveal(ui, start, 0, |ui| draw_header(ui, app, &mut state));
+                ui.add_space(GAP + 4.0);
 
-            if !state.error.is_empty() {
-                egui::Frame::new()
-                    .fill(RED_BG)
-                    .stroke(Stroke::new(1.0_f32, RED))
-                    .corner_radius(CornerRadius::same(10))
-                    .inner_margin(Margin::symmetric(16, 12))
-                    .show(ui, |ui| {
-                        ui.set_min_width(ui.available_width());
-                        ui.label(RichText::new(&state.error).size(13.5).color(RED));
-                    });
-                ui.add_space(GAP);
-            }
-
-            draw_alert(ui, &mut state, today);
-            reveal(ui, start, 1, |ui| draw_metrics(ui, &mut state, today));
-            ui.add_space(GAP);
-
-            reveal(ui, start, 2, |ui| {
-                draw_workspace(ui, &mut state, today, view_h)
-            });
-            ui.add_space(GAP);
-
-            reveal(ui, start, 3, |ui| {
-                if ui.available_width() >= 900.0 {
-                    ui.columns(2, |cols| {
-                        health_card(&mut cols[0], &mut state, today);
-                        top_value_card(&mut cols[1], &mut state);
-                    });
-                } else {
-                    health_card(ui, &mut state, today);
+                if !state.error.is_empty() {
+                    egui::Frame::new()
+                        .fill(RED_BG)
+                        .stroke(Stroke::new(1.0_f32, RED))
+                        .corner_radius(CornerRadius::same(10))
+                        .inner_margin(Margin::symmetric(16, 12))
+                        .show(ui, |ui| {
+                            ui.set_min_width(ui.available_width());
+                            ui.label(RichText::new(&state.error).size(13.5).color(RED));
+                        });
                     ui.add_space(GAP);
-                    top_value_card(ui, &mut state);
                 }
+
+                draw_alert(ui, &mut state, today);
+                reveal(ui, start, 1, |ui| draw_metrics(ui, &mut state, today));
+                ui.add_space(GAP);
+
+                reveal(ui, start, 2, |ui| {
+                    draw_workspace(ui, &mut state, today, view_h)
+                });
+                ui.add_space(GAP);
+
+                reveal(ui, start, 3, |ui| {
+                    if ui.available_width() >= 900.0 {
+                        ui.columns(2, |cols| {
+                            health_card(&mut cols[0], &mut state, today);
+                            top_value_card(&mut cols[1], &mut state);
+                        });
+                    } else {
+                        health_card(ui, &mut state, today);
+                        ui.add_space(GAP);
+                        top_value_card(ui, &mut state);
+                    }
+                });
+                ui.add_space(GAP);
+                reveal(ui, start, 4, |ui| expiry_card(ui, &state, today));
+
+                ui.add_space(28.0);
             });
-            ui.add_space(GAP);
-            reveal(ui, start, 4, |ui| expiry_card(ui, &state, today));
 
-            ui.add_space(28.0);
-        });
-
-    ui.ctx().data_mut(|d| d.insert_temp(state_id, state));
+        ui.ctx().data_mut(|d| d.insert_temp(state_id, state));
+    });
 }
 
 fn reload(app: &AsterApp, state: &mut State) {
@@ -372,56 +374,34 @@ fn reload(app: &AsterApp, state: &mut State) {
 fn draw_header(ui: &mut Ui, app: &AsterApp, state: &mut State) {
     ui.horizontal(|ui| {
         ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
             ui.label(
                 RichText::new("INVENTORY CONTROL")
                     .size(11.0)
-                    .strong()
+                    .family(crate::theme::label_family())
                     .color(PURPLE),
             );
-            ui.add_space(2.0);
-            ui.label(RichText::new("Stock Overview").size(30.0).color(TEXT));
-            ui.add_space(2.0);
+            ui.label(
+                RichText::new("Stock Overview")
+                    .size(26.0)
+                    .family(crate::theme::display_family())
+                    .color(TEXT),
+            );
             ui.label(
                 RichText::new("On-hand quantities, batch expiry and valuation")
-                    .size(13.0)
+                    .size(12.5)
                     .color(FAINT),
             );
         });
 
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let now = ui.input(|i| i.time);
-            if action(ui, "Refresh", Some(Icon::Refresh), Kind::Primary).clicked() {
+            if crate::theme::refresh_button(ui, "stock_refresh", "Refresh").clicked() {
+                let now = ui.input(|i| i.time);
                 state.year = app.selected_year;
                 state.loaded_search = state.search.clone();
                 state.loaded = true;
                 reload(app, state);
                 state.refreshed_at = state.error.is_empty().then_some(now);
-            }
-            egui::Frame::new()
-                .fill(PURPLE_BG)
-                .corner_radius(CornerRadius::same(8))
-                .inner_margin(Margin::symmetric(12, 7))
-                .show(ui, |ui| {
-                    ui.label(
-                        RichText::new(format!("FY {}–{}", state.year, state.year + 1))
-                            .size(13.0)
-                            .color(PURPLE),
-                    );
-                });
-
-            if let Some(at) = state.refreshed_at {
-                let age = (now - at) as f32;
-                if age < 3.0 {
-                    let fade = (3.0 - age).min(1.0);
-                    ui.label(
-                        RichText::new("Stock updated")
-                            .size(12.5)
-                            .color(GREEN.gamma_multiply(fade)),
-                    );
-                    ui.ctx().request_repaint();
-                } else {
-                    state.refreshed_at = None;
-                }
             }
         });
     });
@@ -1672,7 +1652,13 @@ fn card(ui: &mut Ui, content: impl FnOnce(&mut Ui)) -> Response {
 }
 
 fn section_title(ui: &mut Ui, title: &str, subtitle: &str) {
-    ui.label(RichText::new(title).size(18.0).color(TEXT));
+    ui.label(
+        RichText::new(title)
+            .size(16.0)
+            .family(crate::theme::heading_family())
+            .color(TEXT),
+    );
+    ui.add_space(2.0);
     ui.label(RichText::new(subtitle).size(12.0).color(FAINT));
 }
 
@@ -1684,7 +1670,12 @@ fn metric(ui: &mut Ui, label: &str, value: &str, hint: &str, accent: Color32) ->
             ui.label(caps(label));
         });
         ui.add_space(6.0);
-        ui.label(RichText::new(value).size(28.0).color(TEXT));
+        ui.label(
+            RichText::new(value)
+                .size(26.0)
+                .family(crate::theme::display_family())
+                .color(TEXT),
+        );
         ui.add_space(2.0);
         ui.label(RichText::new(hint).size(12.0).color(FAINT));
     })
@@ -1839,7 +1830,12 @@ fn mini_stat(ui: &mut Ui, label: &str, value: &str, color: Color32) {
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             ui.label(RichText::new(label).size(10.5).strong().color(MUTED));
-            ui.label(RichText::new(value).size(16.0).strong().color(color));
+            ui.label(
+                RichText::new(value)
+                    .size(16.0)
+                    .family(crate::theme::heading_family())
+                    .color(color),
+            );
         });
 }
 

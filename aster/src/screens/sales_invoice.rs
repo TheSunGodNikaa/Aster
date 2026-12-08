@@ -1,6 +1,6 @@
 use eframe::egui::{
-    self, Align, Align2, Color32, CornerRadius, FontId, Id, Key, Margin, Modifiers, Rect, RichText,
-    Sense, Stroke, StrokeKind, TextFormat, Vec2, epaint::Shadow, text::LayoutJob,
+    self, epaint::Shadow, text::LayoutJob, Align, Align2, Color32, CornerRadius, FontId, Id, Key,
+    Margin, Modifiers, Rect, RichText, Sense, Stroke, StrokeKind, TextFormat, Vec2,
 };
 
 use crate::{
@@ -12,21 +12,21 @@ use crate::{
 // Design tokens
 // ---------------------------------------------------------------------------
 
-const INK: Color32 = Color32::from_rgb(33, 29, 43);
-const MUTED: Color32 = Color32::from_rgb(98, 92, 110);
-const SOFT: Color32 = Color32::from_rgb(130, 124, 142);
-const PURPLE: Color32 = Color32::from_rgb(91, 65, 139);
-const PURPLE_DARK: Color32 = Color32::from_rgb(68, 44, 112);
-const PURPLE_SOFT: Color32 = Color32::from_rgb(170, 152, 208);
-const TINT: Color32 = Color32::from_rgb(241, 237, 248);
-const SURFACE: Color32 = Color32::from_rgb(250, 249, 252);
-const BORDER: Color32 = Color32::from_rgb(229, 226, 235);
-const BORDER_STRONG: Color32 = Color32::from_rgb(209, 204, 219);
-const GREEN: Color32 = Color32::from_rgb(33, 112, 70);
-const GREEN_BG: Color32 = Color32::from_rgb(231, 245, 237);
-const RED: Color32 = Color32::from_rgb(176, 52, 52);
-const RED_BG: Color32 = Color32::from_rgb(253, 239, 239);
-const AMBER: Color32 = Color32::from_rgb(166, 104, 8);
+const INK: Color32 = crate::theme::color::ON_SURFACE;
+const MUTED: Color32 = crate::theme::color::ON_SURFACE_VARIANT;
+const SOFT: Color32 = crate::theme::color::OUTLINE;
+const PURPLE: Color32 = crate::theme::color::PRIMARY;
+const PURPLE_DARK: Color32 = crate::theme::color::PRIMARY_DEEP;
+const PURPLE_SOFT: Color32 = crate::theme::color::PRIMARY_SOFT;
+const TINT: Color32 = crate::theme::color::PRIMARY_CONTAINER;
+const SURFACE: Color32 = crate::theme::color::SURFACE_LOW;
+const BORDER: Color32 = crate::theme::color::OUTLINE_VARIANT;
+const BORDER_STRONG: Color32 = crate::theme::color::OUTLINE;
+const GREEN: Color32 = crate::theme::color::ON_SUCCESS_CONTAINER;
+const GREEN_BG: Color32 = crate::theme::color::SUCCESS_CONTAINER;
+const RED: Color32 = crate::theme::color::ERROR;
+const RED_BG: Color32 = crate::theme::color::ERROR_CONTAINER;
+const AMBER: Color32 = crate::theme::color::WARNING;
 
 // Type scale. egui's `strong()` does not make text bold, so the hierarchy
 // comes from size and colour.
@@ -45,8 +45,12 @@ const ROW_HEIGHT: f32 = 60.0;
 const FIELD_HEIGHT: f32 = 34.0;
 const MAX_SUGGESTIONS: usize = 8;
 
-const ENTER_SECS: f64 = 0.28;
-const EXIT_SECS: f64 = 0.20;
+fn enter_secs(ctx: &egui::Context) -> f64 {
+    crate::theme::motion::enter_secs(ctx) as f64
+}
+fn exit_secs(ctx: &egui::Context) -> f64 {
+    crate::theme::motion::exit_secs(ctx) as f64
+}
 
 const PAGE_ID: &str = "aster_sales_invoice_state";
 
@@ -710,7 +714,11 @@ fn button(
 
 /// Card that fades and slides in when the screen first opens.
 fn card(ui: &mut egui::Ui, entered_at: f64, order: usize, content: impl FnOnce(&mut egui::Ui)) {
-    let t = progress(ui.ctx(), entered_at + order as f64 * 0.05, ENTER_SECS);
+    let t = progress(
+        ui.ctx(),
+        entered_at + order as f64 * 0.05,
+        enter_secs(ui.ctx()),
+    );
 
     ui.scope(|ui| {
         ui.set_opacity(t);
@@ -737,7 +745,12 @@ fn card(ui: &mut egui::Ui, entered_at: f64, order: usize, content: impl FnOnce(&
 }
 
 fn section_title(ui: &mut egui::Ui, title: &str, subtitle: &str) {
-    ui.label(RichText::new(title).size(T_SECTION).color(INK));
+    ui.label(
+        RichText::new(title)
+            .size(16.0)
+            .family(crate::theme::heading_family())
+            .color(INK),
+    );
 
     if !subtitle.is_empty() {
         ui.add_space(2.0);
@@ -1125,36 +1138,28 @@ fn refresh_data(app: &AsterApp, state: &mut SalesState, now: f64) {
 }
 
 fn show_header(ui: &mut egui::Ui, app: &AsterApp, state: &mut SalesState) {
-    ui.label(
-        RichText::new("TRANSACTIONS  /  SALES")
-            .size(T_CAPTION)
-            .color(SOFT),
-    );
-    ui.add_space(4.0);
-
     ui.horizontal(|ui| {
-        ui.label(RichText::new("New sales invoice").size(T_PAGE).color(INK));
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.label(
+                RichText::new("TRANSACTIONS  /  SALES")
+                    .size(11.0)
+                    .family(crate::theme::label_family())
+                    .color(PURPLE),
+            );
+            ui.label(
+                RichText::new("New sales invoice")
+                    .size(T_PAGE)
+                    .family(crate::theme::display_family())
+                    .color(INK),
+            );
+        });
 
         ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-            let size = Vec2::new(0.0, 30.0);
-            let enabled = app.db.is_some();
-            if button(ui, "Refresh", ButtonKind::Secondary, size, enabled).clicked() {
+            if crate::theme::refresh_button(ui, "sales_refresh", "Refresh").clicked() {
                 let now = ui.input(|i| i.time);
                 refresh_data(app, state, now);
             }
-            let connected = app.db.is_some();
-            let (bg, fg, text) = if connected {
-                (GREEN_BG, GREEN, "●  Database connected")
-            } else {
-                (RED_BG, RED, "●  Database unavailable")
-            };
-            pill(ui, text, bg, fg);
-            pill(
-                ui,
-                &format!("FY {}–{}", state.year, state.year + 1),
-                TINT,
-                PURPLE_DARK,
-            );
         });
     });
 }
@@ -1492,9 +1497,10 @@ fn show_items(ui: &mut egui::Ui, app: &AsterApp, state: &mut SalesState) {
     let now = ui.input(|i| i.time);
 
     // Drop rows whose exit animation has finished.
-    state
-        .lines
-        .retain(|l| l.removing_at.map_or(true, |at| now - at < EXIT_SECS));
+    state.lines.retain(|l| {
+        l.removing_at
+            .map_or(true, |at| now - at < exit_secs(ui.ctx()))
+    });
 
     if state.lines.is_empty() {
         egui::Frame::new()
@@ -1563,7 +1569,7 @@ fn show_items(ui: &mut egui::Ui, app: &AsterApp, state: &mut SalesState) {
 
         if let Some(at) = line.removing_at {
             // Collapse and fade out.
-            let t = progress(ui.ctx(), at, EXIT_SECS);
+            let t = progress(ui.ctx(), at, exit_secs(ui.ctx()));
             let (rect, _) =
                 ui.allocate_exact_size(Vec2::new(width, full_height * (1.0 - t)), Sense::hover());
             ui.painter()
@@ -1572,7 +1578,7 @@ fn show_items(ui: &mut egui::Ui, app: &AsterApp, state: &mut SalesState) {
         }
 
         number += 1;
-        let t = progress(ui.ctx(), line.added_at, ENTER_SECS);
+        let t = progress(ui.ctx(), line.added_at, enter_secs(ui.ctx()));
         let flash = 1.0 - progress(ui.ctx(), line.added_at, 0.9);
         let problem = line.problem();
         let extra = if problem.is_some() { 18.0 } else { 0.0 };
@@ -2230,107 +2236,111 @@ fn main_column(ui: &mut egui::Ui, app: &AsterApp, state: &mut SalesState, entere
 }
 
 pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
-    let id = Id::new(PAGE_ID);
+    crate::theme::page_fade_in(ui, "sales_invoice", |ui| {
+        let id = Id::new(PAGE_ID);
 
-    let mut state = ui
-        .ctx()
-        .data(|data| data.get_temp::<SalesState>(id))
-        .unwrap_or_default();
+        let mut state = ui
+            .ctx()
+            .data(|data| data.get_temp::<SalesState>(id))
+            .unwrap_or_default();
 
-    if state.year != app.selected_year {
-        state.reset(&working_date_indian(&app.date_text), app.selected_year);
-        state.entered_at = None;
-    }
-
-    if state.invoice_date.is_empty() {
-        state.invoice_date = working_date_indian(&app.date_text);
-    }
-
-    let now = ui.input(|i| i.time);
-    let entered = *state.entered_at.get_or_insert(now);
-
-    ui.scope(|ui| {
-        apply_field_style(ui);
-        show_header(ui, app, &mut state);
-        ui.add_space(GAP);
-
-        let area = ui.available_rect_before_wrap();
-        let height = area.height().max(320.0);
-
-        if area.width() >= TWO_COLUMN_MIN {
-            // Left: the form scrolls. Right: summary scrolls, total stays put.
-            let left =
-                Rect::from_min_size(area.min, Vec2::new(area.width() - RAIL_WIDTH - GAP, height));
-            let rail = Rect::from_min_size(
-                egui::pos2(left.right() + GAP, area.top()),
-                Vec2::new(RAIL_WIDTH, height),
-            );
-            let dock_height = if state.dock_height > 0.0 {
-                state.dock_height
-            } else {
-                230.0
-            };
-
-            let mut left_ui = ui.new_child(egui::UiBuilder::new().max_rect(left));
-            egui::ScrollArea::vertical()
-                .id_salt("sales_main_scroll")
-                .auto_shrink([false, false])
-                .show(&mut left_ui, |ui| {
-                    ui.set_width(ui.available_width() - 8.0);
-                    main_column(ui, app, &mut state, entered);
-                    ui.add_space(60.0); // room for the toast
-                });
-
-            let upper = Rect::from_min_size(
-                rail.min,
-                Vec2::new(rail.width(), (height - dock_height - 12.0).max(80.0)),
-            );
-            let mut upper_ui = ui.new_child(egui::UiBuilder::new().max_rect(upper));
-            egui::ScrollArea::vertical()
-                .id_salt("sales_rail_scroll")
-                .auto_shrink([false, false])
-                .show(&mut upper_ui, |ui| {
-                    ui.set_width(ui.available_width() - 8.0);
-                    card(ui, entered, 1, |ui| show_summary(ui, &mut state));
-                    card(ui, entered, 2, |ui| show_payment(ui, &mut state));
-                });
-
-            let dock = Rect::from_min_max(
-                egui::pos2(rail.left(), upper.bottom() + 12.0),
-                egui::pos2(rail.right() - 8.0, rail.bottom()),
-            );
-            let mut dock_ui = ui.new_child(egui::UiBuilder::new().max_rect(dock));
-            show_dock(&mut dock_ui, app, &mut state);
-
-            let measured = dock_ui.min_rect().height();
-            if (measured - state.dock_height).abs() > 0.5 {
-                state.dock_height = measured;
-                ui.ctx().request_repaint();
-            }
-
-            ui.allocate_rect(
-                Rect::from_min_size(area.min, Vec2::new(area.width(), height)),
-                Sense::hover(),
-            );
-        } else {
-            // Narrow window: everything in one scrolling column.
-            egui::ScrollArea::vertical()
-                .id_salt("sales_single_scroll")
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width() - 8.0);
-                    main_column(ui, app, &mut state, entered);
-                    card(ui, entered, 3, |ui| show_summary(ui, &mut state));
-                    card(ui, entered, 4, |ui| show_payment(ui, &mut state));
-                    show_dock(ui, app, &mut state);
-                    ui.add_space(60.0);
-                });
+        if state.year != app.selected_year {
+            state.reset(&working_date_indian(&app.date_text), app.selected_year);
+            state.entered_at = None;
         }
-    });
 
-    show_toast(ui.ctx(), &mut state);
+        if state.invoice_date.is_empty() {
+            state.invoice_date = working_date_indian(&app.date_text);
+        }
 
-    ui.ctx().data_mut(|data| {
-        data.insert_temp(id, state);
+        let now = ui.input(|i| i.time);
+        let entered = *state.entered_at.get_or_insert(now);
+
+        ui.scope(|ui| {
+            apply_field_style(ui);
+            show_header(ui, app, &mut state);
+            ui.add_space(GAP);
+
+            let area = ui.available_rect_before_wrap();
+            let height = area.height().max(320.0);
+
+            if area.width() >= TWO_COLUMN_MIN {
+                // Left: the form scrolls. Right: summary scrolls, total stays put.
+                let left = Rect::from_min_size(
+                    area.min,
+                    Vec2::new(area.width() - RAIL_WIDTH - GAP, height),
+                );
+                let rail = Rect::from_min_size(
+                    egui::pos2(left.right() + GAP, area.top()),
+                    Vec2::new(RAIL_WIDTH, height),
+                );
+                let dock_height = if state.dock_height > 0.0 {
+                    state.dock_height
+                } else {
+                    230.0
+                };
+
+                let mut left_ui = ui.new_child(egui::UiBuilder::new().max_rect(left));
+                egui::ScrollArea::vertical()
+                    .id_salt("sales_main_scroll")
+                    .auto_shrink([false, false])
+                    .show(&mut left_ui, |ui| {
+                        ui.set_width(ui.available_width() - 8.0);
+                        main_column(ui, app, &mut state, entered);
+                        ui.add_space(60.0); // room for the toast
+                    });
+
+                let upper = Rect::from_min_size(
+                    rail.min,
+                    Vec2::new(rail.width(), (height - dock_height - 12.0).max(80.0)),
+                );
+                let mut upper_ui = ui.new_child(egui::UiBuilder::new().max_rect(upper));
+                egui::ScrollArea::vertical()
+                    .id_salt("sales_rail_scroll")
+                    .auto_shrink([false, false])
+                    .show(&mut upper_ui, |ui| {
+                        ui.set_width(ui.available_width() - 8.0);
+                        card(ui, entered, 1, |ui| show_summary(ui, &mut state));
+                        card(ui, entered, 2, |ui| show_payment(ui, &mut state));
+                    });
+
+                let dock = Rect::from_min_max(
+                    egui::pos2(rail.left(), upper.bottom() + 12.0),
+                    egui::pos2(rail.right() - 8.0, rail.bottom()),
+                );
+                let mut dock_ui = ui.new_child(egui::UiBuilder::new().max_rect(dock));
+                show_dock(&mut dock_ui, app, &mut state);
+
+                let measured = dock_ui.min_rect().height();
+                if (measured - state.dock_height).abs() > 0.5 {
+                    state.dock_height = measured;
+                    ui.ctx().request_repaint();
+                }
+
+                ui.allocate_rect(
+                    Rect::from_min_size(area.min, Vec2::new(area.width(), height)),
+                    Sense::hover(),
+                );
+            } else {
+                // Narrow window: everything in one scrolling column.
+                egui::ScrollArea::vertical()
+                    .id_salt("sales_single_scroll")
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width() - 8.0);
+                        main_column(ui, app, &mut state, entered);
+                        card(ui, entered, 3, |ui| show_summary(ui, &mut state));
+                        card(ui, entered, 4, |ui| show_payment(ui, &mut state));
+                        show_dock(ui, app, &mut state);
+                        ui.add_space(60.0);
+                    });
+            }
+        });
+
+        show_toast(ui.ctx(), &mut state);
+
+        ui.ctx().data_mut(|data| {
+            data.insert_temp(id, state);
+        });
     });
 }
