@@ -593,6 +593,10 @@ impl PdfViewer {
         let mut area = ScrollArea::both()
             .id_salt("aster_pdf_stage")
             .auto_shrink([false, false])
+            .scroll_source(egui::scroll_area::ScrollSource {
+                drag: egui::scroll_area::DragScroll::Always,
+                ..Default::default()
+            })
             .scroll_bar_visibility(ScrollBarVisibility::AlwaysHidden);
         if let Some(offset) = forced {
             area = area.scroll_offset(offset);
@@ -628,7 +632,7 @@ impl PdfViewer {
             response
         });
 
-        let offset = output.state.offset;
+        let offset = output.state.offset();
         let scrolled = forced.is_none() && (offset.y - self.offset.y).abs() > 0.5;
         self.offset = offset;
         if scrolled {

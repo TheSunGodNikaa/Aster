@@ -1,4 +1,4 @@
-use eframe::egui;
+use eframe::egui::{self, Id};
 
 use crate::{
     database::Database,
@@ -11,7 +11,7 @@ const BACKGROUND_PNG: &[u8] = include_bytes!("../assets/aster-background.png");
 const LOGO_PNG: &[u8] = include_bytes!("../assets/Aster-logo.png");
 
 /// Smallest size the main workspace can be shrunk to before the layout breaks.
-const MAIN_MIN_SIZE: [f32; 2] = [1100.0, 680.0];
+pub(crate) const MAIN_MIN_SIZE: [f32; 2] = [1100.0, 680.0];
 
 #[derive(Clone)]
 pub(crate) enum Stage {
@@ -44,6 +44,7 @@ pub(crate) struct AsterApp {
     pub(crate) profile_message: String,
     pub(crate) invoice_export: crate::invoice_export::InvoiceExportManager,
     pub(crate) pdf_viewer: crate::invoice_export::pdf_viewer::PdfViewer,
+    pub(crate) document_viewer: crate::document_viewer::DocumentViewer,
     pub(crate) current_password: String,
     pub(crate) new_password: String,
     pub(crate) confirm_new_password: String,
@@ -119,6 +120,7 @@ impl AsterApp {
             profile_message: String::new(),
             invoice_export: crate::invoice_export::InvoiceExportManager::default(),
             pdf_viewer: crate::invoice_export::pdf_viewer::PdfViewer::default(),
+            document_viewer: crate::document_viewer::DocumentViewer::default(),
             current_password: String::new(),
             new_password: String::new(),
             confirm_new_password: String::new(),
@@ -172,6 +174,9 @@ impl AsterApp {
             }
             Stage::Login => self.resize_small(ctx, "ASTER · Sign In", [520.0, 560.0]),
             Stage::Main => {
+                ctx.data_mut(|d| {
+                    d.insert_temp(Id::new("aster_main_resize_guard"), 3_u8);
+                });
                 ctx.send_viewport_cmd(egui::ViewportCommand::Title(
                     "ASTER Billing · Workspace".into(),
                 ));
@@ -204,7 +209,7 @@ impl AsterApp {
 }
 
 impl eframe::App for AsterApp {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         // Sync design-system motion/density preferences for all screens.
         crate::theme::motion::set_context(ctx, self.reduced_motion, self.compact_density);
         // The first stage never goes through set_stage, so size/centre it here.
@@ -220,12 +225,15 @@ impl eframe::App for AsterApp {
             }
             ctx.request_repaint();
         }
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         match self.stage.clone() {
-            Stage::SelectYearAndDate => self.show_year_and_date(ctx),
-            Stage::FirstRunSetup => self.show_first_run_setup(ctx),
-            Stage::Login => self.show_login(ctx),
-            Stage::Main => self.show_main(ctx),
-            Stage::Error(error) => screens::show_error(ctx, &error),
+            Stage::SelectYearAndDate => self.show_year_and_date(ui),
+            Stage::FirstRunSetup => self.show_first_run_setup(ui),
+            Stage::Login => self.show_login(ui),
+            Stage::Main => self.show_main(ui),
+            Stage::Error(error) => screens::show_error(ui, &error),
         }
     }
 }

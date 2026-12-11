@@ -200,7 +200,8 @@ fn anim(ctx: &egui::Context) -> f32 {
 // ------------------------------------------------------------------- screen
 
 impl AsterApp {
-    pub(crate) fn show_year_and_date(&mut self, ctx: &egui::Context) {
+    pub(crate) fn show_year_and_date(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
         let now = ctx.input(|i| i.time);
         let today = today();
         ctx.data_mut(|d| {
@@ -241,7 +242,7 @@ impl AsterApp {
         let mut go = false;
 
         // Keyboard: arrows move the date, Enter continues.
-        if !ctx.wants_keyboard_input() {
+        if !ctx.egui_wants_keyboard_input() {
             let fy = self.selected_year;
             let delta: i64 = ctx.input(|i| {
                 if i.key_pressed(Key::ArrowLeft) {
@@ -277,7 +278,7 @@ impl AsterApp {
                     .fill(Color32::from_rgb(248, 247, 251))
                     .inner_margin(0.0),
             )
-            .show(ctx, |ui| {
+            .show(ui, |ui| {
                 super::paint_wallpaper(ui, self);
 
                 let card = Rect::from_center_size(ui.max_rect().center(), CARD_SIZE);
@@ -425,7 +426,7 @@ impl AsterApp {
                 }
 
                 if go {
-                    self.try_continue(ctx);
+                    self.try_continue(&ctx);
                 }
                 super::show_background_error(ui, self);
             });
@@ -838,7 +839,7 @@ impl AsterApp {
             cal.set_view_index(fy, index + 1, now);
         }
         // Scroll wheel flips months while hovering the calendar.
-        let wheel = ctx.input(|i| i.raw_scroll_delta.y);
+        let wheel = ctx.input(|i| i.smooth_scroll_delta.y);
         if !cal.months_mode && wheel.abs() > 4.0 && ui.rect_contains_pointer(ui.max_rect()) {
             let step = if wheel < 0.0 { 1 } else { -1 };
             if ctx.input(|i| i.time) - cal.changed_at > 0.18 {

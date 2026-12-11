@@ -659,7 +659,7 @@ fn directory(ui: &mut egui::Ui, s: &mut State, app: &AsterApp, h: f32, now: f64)
                         let r = ui.add(
                             egui::TextEdit::singleline(&mut s.search)
                                 .id(search_id)
-                                .frame(false)
+                                .frame(egui::Frame::NONE)
                                 .hint_text("Search supplier, contact, phone, GSTIN…")
                                 .desired_width(f32::INFINITY),
                         );

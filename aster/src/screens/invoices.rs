@@ -1588,7 +1588,7 @@ fn register_card(
 
 // ───────────────────────── Dialogs ─────────────────────────
 fn dialog_frame(ctx: &egui::Context, progress: f32) -> egui::Frame {
-    egui::Frame::window(&ctx.style())
+    egui::Frame::window(&ctx.style_of(egui::Theme::Light))
         .inner_margin(Margin::same(22))
         .corner_radius(CornerRadius::same(14))
         .multiply_with_opacity(progress)

@@ -372,15 +372,21 @@ const REDHAT_TEXT_SEMIBOLD: &[u8] = include_bytes!("../assets/fonts/RedHatText-S
 const REDHAT_TEXT_BOLD: &[u8] = include_bytes!("../assets/fonts/RedHatText-Bold.ttf");
 const REDHAT_MONO_MEDIUM: &[u8] = include_bytes!("../assets/fonts/RedHatMono-Medium.ttf");
 
+
 fn install_fonts(ctx: &egui::Context) {
     use std::sync::Arc;
+
     let mut fonts = egui::FontDefinitions::default();
-    let add = |fonts: &mut egui::FontDefinitions, name: &str, bytes: &'static [u8]| {
+
+    let add = |fonts: &mut egui::FontDefinitions,
+               name: &str,
+               bytes: &'static [u8]| {
         fonts.font_data.insert(
             name.to_owned(),
             Arc::new(egui::FontData::from_static(bytes)),
         );
     };
+
     add(&mut fonts, "aster_instrument_regular", INSTRUMENT_REGULAR);
     add(&mut fonts, "aster_instrument_semibold", INSTRUMENT_SEMIBOLD);
     add(&mut fonts, "aster_redhat_semibold", REDHAT_TEXT_SEMIBOLD);
@@ -388,27 +394,36 @@ fn install_fonts(ctx: &egui::Context) {
     add(&mut fonts, "aster_redhat_mono", REDHAT_MONO_MEDIUM);
 
     let mut fallback: Vec<String> = Vec::new();
+
     if let Some(windows_dir) = std::env::var_os("WINDIR") {
         let fonts_dir = std::path::PathBuf::from(windows_dir).join("Fonts");
+
         if let Ok(bytes) = std::fs::read(fonts_dir.join("segoeui.ttf")) {
             fonts.font_data.insert(
                 "aster_segoe_ui".to_owned(),
                 Arc::new(egui::FontData::from_owned(bytes)),
             );
+
             fallback.push("aster_segoe_ui".to_owned());
         }
     }
+
+    // These defaults now include the Phosphor fallback.
     let defaults_prop = fonts
         .families
         .get(&egui::FontFamily::Proportional)
         .cloned()
         .unwrap_or_default();
+
     let defaults_mono = fonts
         .families
         .get(&egui::FontFamily::Monospace)
         .cloned()
         .unwrap_or_default();
-    let chain = |primary: &str, tail: &[String], extra: &[String]| -> Vec<String> {
+
+    let chain = |primary: &str,
+                 tail: &[String],
+                 extra: &[String]| -> Vec<String> {
         let mut v = vec![primary.to_owned()];
         v.extend(tail.iter().cloned());
         v.extend(extra.iter().cloned());
@@ -419,26 +434,32 @@ fn install_fonts(ctx: &egui::Context) {
         egui::FontFamily::Proportional,
         chain("aster_instrument_regular", &fallback, &defaults_prop),
     );
+
     fonts.families.insert(
         egui::FontFamily::Monospace,
         chain("aster_redhat_mono", &fallback, &defaults_mono),
     );
+
     fonts.families.insert(
         label_family(),
         chain("aster_instrument_semibold", &fallback, &defaults_prop),
     );
+
     fonts.families.insert(
         heading_family(),
         chain("aster_redhat_semibold", &fallback, &defaults_prop),
     );
+
     fonts.families.insert(
         display_family(),
         chain("aster_redhat_bold", &fallback, &defaults_prop),
     );
+
     fonts.families.insert(
         mono_family(),
         chain("aster_redhat_mono", &fallback, &defaults_mono),
     );
+
     ctx.set_fonts(fonts);
 }
 
@@ -503,6 +524,7 @@ const DARK: Palette = Palette {
 pub(crate) fn set_light_theme(ctx: &egui::Context) {
     ctx.set_zoom_factor(1.05);
     install_fonts(ctx);
+    egui_extras::install_image_loaders(ctx);
     apply(ctx, &LIGHT);
 }
 
@@ -581,7 +603,7 @@ fn apply(ctx: &egui::Context, c: &Palette) {
     w.corner_radius = r;
     ctx.set_visuals(v);
 
-    ctx.style_mut(|style| {
+    ctx.style_mut_of(egui::Theme::Light, |style| {
         style.animation_time = motion::STATE_CHANGE_SECS;
         use egui::TextStyle;
         style.text_styles = [
@@ -770,7 +792,7 @@ pub(crate) fn section_heading_ui(ui: &mut egui::Ui, text: &str) {
 /// Dashboard-style refresh action button (icon + label + hover/press + spin animation).
 pub(crate) fn refresh_button(
     ui: &mut egui::Ui,
-    id_salt: impl std::hash::Hash,
+    id_salt: impl std::hash::Hash + std::fmt::Debug,
     label: &str,
 ) -> egui::Response {
     let id = ui.make_persistent_id(("aster_refresh_btn", id_salt));

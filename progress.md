@@ -1,9 +1,11 @@
 # ASTER --- Development Progress
 
 > **Project:** ASTER Medical Wholesale Billing ERP\
-> **Stack:** Rust + `egui`/`eframe` + SQLite (`rusqlite`)\
-> **Last updated:** 2026-12-11 (full working-tree audit; Notification Centre,
-> invoice export/PDF viewer, backup & restore, and App Updater milestone)\
+> **Stack:** Rust + `eframe`/`egui` **0.37.0** + SQLite (`rusqlite`)\
+> **Last updated:** 2026-12-12 (egui 0.33 → 0.37 compatibility port, Phosphor →
+> Lucide icon migration, PDF-pan/dialog-flicker/chart-delay fixes, Purchase
+> Entry heading match, toast redesign; supersedes the 2026-12-11 audit
+> statements below where they conflict)\
 > **Purpose:** Track completed work, current status, planned phases, and
 > module responsibilities.
 >
@@ -15,15 +17,19 @@
 > runtime-tested where evidence exists, and (4) still requiring
 > verification. A checkbox does not claim hidden persistence or business
 > logic works unless it has been tested. The 2026-12-11 audit was
-> read-only: no `cargo build/check/test/run` was performed for it.
+> read-only: no `cargo build/check/test/run` was performed for it. The
+> 2026-12-12 update (§"Latest Working-Tree Update --- 2026-12-12") records
+> a build-verified port (`cargo check` exit 0) whose runtime/visual
+> verification is still pending a user run.
 >
 > **Audit basis:** live working tree at `Aster/` (code in `Aster/aster/`),
-> inspected 2026-12-11. Git HEAD is `1cf3304` (2026-12-08, "OC: looking
-> good"); the working tree is **dirty** --- 20 modified files plus
-> untracked `aster/src/notifications/` and `aster/exports/` (review
-> before committing). Earlier dated updates at the end of this file are
-> retained as history; where they describe a then-current status, the
-> December 2026 sections above them supersede it.
+> inspected 2026-12-11 and updated 2026-12-12. Git HEAD is `1cf3304`
+> (2026-12-08, "OC: looking good") per the 2026-12-11 audit; the working
+> tree is **dirty and uncommitted** --- it now also contains the egui 0.37
+> port, the Lucide migration, the document viewer, and the fix batch
+> recorded below (review before committing). Earlier dated updates at the
+> end of this file are retained as history; where they describe a
+> then-current status, the December 2026 sections above them supersede it.
 
 ------------------------------------------------------------------------
 
@@ -77,10 +83,15 @@
 -   [x] `cargo test` passed on the project state at that time (user
     report, 2026-10-20); see Phase 2 for the database tests in
     `database.rs`.
--   [ ] Re-run `cargo fmt`, `cargo check`, `cargo test`, and
-    `cargo run` against the **current dirty working tree** (the
-    Notification Centre, dashboard rewrite and other uncommitted
-    changes have not been build-verified by this audit).
+-   [x] **`eframe`/`egui` 0.33 → 0.37.0 compatibility port completed
+    2026-12-12** (strictly scoped: no architecture, workflow, schema or
+    business-logic changes). `cargo check` passes (exit 0). See
+    "Latest Working-Tree Update --- 2026-12-12" below for the full list.
+    Runtime/visual verification (`cargo run`) is still pending a user run.
+-   [ ] Re-run `cargo fmt`, `cargo test`, and `cargo run` against the
+    **current dirty working tree** (`cargo check` now passes as of
+    2026-12-12; the port deliberately left the 184 deprecated
+    `Id::new` warnings and other pre-existing warnings untouched).
 -   [ ] Run `cargo clippy` on the current project state.
 -   [ ] Document exact Rust toolchain and build commands in the project
     README/DEVELOPMENT guide (`README.md` still describes the database
@@ -88,11 +99,26 @@
 
 ## 3. Dependencies Confirmed in `aster/Cargo.toml`
 
-Inspected 2026-12-11 (`aster/Cargo.toml`; package `aster`, version
-`0.1.0`, edition `2024`). Usage was checked against `aster/src/`.
+Inspected 2026-12-11, dependency pins updated 2026-12-12
+(`aster/Cargo.toml`; package `aster`, version `0.1.0`, edition `2024`).
+Usage was checked against `aster/src/`.
 
--   [x] `eframe = "0.33"` --- native application framework.
--   [x] `egui = "0.33"` --- immediate-mode UI.
+-   [x] `eframe = "=0.37.0"` --- native application framework (pinned
+    exact 2026-12-12; supersedes the 0.33 line below).
+-   [x] `egui = "=0.37.0"` --- immediate-mode UI (pinned exact). Exactly
+    one resolved version each of egui/ecolor/emath/epaint (0.37.0),
+    verified by `cargo tree -d` after the port.
+-   [x] `egui_commonmark = "=0.26.0"` --- Markdown rendering for the
+    in-app document viewer / Help (`src/document_viewer/`).
+-   [x] `egui_extras = { version = "=0.37.0", features = ["svg"] }` ---
+    SVG image loaders for Lucide icons; `install_image_loaders` is
+    registered exactly once (`theme.rs::set_light_theme`).
+-   [x] `egui-lucide = "=0.2.0"` --- Lucide icons (replaces the former
+    Phosphor icon set; every `egui-phosphor` reference was removed in an
+    earlier session). **Pinned to exactly 0.2.0**: 0.2.10 pulls
+    egui/ecolor 0.38 into this 0.37 application and breaks `Color32`
+    type identity. Icons are added via `.image()` widgets; assets are
+    embedded/offline (no runtime downloads).
 -   [x] `image = "0.25.10"` (PNG only) --- background/logo/icon loading
     (`app.rs`, `main.rs`).
 -   [x] `hayro = "0.9.0"` --- PDF rendering in the in-app invoice viewer
@@ -254,12 +280,22 @@ working tree; panel styling was refined and accepted by the user.
     read", unread highlighting, empty state, accent colour by event
     type, list limited to the latest 50 for the current user.
 -   [x] Centralised toasts: success/info/warning/error with custom
-    egui rendering (gradient fill, shadow, border, icon, animated
-    in/out, reduced-motion respected; 4 s / 4 s / 5 s / 6 s
-    durations). Used across login errors, company/product/supplier
-    saves, profile/password changes, invoice document generation,
-    backup/restore/database-check results, purchase/sales/payment
-    outcomes. (This is **not** the `egui-notify` crate --- see §3.)
+    egui rendering (animated in/out, reduced-motion respected; 4 s / 4 s
+    / 5 s / 6 s durations). Used across login errors,
+    company/product/supplier saves, profile/password changes, invoice
+    document generation, backup/restore/database-check results,
+    purchase/sales/payment outcomes. (This is **not** the `egui-notify`
+    crate --- see §3.)
+-   [x] **Toast redesign (2026-12-12):** toasts are now rendered per-toast
+    in an `egui::Area` with a smooth horizontal gradient (28 colour
+    strips, rounded ends), a fine light border and soft shadow. Success
+    toasts use a **green gradient** (theme `SUCCESS` → `SUCCESS_CONTAINER`);
+    info/warning/error use the same treatment in purple/amber/red.
+    Status icons are real Lucide icons from `egui-lucide`
+    (`CircleCheck`/`Info`/`TriangleAlert`/`CircleX`, 19 px, 2.25 stroke,
+    white) replacing the former `✓ ℹ ⚠ !` text glyphs, and the message
+    uses `theme::label(13.0)` in **white** --- fixing the previous
+    near-invisible dark `ON_SURFACE` text on saturated fills.
 -   [x] Persistent notification on successful **sales invoice**
     posting (`sales_invoice_posted:{year}:{invoice_id}`) and on
     successful **purchase** posting
@@ -560,6 +596,11 @@ reconciliation remain.
     continuous scrolling, thumbnails, zoom/fit, keyboard shortcuts,
     and a print panel using Win32 GDI (printer enumeration, default
     printer, A4/A5/Letter paper, page ranges).
+-   [x] Mouse **drag-to-pan** in the PDF viewer stage was broken by the
+    egui 0.37 `ScrollArea` default change (drag-to-scroll became
+    touch-only) and is **restored (2026-12-12)** via
+    `DragScroll::Always` on the stage scroll area; wheel zoom,
+    double-click zoom and Grab/Grabbing cursors unchanged.
 -   [~] Limitations to verify/handle: PDF generation **requires
     Microsoft Excel installed** (COM PowerShell); IGST template caps
     at 15 lines; templates must sit beside `Aster.exe` (several
@@ -704,7 +745,7 @@ configuration, and no installer artefact exists in the current tree
 
 -   [ ] Verify `self_update` compatibility and final integration
     pattern for this stack (Rust edition 2024, GNU toolchain,
-    eframe/egui 0.33) in a spike --- including how release checking/
+    eframe/egui 0.37 --- ported 2026-12-12) in a spike --- including how release checking/
     downloading relates to the required **Windows-installer hand-off**
     below. No silent in-place replacement of application files.
 -   [ ] GitHub Releases as the update distribution source; stable
@@ -749,10 +790,15 @@ configuration, and no installer artefact exists in the current tree
     (Phase 11), starting with the compatibility/installer-hand-off spike
     and its prerequisites (versioning, installer packaging, GitHub
     Releases process).
-2.  [ ] Review the uncommitted working tree (20 modified files + new
-    `notifications/` module), then run `cargo fmt --check`,
-    `cargo check`, `cargo test`, and `cargo run` against it and fix
-    warnings; commit the Notification Centre + dashboard milestone.
+2.  [ ] Review the uncommitted working tree (Notification Centre,
+    dashboard rewrite, document viewer, egui 0.37 port, Lucide migration
+    and the 2026-12-12 fix batch), then run `cargo fmt --check`,
+    `cargo test`, and `cargo run` against it (`cargo check` passed
+    2026-12-12; 264 pre-existing warnings deliberately left, including
+    184 deprecated `Id::new`); commit the milestone(s) with clear
+    messages. `aster/docs/help.md` is currently gitignored by the
+    `Docs/` rule in `.gitignore` --- add an exception or its clone will
+    fail to compile (`include_str!` in `workspace.rs`).
 3.  [ ] Decide the declared-but-unused dependencies (`egui-notify`,
     `regex`, `serde`/`serde_json`): remove them or wire them up
     (preferences persistence is the natural `serde` use). Also decide
@@ -871,6 +917,148 @@ remain. The **next major milestone is the Windows App Updater using
 the selected `self_update` crate** (GitHub Releases, SHA-256-verified
 installer hand-off, user-confirmed install/restart, business data
 untouched), preceded by committing and verifying the current tree.
+
+------------------------------------------------------------------------
+
+## Latest Working-Tree Update --- 2026-12-12 (egui 0.37 Port, Lucide Icons, Fix Batch)
+
+A strictly scoped compatibility port from eframe/egui 0.33 to
+**0.37.0** plus a user-reported fix batch. No architecture, workflow,
+database schema, SQL, or business-logic changes were made; the
+application was **not run** and no Git commands were run. `cargo check`
+passes (exit 0); runtime/visual verification of the items below is
+pending a user run (`[~]`).
+
+### Dependency alignment
+
+-   [x] `eframe`/`egui` pinned `=0.37.0`; `egui_commonmark = "=0.26.0"`;
+    `egui_extras = "=0.37.0"` (svg); **`egui-lucide = "=0.2.0"` exactly**
+    --- 0.2.10 was observed pulling egui/ecolor/emath/epaint 0.38 into
+    the tree (duplicate `Color32` types) and was downgraded via
+    `cargo update -p egui-lucide --precise 0.2.0`. `cargo tree -d`
+    confirms a single 0.37.0 of each egui-ecosystem crate. Unrelated
+    dependencies unchanged; `Cargo.lock` retained and updated.
+
+### eframe/egui 0.37 API port (behaviour-preserving)
+
+-   [x] `eframe::App`: old `update` split into `logic` (motion context,
+    initial `layout_ready`/`set_stage`, pending-centering countdown,
+    `ViewportCommand::center_on_screen`, repaint) and `ui` (unchanged
+    stage match receiving the root `Ui`); no wrapper panel added.
+-   [x] Screen entry points (`show_login`, `show_first_run_setup`,
+    `show_year_and_date`, `show_main`, `show_error`) now take
+    `&mut egui::Ui` and clone `ctx` locally for Context-only calls;
+    screen `CentralPanel`s render with `.show(ui, …)`.
+-   [x] Workspace panels migrated to the 0.37 `Panel` API
+    (`Panel::top("main_header")`, `Panel::bottom("status_bar")`,
+    `Panel::left("navigation")`, central last, order and properties
+    preserved). Compiler-forced equivalent: `exact_height`/
+    `exact_width` → `exact_size` (0.37 `Panel` has no exact-height/
+    width builders).
+-   [x] Exact API replacements: `output.state.offset()` (PDF viewer),
+    `ctx.content_rect()` (notifications, workspace popover),
+    `ctx.egui_wants_keyboard_input()` and `smooth_scroll_delta`
+    (year/date), `TextEdit::frame(egui::Frame::NONE)` (customer/supplier
+    search fields --- `Button::frame(false)` sites unchanged as they
+    still compile), `ctx.style_of(Theme::Light)` (invoices dialog frame),
+    `ctx.style_mut_of(Theme::Light, …)` (`theme.rs`), and
+    `id_salt: impl Hash + Debug` (`theme.rs::refresh_button`).
+-   [x] Lucide: Phosphor remnants already gone; every `LucideIcon` is
+    converted with `.image()` before `ui.add`/`ui.put` (bell, header
+    menu trigger/items, sidebar/tab icons via `draw_icon`, document
+    viewer close); `Lucide::Building2` → `Lucide::Building` (Building2
+    does not exist in egui-lucide 0.2.0; all other mapped variants
+    verified present). `draw_icon` helper/callers unified on
+    `&mut Ui` (incl. the tab-strip and module-intro call sites that
+    previously passed a `Painter`). SVG loader registered exactly once.
+-   [x] **Compile-verified:** `cargo check` exit 0. 264 warnings remain,
+    all pre-existing and deliberately untouched per the port scope
+    (184 deprecated `Id::new`, 4 deprecated
+    `TextEdit::horizontal_align`, ~57 dead-code, few unused-var/import).
+    One stale comment remains at `theme.rs:411` mentioning a Phosphor
+    fallback (comment only; no code reference).
+-   [~] Runtime/visual verification of the port (panels, tabs, dialogs,
+    icons) pending user run.
+
+### Fix batch (user-reported, 2026-12-12)
+
+-   [x] **PDF viewer drag-pan restored:** egui 0.37 `ScrollArea` defaults
+    drag-to-scroll to touch-only, which had removed mouse panning in the
+    invoice PDF viewer ("View invoice"). Stage scroll area now sets
+    `DragScroll::Always`; zoom/cursors unchanged. (Compile-verified;
+    runtime drag check pending.)
+-   [x] **Purchase Entry "create new product" dialog flicker fixed:**
+    the anchored dialog flashed offset for one frame on open because its
+    size was unknown to the anchor alignment. It now declares an accurate
+    `default_size(560×520)` and its window frame fades in with the
+    existing 0.18 s opacity animation.
+-   [x] **Dashboard chart load delay removed:** the line/bar/payment
+    chart draw-in animations (0.6--0.9 s, replayed on every dashboard
+    reopen via the `data_born` clock reset) now render at full value
+    immediately. KPI count-up animation unchanged.
+-   [x] **Purchase Entry heading matched to Customer Master:** eyebrow
+    11 px `label_family`, subtitle 12.5 px `MUTED`, 2 px vertical item
+    spacing, 12 px gap after the heading (was 10.5 px strong eyebrow,
+    12 px `FAINT` subtitle, 18 px trailing gap).
+-   [x] **Toast redesign:** see §4.9 --- Lucide `CircleCheck`/`Info`/
+    `TriangleAlert`/`CircleX` icons, white `theme::label(13.0)` text on a
+    smooth gradient (green for success), replacing the low-contrast
+    text-glyph design.
+
+**Current overall assessment (2026-12-12):** the application compiles
+on eframe/egui 0.37.0 with Lucide icons and a single resolved egui
+dependency graph; all user-reported defects are fixed in source
+([~] pending runtime confirmation). The working tree is ready to commit
+--- including `aster/docs/help.md`, which is still gitignored by the
+`Docs/` rule in `.gitignore` and must be excepted before committing
+(or a clean clone fails the `include_str!` in `workspace.rs`). Next
+milestones: commit, then full verification (`fmt/test/run/clippy`),
+packaging (Phase 10), and the Phase 11 `self_update` App Updater.
+
+### Follow-up fix batch --- 2026-12-12 (later same day, user-reported)
+
+-   [x] **New-product dialog first-frame flicker fixed:** dialog uses
+    `.title_bar(false)` with a custom title row as the first content
+    inside `ui.scope()`: "Create product for this purchase" title plus a
+    Lucide `X` icon (15pt, MUTED, 2.25 stroke) in a 28px click hitbox on
+    the right via `Layout::right_to_left(Align::Center)`, with
+    `PRIMARY_CONTAINER` hover tint and pointing-hand cursor. The X sets
+    `cancel_clicked = true`, joining the existing Cancel button and
+    Escape key on the existing cancellation path. `.open(&mut open)`
+    retained; all form/layout/save/validation/database logic unchanged.
+    The first frame renders at opacity ~0 so egui measures the complete
+    content at its final size; the dialog then appears centred without a
+    size pop. No height is estimated or hardcoded.
+-   [x] **Login → Dashboard resize flicker fixed:** `set_stage(Stage::Main)`
+    in `app.rs` inserts `aster_main_resize_guard` = 3 into temp egui
+    memory (existing viewport commands unchanged). `show_main()` in
+    `workspace.rs` reads `ctx.input(|i| i.viewport().inner_rect)` and,
+    while the viewport is below `MAIN_MIN_SIZE` and the guard > 0,
+    decrements the guard, paints `CANVAS` across `ui.max_rect()`,
+    requests repaint, and returns before rendering the workspace. The
+    guard is removed once the viewport reaches size or after three
+    frames (mandatory fallback so a small display never stays blank).
+    `MAIN_MIN_SIZE` made `pub(crate)` in `app.rs` and imported in
+    `workspace.rs`.
+-   [x] **Notification Centre popover redesigned (modernisation):** flat
+    header (title + unread-count pill, quiet subtitle, "Mark all read" +
+    Lucide-X icon close button), hairline separator, and flat list rows
+    --- read rows lift `SURFACE → SURFACE_LOW` on hover, unread rows keep
+    a soft `PRIMARY_CONTAINER` tint, per-item borders removed. Each row
+    now has a tinted rounded icon chip with a Lucide icon by event type
+    (sale/invoice `ReceiptText`, purchase `Package`, stock/expiry
+    `TriangleAlert`, error `CircleX`, else `Bell`) instead of a plain
+    dot; unread titles are strong with the dot right-aligned; empty
+    state uses a Lucide `CircleCheck` chip instead of a "✓" glyph. All
+    behaviours unchanged (240 ms open/close animation, outside-click and
+    × close, per-item/all mark-read, hover easing, scroll list).
+-   [x] **Header ⋮ app-menu dropdown restyled as a test of the same
+    language:** "ASTER / Application" header block, full-width 38 px
+    rows with purple-tint hover, icon column turning purple on hover,
+    theme label text; About ASTER remains a disabled row. Behaviours
+    unchanged (updates info toast, Help opens the document viewer).
+-   [x] Toast gradient design **user-reviewed and approved** ("looks
+    cool") --- no change.
 
 ------------------------------------------------------------------------
 

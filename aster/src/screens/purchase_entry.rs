@@ -844,10 +844,11 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
             let wide = total_w >= WIDE_BREAKPOINT;
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
                     ui.label(
                         RichText::new("TRANSACTIONS  ·  INVENTORY INWARD")
-                            .size(10.5)
-                            .strong()
+                            .size(11.0)
+                            .family(crate::theme::label_family())
                             .color(PURPLE),
                     );
                     ui.add_space(4.0);
@@ -857,7 +858,6 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
                             .family(crate::theme::display_family())
                             .color(INK),
                     );
-                    ui.add_space(2.0);
                     ui.label(
                         RichText::new(format!(
                             "Financial year {}–{}   ·   Working date {}",
@@ -865,8 +865,8 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
                             app.selected_year + 1,
                             working_date_dmy(&app.date_text)
                         ))
-                        .size(12.0)
-                        .color(FAINT),
+                        .size(12.5)
+                        .color(MUTED),
                     );
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -885,7 +885,7 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
                     }
                 });
             });
-            ui.add_space(18.0);
+            ui.add_space(12.0);
 
             // ---- body
             let free = ui.available_height();
@@ -1381,15 +1381,51 @@ fn render_new_product_dialog(ctx: &egui::Context, s: &mut State, now: f64) {
         .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
         .collapsible(false)
         .resizable(false)
+        .title_bar(false)
         .default_width(560.0)
         .min_width(560.0)
         .max_width(560.0)
+        .frame(
+            egui::Frame::window(&ctx.style_of(egui::Theme::Light))
+                .multiply_with_opacity(opacity),
+        )
         .open(&mut open)
         .show(ctx, |ui| {
             ui.scope(|ui| {
                 ui.set_opacity(opacity);
-                ui.set_min_width(520.0);
                 ui.spacing_mut().item_spacing.y = 8.0;
+
+                // Custom title row: native title bar disabled so egui
+                // measures the complete content on the first invisible
+                // frame and the dialog appears centred at its final size.
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new("Create product for this purchase")
+                            .size(15.0)
+                            .strong()
+                            .color(INK),
+                    );
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let (rect, response) =
+                            ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
+                        if response.hovered() {
+                            ui.painter().rect_filled(rect, 7.0, TINT);
+                            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                        }
+                        ui.put(
+                            Rect::from_center_size(rect.center(), Vec2::splat(15.0)),
+                            egui_lucide::Lucide::X
+                                .size(15.0)
+                                .color(MUTED)
+                                .stroke_width(2.25)
+                                .image(),
+                        );
+                        if response.clicked() {
+                            cancel_clicked = true;
+                        }
+                    });
+                });
+                ui.add_space(2.0);
 
                 ui.label(
                     RichText::new("Register the medicine once, then receive its batch below.")

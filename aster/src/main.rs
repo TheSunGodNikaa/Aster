@@ -1,6 +1,7 @@
 mod app;
 mod database;
 mod date;
+mod document_viewer;
 mod invoice_export;
 mod logging;
 mod notifications;

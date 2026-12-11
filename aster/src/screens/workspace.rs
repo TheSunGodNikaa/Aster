@@ -5,7 +5,7 @@ use eframe::egui::{
     Vec2,
 };
 
-use crate::app::AsterApp;
+use crate::app::{AsterApp, MAIN_MIN_SIZE};
 
 const INK: Color32 = Color32::from_rgb(43, 39, 52);
 const MUTED: Color32 = Color32::from_rgb(100, 94, 111);
@@ -164,39 +164,18 @@ fn notification_bell(ui: &mut egui::Ui, unread: i64) -> egui::Response {
         background,
     );
 
-    let center = rect.center() + Vec2::new(0.0, -1.0);
-    let stroke = Stroke::new(
-        1.7,
-        if response.hovered() {
-            crate::theme::color::PRIMARY
-        } else {
-            crate::theme::color::ON_SURFACE_VARIANT
-        },
-    );
-
-    let bell_points = vec![
-        Pos2::new(center.x - 6.0, center.y + 4.0),
-        Pos2::new(center.x - 4.5, center.y + 1.0),
-        Pos2::new(center.x - 4.2, center.y - 3.0),
-        Pos2::new(center.x - 2.2, center.y - 6.0),
-        Pos2::new(center.x + 2.2, center.y - 6.0),
-        Pos2::new(center.x + 4.2, center.y - 3.0),
-        Pos2::new(center.x + 4.5, center.y + 1.0),
-        Pos2::new(center.x + 6.0, center.y + 4.0),
-    ];
-
-    ui.painter().add(egui::Shape::line(bell_points, stroke));
-    ui.painter().line_segment(
-        [
-            Pos2::new(center.x - 6.0, center.y + 4.0),
-            Pos2::new(center.x + 6.0, center.y + 4.0),
-        ],
-        stroke,
-    );
-    ui.painter().circle_filled(
-        Pos2::new(center.x, center.y + 6.0),
-        1.5,
-        crate::theme::color::ON_SURFACE_VARIANT,
+    let icon_color = if response.hovered() {
+        crate::theme::color::PRIMARY
+    } else {
+        crate::theme::color::ON_SURFACE_VARIANT
+    };
+    ui.put(
+        Rect::from_center_size(rect.center(), Vec2::splat(20.0)),
+        egui_lucide::Lucide::Bell
+            .size(20.0)
+            .color(icon_color)
+            .stroke_width(2.25)
+            .image(),
     );
 
     if unread > 0 {
@@ -243,6 +222,23 @@ fn notification_accent(event_type: &str) -> Color32 {
         crate::theme::color::ERROR
     } else {
         crate::theme::color::ON_SURFACE_VARIANT
+    }
+}
+
+/// Lucide icon matching `notification_accent`'s event kinds.
+fn notification_icon(event_type: &str) -> egui_lucide::Lucide {
+    let kind = event_type.to_ascii_lowercase();
+
+    if kind.contains("sale") || kind.contains("invoice") {
+        egui_lucide::Lucide::ReceiptText
+    } else if kind.contains("purchase") {
+        egui_lucide::Lucide::Package
+    } else if kind.contains("stock") || kind.contains("expir") {
+        egui_lucide::Lucide::TriangleAlert
+    } else if kind.contains("error") {
+        egui_lucide::Lucide::CircleX
+    } else {
+        egui_lucide::Lucide::Bell
     }
 }
 
@@ -302,7 +298,7 @@ fn show_notification_popover(ctx: &egui::Context, app: &mut AsterApp, anchor: Op
         return;
     };
 
-    let screen = ctx.screen_rect();
+    let screen = ctx.content_rect();
     let panel_width = 380.0;
     let gutter_sm = crate::theme::space::GUTTER_SM;
 
@@ -363,69 +359,95 @@ fn show_notification_popover(ctx: &egui::Context, app: &mut AsterApp, anchor: Op
                 })
                 .inner_margin(egui::Margin::same(crate::theme::space::GUTTER_MD as i8))
                 .show(ui, |ui| {
-                    // Header band on SURFACE_LOW so it reads as a distinct
-                    // section of the panel without a heavy divider.
-                    egui::Frame::new()
-                        .fill(crate::theme::color::SURFACE_LOW)
-                        .corner_radius(CornerRadius::same(crate::theme::radius::MD))
-                        .inner_margin(Margin::same(crate::theme::space::GUTTER_SM as i8))
-                        .show(ui, |ui| {
-                            // Panel heading and actions.
+                    // Header: flat title row with an unread-count pill,
+                    // a quiet subtitle, and compact actions on the right
+                    // (mark all read + icon close button).
+                    ui.horizontal(|ui| {
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 2.0;
+
                             ui.horizontal(|ui| {
-                                ui.vertical(|ui| {
-                                    ui.label(
-                                        RichText::new("Notifications")
-                                            .font(crate::theme::type_scale::headline_md())
-                                            .color(crate::theme::color::ON_SURFACE),
-                                    );
+                                ui.label(
+                                    RichText::new("Notifications")
+                                        .font(crate::theme::type_scale::headline_md())
+                                        .color(crate::theme::color::ON_SURFACE),
+                                );
 
-                                    ui.add_space(crate::theme::space::GUTTER_XS);
-
-                                    ui.label(
-                                        RichText::new(format!(
-                                            "{} unread notifications",
-                                            app.notification_center.unread_count
-                                        ))
-                                        .font(crate::theme::type_scale::label_sm())
-                                        .color(crate::theme::color::ON_SURFACE_VARIANT),
-                                    );
-                                });
-
-                                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                                    if ui.small_button("×").clicked() {
-                                        open = false;
-                                    }
-
-                                    if app.notification_center.unread_count > 0 {
-                                        let button = ui.add(
-                                            egui::Button::new(
-                                                RichText::new("Mark all read")
-                                                    .font(crate::theme::type_scale::label_sm())
-                                                    .color(crate::theme::color::PRIMARY),
-                                            )
-                                            .frame(false),
-                                        );
-
-                                        if button.clicked() {
-                                            app.notification_center
-                                                .mark_all_read(app.db.as_ref(), &app.current_user);
-                                        }
-                                    }
-                                });
+                                if app.notification_center.unread_count > 0 {
+                                    egui::Frame::new()
+                                        .fill(crate::theme::color::PRIMARY)
+                                        .corner_radius(CornerRadius::same(9))
+                                        .inner_margin(Margin::symmetric(6, 1))
+                                        .show(ui, |ui| {
+                                            ui.label(
+                                                RichText::new(
+                                                    app.notification_center.unread_count.to_string(),
+                                                )
+                                                .font(crate::theme::type_scale::label_sm())
+                                                .strong()
+                                                .color(Color32::WHITE),
+                                            );
+                                        });
+                                }
                             });
+
+                            ui.label(
+                                RichText::new(if app.notification_center.unread_count > 0 {
+                                    format!("{} unread", app.notification_center.unread_count)
+                                } else {
+                                    "All caught up".to_owned()
+                                })
+                                .font(crate::theme::type_scale::label_sm())
+                                .color(crate::theme::color::ON_SURFACE_VARIANT),
+                            );
                         });
 
-                    ui.add_space(crate::theme::space::GUTTER_MD);
-                    // Subtle hairline separator between header and list.
-                    let hairline_rect = Rect::from_min_size(
-                        ui.available_rect_before_wrap().left_top(),
-                        Vec2::new(ui.available_rect_before_wrap().width(), 1.0),
-                    );
-                    ui.painter().rect_filled(
-                        hairline_rect,
-                        0.0,
-                        crate::theme::color::OUTLINE_VARIANT.gamma_multiply(0.5),
-                    );
+                        ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                            // Close: quiet icon button (rightmost).
+                            let (rect, resp) =
+                                ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
+                            if resp.hovered() {
+                                ui.painter().rect_filled(
+                                    rect,
+                                    8.0,
+                                    crate::theme::color::PRIMARY_CONTAINER.gamma_multiply(0.55),
+                                );
+                                ui.ctx()
+                                    .set_cursor_icon(egui::CursorIcon::PointingHand);
+                            }
+                            ui.put(
+                                Rect::from_center_size(rect.center(), Vec2::splat(15.0)),
+                                egui_lucide::Lucide::X
+                                    .size(15.0)
+                                    .color(crate::theme::color::ON_SURFACE_VARIANT)
+                                    .stroke_width(2.25)
+                                    .image(),
+                            );
+                            if resp.clicked() {
+                                open = false;
+                            }
+
+                            if app.notification_center.unread_count > 0 {
+                                ui.add_space(4.0);
+                                let button = ui.add(
+                                    egui::Button::new(
+                                        RichText::new("Mark all read")
+                                            .font(crate::theme::type_scale::label_sm())
+                                            .color(crate::theme::color::PRIMARY),
+                                    )
+                                    .frame(false),
+                                );
+
+                                if button.clicked() {
+                                    app.notification_center
+                                        .mark_all_read(app.db.as_ref(), &app.current_user);
+                                }
+                            }
+                        });
+                    });
+
+                    ui.add_space(crate::theme::space::GUTTER_SM);
+                    ui.separator();
                     ui.add_space(crate::theme::space::GUTTER_SM);
 
                     // Clone the records so read actions can safely refresh
@@ -436,10 +458,24 @@ fn show_notification_popover(ctx: &egui::Context, app: &mut AsterApp, anchor: Op
                         ui.add_space(crate::theme::space::SECTION);
 
                         ui.vertical_centered(|ui| {
-                            ui.label(
-                                RichText::new("✓")
-                                    .size(24.0)
-                                    .color(crate::theme::color::SUCCESS),
+                            let (icon_rect, _) =
+                                ui.allocate_exact_size(Vec2::splat(56.0), Sense::hover());
+                            ui.painter().circle_filled(
+                                icon_rect.center(),
+                                28.0,
+                                crate::theme::lerp_color(
+                                    crate::theme::color::SURFACE,
+                                    crate::theme::color::SUCCESS,
+                                    0.16,
+                                ),
+                            );
+                            ui.put(
+                                Rect::from_center_size(icon_rect.center(), Vec2::splat(26.0)),
+                                egui_lucide::Lucide::CircleCheck
+                                    .size(26.0)
+                                    .color(crate::theme::color::SUCCESS)
+                                    .stroke_width(2.25)
+                                    .image(),
                             );
 
                             ui.add_space(crate::theme::space::GUTTER_SM);
@@ -485,18 +521,19 @@ fn show_notification_popover(ctx: &egui::Context, app: &mut AsterApp, anchor: Op
                                         )
                                     };
 
+                                    // Flat modern row: read items sit on
+                                    // the panel surface and lift to
+                                    // SURFACE_LOW on hover; unread items
+                                    // carry a soft PRIMARY_CONTAINER tint
+                                    // that deepens slightly on hover. No
+                                    // per-item border.
                                     let background = if item.is_read {
-                                        // Read items: quiet SURFACE, lifting
-                                        // to a light lavender on hover.
                                         crate::theme::lerp_color(
                                             crate::theme::color::SURFACE,
-                                            crate::theme::color::PRIMARY_CONTAINER,
+                                            crate::theme::color::SURFACE_LOW,
                                             hover,
                                         )
                                     } else {
-                                        // Unread items: PRIMARY_CONTAINER,
-                                        // deepening toward PRIMARY_SOFT on
-                                        // hover for a stronger lavender.
                                         crate::theme::lerp_color(
                                             crate::theme::color::PRIMARY_CONTAINER,
                                             crate::theme::lerp_color(
@@ -508,70 +545,75 @@ fn show_notification_popover(ctx: &egui::Context, app: &mut AsterApp, anchor: Op
                                         )
                                     };
 
-                                    let stroke_color = if item.is_read {
-                                        crate::theme::color::OUTLINE_VARIANT
-                                    } else {
-                                        crate::theme::lerp_color(
-                                            crate::theme::color::OUTLINE_VARIANT,
-                                            crate::theme::color::PRIMARY,
-                                            0.35,
-                                        )
-                                    };
-
                                     egui::Frame::new()
                                         .fill(background)
-                                        .stroke(Stroke::new(0.7, stroke_color))
                                         .corner_radius(CornerRadius::same(crate::theme::radius::MD))
-                                        .inner_margin(Margin::same(
-                                            crate::theme::space::GUTTER_SM as i8,
-                                        ))
+                                        .inner_margin(Margin::symmetric(12, 10))
                                         .show(ui, |ui| {
                                             ui.horizontal_top(|ui| {
                                                 let (icon_rect, _) = ui.allocate_exact_size(
-                                                    Vec2::splat(30.0),
+                                                    Vec2::splat(32.0),
                                                     Sense::hover(),
                                                 );
 
-                                                ui.painter().circle_filled(
-                                                    icon_rect.center(),
-                                                    15.0,
-                                                    accent.gamma_multiply(0.13),
+                                                ui.painter().rect_filled(
+                                                    icon_rect,
+                                                    9.0,
+                                                    crate::theme::lerp_color(
+                                                        crate::theme::color::SURFACE,
+                                                        accent,
+                                                        0.16,
+                                                    ),
+                                                );
+                                                ui.put(
+                                                    Rect::from_center_size(
+                                                        icon_rect.center(),
+                                                        Vec2::splat(17.0),
+                                                    ),
+                                                    notification_icon(&item.event_type)
+                                                        .size(17.0)
+                                                        .color(accent)
+                                                        .stroke_width(2.25)
+                                                        .image(),
                                                 );
 
-                                                ui.painter().circle_filled(
-                                                    icon_rect.center(),
-                                                    4.0,
-                                                    accent,
-                                                );
-
-                                                ui.add_space(crate::theme::space::GUTTER_XS);
+                                                ui.add_space(10.0);
 
                                                 ui.vertical(|ui| {
                                                     ui.set_width(ui.available_width());
 
                                                     ui.horizontal(|ui| {
-                                                        ui.label(
-                                                            RichText::new(&item.title)
-                                                                .font(
-                                                                    crate::theme::type_scale::
-                                                                        label_lg(),
-                                                                )
-                                                                .color(
-                                                                    crate::theme::color::
-                                                                        ON_SURFACE,
-                                                                ),
-                                                        );
+                                                        let title = RichText::new(&item.title)
+                                                            .font(
+                                                                crate::theme::type_scale::label_lg(),
+                                                            )
+                                                            .color(
+                                                                crate::theme::color::ON_SURFACE,
+                                                            );
+                                                        let title = if item.is_read {
+                                                            title
+                                                        } else {
+                                                            title.strong()
+                                                        };
+                                                        ui.label(title);
 
                                                         if !item.is_read {
-                                                            let (dot, _) = ui.allocate_exact_size(
-                                                                Vec2::splat(7.0),
-                                                                Sense::hover(),
-                                                            );
+                                                            ui.with_layout(
+                                                                egui::Layout::right_to_left(
+                                                                    Align::Center,
+                                                                ),
+                                                                |ui| {
+                                                                    let (dot, _) = ui.allocate_exact_size(
+                                                                        Vec2::splat(7.0),
+                                                                        Sense::hover(),
+                                                                    );
 
-                                                            ui.painter().circle_filled(
-                                                                dot.center(),
-                                                                3.5,
-                                                                crate::theme::color::PRIMARY,
+                                                                    ui.painter().circle_filled(
+                                                                        dot.center(),
+                                                                        3.5,
+                                                                        crate::theme::color::PRIMARY,
+                                                                    );
+                                                                },
                                                             );
                                                         }
                                                     });
@@ -581,12 +623,10 @@ fn show_notification_popover(ctx: &egui::Context, app: &mut AsterApp, anchor: Op
                                                     ui.label(
                                                         RichText::new(&item.message)
                                                             .font(
-                                                                crate::theme::type_scale::
-                                                                    body_sm(),
+                                                                crate::theme::type_scale::body_sm(),
                                                             )
                                                             .color(
-                                                                crate::theme::color::
-                                                                    ON_SURFACE_VARIANT,
+                                                                crate::theme::color::ON_SURFACE_VARIANT,
                                                             ),
                                                     );
 
@@ -603,12 +643,10 @@ fn show_notification_popover(ctx: &egui::Context, app: &mut AsterApp, anchor: Op
                                                         ui.label(
                                                             RichText::new(timestamp)
                                                                 .font(
-                                                                    crate::theme::type_scale::
-                                                                        label_sm(),
+                                                                    crate::theme::type_scale::label_sm(),
                                                                 )
                                                                 .color(
-                                                                    crate::theme::color::
-                                                                        ON_SURFACE_VARIANT,
+                                                                    crate::theme::color::ON_SURFACE_VARIANT,
                                                                 ),
                                                         );
 
@@ -624,13 +662,10 @@ fn show_notification_popover(ctx: &egui::Context, app: &mut AsterApp, anchor: Op
                                                                                 "Mark read",
                                                                             )
                                                                             .font(
-                                                                                crate::theme::
-                                                                                    type_scale::
-                                                                                        label_sm(),
+                                                                                crate::theme::type_scale::label_sm(),
                                                                             )
                                                                             .color(
-                                                                                crate::theme::
-                                                                                    color::PRIMARY,
+                                                                                crate::theme::color::PRIMARY,
                                                                             ),
                                                                         )
                                                                         .frame(false),
@@ -708,7 +743,31 @@ fn reveal(ui: &mut egui::Ui, key: &'static str, index: usize, content: impl FnOn
 }
 
 impl AsterApp {
-    pub(crate) fn show_main(&mut self, ctx: &egui::Context) {
+    pub(crate) fn show_main(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+
+        // Login -> workspace: set_stage(Stage::Main) sends Maximized(true)
+        // but the viewport may take a frame to apply. Rendering the workspace
+        // at the old login size causes a squish flash. Guard for up to three
+        // frames, painting only the canvas until the viewport reaches the
+        // configured minimum size.
+        let guard_id = Id::new("aster_main_resize_guard");
+        let remaining = ctx.data(|d| d.get_temp::<u8>(guard_id)).unwrap_or(0);
+
+        let inner_rect = ctx.input(|i| i.viewport().inner_rect);
+        let below_workspace_size = inner_rect.map_or(true, |rect| {
+            rect.width() < MAIN_MIN_SIZE[0] || rect.height() < MAIN_MIN_SIZE[1]
+        });
+
+        if below_workspace_size && remaining > 0 {
+            ctx.data_mut(|d| d.insert_temp(guard_id, remaining - 1));
+            ui.painter().rect_filled(ui.max_rect(), 0.0, CANVAS);
+            ctx.request_repaint();
+            return;
+        }
+
+        ctx.data_mut(|d| d.remove::<u8>(guard_id));
+
         if !self.notification_center.loaded {
             self.refresh_notifications();
         }
@@ -768,10 +827,10 @@ impl AsterApp {
 
         // ---------------------------------------------------------------- header
         let mut notification_anchor: Option<Rect> = None;
-        egui::TopBottomPanel::top("main_header")
-            .exact_height(HEADER_HEIGHT)
+        egui::Panel::top("main_header")
+            .exact_size(HEADER_HEIGHT)
             .frame(egui::Frame::new().fill(Color32::WHITE))
-            .show(ctx, |ui| {
+            .show(ui, |ui| {
                 let full = ui.max_rect();
                 ui.painter().hline(
                     full.x_range(),
@@ -830,17 +889,168 @@ impl AsterApp {
                         }
 
                         notification_anchor = Some(bell.rect);
+
+                        ui.add_space(6.0);
+
+                        let menu = ui.menu_button(
+                            RichText::new("   ").size(22.0).color(Color32::TRANSPARENT),
+                            |ui| {
+                                ui.set_min_width(248.0);
+                                ui.spacing_mut().item_spacing.y = 4.0;
+
+                                // Header block, aligned with the row
+                                // icon column below.
+                                ui.horizontal(|ui| {
+                                    ui.add_space(8.0);
+                                    ui.vertical(|ui| {
+                                        ui.spacing_mut().item_spacing.y = 2.0;
+                                        ui.label(
+                                            RichText::new("ASTER")
+                                                .font(crate::theme::label(11.0))
+                                                .strong()
+                                                .color(crate::theme::color::PRIMARY),
+                                        );
+                                        ui.label(
+                                            RichText::new("Application")
+                                                .font(crate::theme::type_scale::label_sm())
+                                                .color(crate::theme::color::ON_SURFACE_VARIANT),
+                                        );
+                                    });
+                                });
+
+                                ui.add_space(4.0);
+                                ui.separator();
+                                ui.add_space(4.0);
+
+                                let update_clicked = {
+                                    let (rect, resp) = ui.allocate_exact_size(
+                                        Vec2::new(ui.available_width(), 38.0),
+                                        Sense::click(),
+                                    );
+                                    if resp.hovered() {
+                                        ui.painter()
+                                            .rect_filled(rect, 8.0, PURPLE_TINT);
+                                        ui.ctx()
+                                            .set_cursor_icon(egui::CursorIcon::PointingHand);
+                                    }
+                                    let icon_color =
+                                        if resp.hovered() { PURPLE } else { MUTED };
+                                    ui.put(
+                                        Rect::from_center_size(
+                                            rect.left_center() + Vec2::new(20.0, 0.0),
+                                            Vec2::splat(17.0),
+                                        ),
+                                        egui_lucide::Lucide::RefreshCw
+                                            .size(17.0)
+                                            .color(icon_color)
+                                            .stroke_width(2.25)
+                                            .image(),
+                                    );
+                                    ui.painter().text(
+                                        rect.left_center() + Vec2::new(46.0, 0.0),
+                                        egui::Align2::LEFT_CENTER,
+                                        "Check for updates",
+                                        crate::theme::label(13.0),
+                                        INK,
+                                    );
+                                    resp.clicked()
+                                };
+                                if update_clicked {
+                                    self.notification_center.info_toast(
+                                        "Update checking is not available yet.",
+                                    );
+                                    ui.close();
+                                }
+
+                                let help_clicked = {
+                                    let (rect, resp) = ui.allocate_exact_size(
+                                        Vec2::new(ui.available_width(), 38.0),
+                                        Sense::click(),
+                                    );
+                                    if resp.hovered() {
+                                        ui.painter()
+                                            .rect_filled(rect, 8.0, PURPLE_TINT);
+                                        ui.ctx()
+                                            .set_cursor_icon(egui::CursorIcon::PointingHand);
+                                    }
+                                    let icon_color =
+                                        if resp.hovered() { PURPLE } else { MUTED };
+                                    ui.put(
+                                        Rect::from_center_size(
+                                            rect.left_center() + Vec2::new(20.0, 0.0),
+                                            Vec2::splat(17.0),
+                                        ),
+                                        egui_lucide::Lucide::BookOpen
+                                            .size(17.0)
+                                            .color(icon_color)
+                                            .stroke_width(2.25)
+                                            .image(),
+                                    );
+                                    ui.painter().text(
+                                        rect.left_center() + Vec2::new(46.0, 0.0),
+                                        egui::Align2::LEFT_CENTER,
+                                        "Help",
+                                        crate::theme::label(13.0),
+                                        INK,
+                                    );
+                                    resp.clicked()
+                                };
+                                if help_clicked {
+                                    self.document_viewer.open(
+                                        "Help",
+                                        include_str!("../../docs/help.md"),
+                                    );
+                                    ui.close();
+                                }
+
+                                ui.add_space(4.0);
+                                ui.separator();
+                                ui.add_space(4.0);
+
+                                // About ASTER: disabled row, same layout.
+                                let (rect, _) = ui.allocate_exact_size(
+                                    Vec2::new(ui.available_width(), 38.0),
+                                    Sense::hover(),
+                                );
+                                ui.put(
+                                    Rect::from_center_size(
+                                        rect.left_center() + Vec2::new(20.0, 0.0),
+                                        Vec2::splat(17.0),
+                                    ),
+                                    egui_lucide::Lucide::Info
+                                        .size(17.0)
+                                        .color(SOFT)
+                                        .stroke_width(2.25)
+                                        .image(),
+                                );
+                                ui.painter().text(
+                                    rect.left_center() + Vec2::new(46.0, 0.0),
+                                    egui::Align2::LEFT_CENTER,
+                                    "About ASTER",
+                                    crate::theme::label(13.0),
+                                    SOFT,
+                                );
+                            },
+                        );
+                        ui.put(
+                            Rect::from_center_size(menu.response.rect.center(), Vec2::splat(20.0)),
+                            egui_lucide::Lucide::EllipsisVertical
+                                .size(20.0)
+                                .color(crate::theme::color::ON_SURFACE_VARIANT)
+                                .stroke_width(2.25)
+                                .image(),
+                        );
                     });
                 });
             });
 
-        show_notification_popover(ctx, self, notification_anchor);
+        show_notification_popover(&ctx, self, notification_anchor);
 
         // ------------------------------------------------------------ status bar
-        egui::TopBottomPanel::bottom("status_bar")
-            .exact_height(STATUS_HEIGHT)
+        egui::Panel::bottom("status_bar")
+            .exact_size(STATUS_HEIGHT)
             .frame(egui::Frame::new().fill(Color32::WHITE))
-            .show(ctx, |ui| {
+            .show(ui, |ui| {
                 let full = ui.max_rect();
                 ui.painter().hline(
                     full.x_range(),
@@ -901,15 +1111,15 @@ impl AsterApp {
         let compact_navigation = sidebar_progress < 0.55;
         let tooltips = self.show_tooltips;
 
-        egui::SidePanel::left("navigation")
+        egui::Panel::left("navigation")
             .resizable(false)
-            .exact_width(sidebar_width)
+            .exact_size(sidebar_width)
             .frame(
                 egui::Frame::new()
                     .fill(Color32::WHITE)
                     .stroke(Stroke::new(1.0_f32, BORDER)),
             )
-            .show(ctx, |ui| {
+            .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 2.0;
                 ui.add_space(14.0);
 
@@ -960,7 +1170,7 @@ impl AsterApp {
         }
 
         // --------------------------------------------------------------- content
-        let d = crate::theme::density(ctx);
+        let d = crate::theme::density(&ctx);
         let margin = if d == crate::theme::Density::Compact {
             Margin::symmetric(16, 12)
         } else {
@@ -968,7 +1178,7 @@ impl AsterApp {
         };
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(CANVAS).inner_margin(margin))
-            .show(ctx, |ui| {
+            .show(ui, |ui| {
                 let available = ui.available_width();
                 let width = available.min(CONTENT_MAX_WIDTH);
                 let pad = ((available - width) / 2.0).max(0.0);
@@ -1015,8 +1225,9 @@ impl AsterApp {
                 }
             });
 
-        self.notification_center.show_toasts(ctx);
-        self.pdf_viewer.show(ctx);
+        self.notification_center.show_toasts(&ctx);
+        self.pdf_viewer.show(&ctx);
+        self.document_viewer.show(&ctx);
     }
 }
 
@@ -1161,12 +1372,13 @@ fn show_open_tabs(ui: &mut egui::Ui, app: &mut AsterApp) {
                     let text_x = rect.left() + if show_icon { 38.0 } else { 14.0 };
                     if show_icon {
                         draw_icon(
-                            painter,
+                            ui,
                             Pos2::new(rect.left() + 21.0, cy),
                             page.icon(),
                             text_color,
                         );
                     }
+                    let painter = ui.painter();
                     let reserve = if closable { 32.0 } else { 14.0 };
                     let avail = (rect.right() - reserve - text_x).max(0.0);
                     if avail > 18.0 {
@@ -1405,7 +1617,7 @@ fn nav_item(
     } else {
         Pos2::new(rect.left() + 22.0, rect.center().y)
     };
-    draw_icon(ui.painter(), icon_center, page.icon(), color);
+    draw_icon(ui, icon_center, page.icon(), color);
 
     if !collapsed {
         ui.painter().text(
@@ -1424,119 +1636,32 @@ fn nav_item(
     }
 }
 
-fn draw_icon(painter: &egui::Painter, center: Pos2, icon: NavIcon, color: Color32) {
-    let stroke = Stroke::new(1.65_f32, color);
-    let line = |a: Vec2, b: Vec2| painter.line_segment([center + a, center + b], stroke);
-    match icon {
-        NavIcon::Dashboard => {
-            for offset in [(-3.5, -3.5), (3.5, -3.5), (-3.5, 3.5), (3.5, 3.5)] {
-                painter.circle_filled(center + Vec2::new(offset.0, offset.1), 1.9, color);
-            }
-        }
-        NavIcon::Building => {
-            painter.rect_stroke(
-                Rect::from_center_size(center, Vec2::new(12.0, 14.0)),
-                1.5,
-                stroke,
-                egui::StrokeKind::Inside,
-            );
-            for x in [-3.0, 3.0] {
-                for y in [-3.0, 1.0] {
-                    painter.circle_filled(center + Vec2::new(x, y), 0.8, color);
-                }
-            }
-            line(Vec2::new(0.0, 7.0), Vec2::new(0.0, 3.0));
-        }
-        NavIcon::Person | NavIcon::Profile => {
-            painter.circle_stroke(center + Vec2::new(0.0, -3.5), 3.0, stroke);
-            line(Vec2::new(-6.0, 6.0), Vec2::new(-4.0, 2.0));
-            line(Vec2::new(-4.0, 2.0), Vec2::new(4.0, 2.0));
-            line(Vec2::new(4.0, 2.0), Vec2::new(6.0, 6.0));
-        }
-        NavIcon::Invoices => {
-            painter.rect_stroke(
-                Rect::from_center_size(center, Vec2::new(13.0, 12.0)),
-                1.5,
-                stroke,
-                egui::StrokeKind::Inside,
-            );
-            line(Vec2::new(-3.0, -3.0), Vec2::new(3.0, -3.0));
-            line(Vec2::new(-3.0, 0.0), Vec2::new(3.0, 0.0));
-            line(Vec2::new(-3.0, 3.0), Vec2::new(1.0, 3.0));
-        }
-        NavIcon::Truck => {
-            painter.rect_stroke(
-                Rect::from_min_max(center + Vec2::new(-7.5, -5.5), center + Vec2::new(2.0, 3.0)),
-                1.0,
-                stroke,
-                egui::StrokeKind::Inside,
-            );
-            line(Vec2::new(2.0, -2.0), Vec2::new(5.0, -2.0));
-            line(Vec2::new(5.0, -2.0), Vec2::new(7.5, 1.0));
-            line(Vec2::new(7.5, 1.0), Vec2::new(7.5, 3.0));
-            line(Vec2::new(7.5, 3.0), Vec2::new(2.0, 3.0));
-            painter.circle_stroke(center + Vec2::new(-4.0, 5.5), 1.6, stroke);
-            painter.circle_stroke(center + Vec2::new(4.0, 5.5), 1.6, stroke);
-        }
-        NavIcon::Box => {
-            painter.rect_stroke(
-                Rect::from_center_size(center, Vec2::new(13.0, 12.0)),
-                2.0,
-                stroke,
-                egui::StrokeKind::Inside,
-            );
-            line(Vec2::new(-6.0, -2.0), Vec2::new(6.0, -2.0));
-            line(Vec2::new(0.0, -6.0), Vec2::new(0.0, -2.0));
-        }
-        NavIcon::Purchase => {
-            line(Vec2::new(-6.0, -3.5), Vec2::new(5.0, -3.5));
-            line(Vec2::new(5.0, -3.5), Vec2::new(1.5, -7.0));
-            line(Vec2::new(5.0, -3.5), Vec2::new(1.5, 0.0));
-            line(Vec2::new(6.0, 3.5), Vec2::new(-5.0, 3.5));
-            line(Vec2::new(-5.0, 3.5), Vec2::new(-1.5, 0.0));
-            line(Vec2::new(-5.0, 3.5), Vec2::new(-1.5, 7.0));
-        }
-        NavIcon::Sales => {
-            painter.rect_stroke(
-                Rect::from_center_size(center, Vec2::new(13.0, 15.0)),
-                2.0,
-                stroke,
-                egui::StrokeKind::Inside,
-            );
-            for y in [-3.0, 1.0, 5.0] {
-                line(Vec2::new(-3.0, y), Vec2::new(3.0, y));
-            }
-        }
-        NavIcon::Stock => {
-            for y in [-4.0, 0.0, 4.0] {
-                line(Vec2::new(-6.0, y), Vec2::new(6.0, y));
-            }
-        }
-        NavIcon::Accounts => {
-            painter.circle_stroke(center, 7.0, stroke);
-            line(Vec2::new(0.0, -4.0), Vec2::new(0.0, 4.0));
-            line(Vec2::new(-2.5, -2.0), Vec2::new(2.5, -2.0));
-            line(Vec2::new(-2.5, 2.0), Vec2::new(2.5, 2.0));
-        }
-        NavIcon::Reports => {
-            line(Vec2::new(-6.0, 6.0), Vec2::new(6.0, 6.0));
-            for (x, height) in [(-4.0, 5.0), (0.0, 9.0), (4.0, 7.0)] {
-                line(Vec2::new(x, 5.0), Vec2::new(x, 5.0 - height));
-            }
-        }
-        NavIcon::Settings => {
-            painter.circle_stroke(center, 5.0, stroke);
-            painter.circle_filled(center, 1.5, color);
-            for (a, b) in [
-                (Vec2::new(0.0, -8.0), Vec2::new(0.0, -6.5)),
-                (Vec2::new(0.0, 8.0), Vec2::new(0.0, 6.5)),
-                (Vec2::new(-8.0, 0.0), Vec2::new(-6.5, 0.0)),
-                (Vec2::new(8.0, 0.0), Vec2::new(6.5, 0.0)),
-            ] {
-                line(a, b);
-            }
-        }
-    }
+fn draw_icon(ui: &mut egui::Ui, center: Pos2, icon: NavIcon, color: Color32) {
+    use egui_lucide::Lucide;
+
+    let icon = match icon {
+        NavIcon::Dashboard => Lucide::LayoutDashboard,
+        NavIcon::Building => Lucide::Building,
+        NavIcon::Person | NavIcon::Profile => Lucide::UserRound,
+        NavIcon::Truck => Lucide::Truck,
+        NavIcon::Box => Lucide::Package,
+        NavIcon::Purchase => Lucide::ArrowDownToLine,
+        NavIcon::Sales => Lucide::ReceiptText,
+        NavIcon::Stock => Lucide::Boxes,
+        NavIcon::Invoices => Lucide::FileText,
+        NavIcon::Accounts => Lucide::Wallet,
+        NavIcon::Reports => Lucide::ChartNoAxesColumnIncreasing,
+        NavIcon::Settings => Lucide::Settings,
+    };
+
+    let rect = Rect::from_center_size(center, Vec2::splat(24.0));
+    ui.put(
+        rect,
+        icon.size(24.0)
+            .color(color)
+            .stroke_width(2.25)
+            .image(),
+    );
 }
 
 // ------------------------------------------------------------ shared pieces
@@ -1584,7 +1709,7 @@ fn card(ui: &mut egui::Ui, width: f32, margin: f32, content: impl FnOnce(&mut eg
 fn icon_chip(ui: &mut egui::Ui, icon: NavIcon) {
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(34.0), Sense::hover());
     ui.painter().rect_filled(rect, 9.0, PURPLE_TINT);
-    draw_icon(ui.painter(), rect.center(), icon, PURPLE);
+    draw_icon(ui, rect.center(), icon, PURPLE);
 }
 
 fn pill(ui: &mut egui::Ui, text: &str, fg: Color32, bg: Color32) {
@@ -2390,7 +2515,7 @@ fn show_module_intro(ui: &mut egui::Ui, page: WorkspacePage) {
             ui.add_space(40.0);
             let (rect, _) = ui.allocate_exact_size(Vec2::splat(60.0), Sense::hover());
             ui.painter().circle_filled(rect.center(), 30.0, PURPLE_TINT);
-            draw_icon(ui.painter(), rect.center(), page.icon(), PURPLE);
+            draw_icon(ui, rect.center(), page.icon(), PURPLE);
             ui.add_space(14.0);
             ui.label(
                 RichText::new(format!("{} workspace", page.title()))

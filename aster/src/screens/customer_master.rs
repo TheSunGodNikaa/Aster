@@ -394,7 +394,7 @@ fn directory(ui: &mut egui::Ui, s: &mut State, app: &AsterApp) {
                         let r = ui.add(
                             egui::TextEdit::singleline(&mut s.search)
                                 .id(search_id)
-                                .frame(false)
+                                .frame(egui::Frame::NONE)
                                 .hint_text("Search name, phone, GSTIN, city…")
                                 .desired_width(f32::INFINITY),
                         );

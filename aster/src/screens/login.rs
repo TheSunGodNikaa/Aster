@@ -173,7 +173,8 @@ fn initial_of(name: &str) -> String {
 impl AsterApp {
     // ---------------------------------------------------------------- sign in
 
-    pub(crate) fn show_login(&mut self, ctx: &egui::Context) {
+    pub(crate) fn show_login(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
         ctx.data_mut(|d| {
             d.insert_temp(
                 Id::new("aster_anim_time"),
@@ -243,7 +244,7 @@ impl AsterApp {
                     .fill(Color32::from_rgb(248, 247, 251))
                     .inner_margin(0.0),
             )
-            .show(ctx, |ui| {
+            .show(ui, |ui| {
                 screens::paint_wallpaper(ui, self);
                 crate::theme::page_fade_in(ui, "login", |ui| {
                     let card = Rect::from_center_size(ui.max_rect().center(), LOGIN_CARD);
@@ -536,7 +537,7 @@ impl AsterApp {
             ls.focused_once = false;
             ls.filled_for.clear();
             ctx.data_mut(|d| d.insert_temp(state_id, ls));
-            self.set_stage(Stage::SelectYearAndDate, ctx);
+            self.set_stage(Stage::SelectYearAndDate, &ctx);
             return;
         }
         if create_account {
@@ -551,11 +552,11 @@ impl AsterApp {
                 d.insert_temp(state_id, ls);
                 d.remove::<LoginUi>(Id::new("aster_setup_ui"));
             });
-            self.set_stage(Stage::FirstRunSetup, ctx);
+            self.set_stage(Stage::FirstRunSetup, &ctx);
             return;
         }
         if submit {
-            self.attempt_login(ctx, &mut ls);
+            self.attempt_login(&ctx, &mut ls);
         }
         ctx.data_mut(|d| d.insert_temp(state_id, ls));
     }
@@ -624,7 +625,8 @@ impl AsterApp {
 
     // ------------------------------------------------------ create account
 
-    pub(crate) fn show_first_run_setup(&mut self, ctx: &egui::Context) {
+    pub(crate) fn show_first_run_setup(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
         ctx.data_mut(|d| {
             d.insert_temp(
                 Id::new("aster_anim_time"),
@@ -657,7 +659,7 @@ impl AsterApp {
                     .fill(Color32::from_rgb(248, 247, 251))
                     .inner_margin(0.0),
             )
-            .show(ctx, |ui| {
+            .show(ui, |ui| {
                 screens::paint_wallpaper(ui, self);
                 let card = Rect::from_center_size(ui.max_rect().center(), SETUP_CARD);
                 paint_card(ui, card);
@@ -855,9 +857,9 @@ impl AsterApp {
             ctx.data_mut(|d| d.remove::<LoginUi>(state_id));
             if had_users {
                 self.username.clear();
-                self.set_stage(Stage::Login, ctx);
+                self.set_stage(Stage::Login, &ctx);
             } else {
-                self.set_stage(Stage::SelectYearAndDate, ctx);
+                self.set_stage(Stage::SelectYearAndDate, &ctx);
             }
             return;
         }
@@ -908,7 +910,7 @@ impl AsterApp {
                             d.remove::<LoginUi>(state_id);
                             d.remove::<LoginUi>(Id::new("aster_login_ui"));
                         });
-                        self.set_stage(Stage::Login, ctx);
+                        self.set_stage(Stage::Login, &ctx);
                         return;
                     }
                     Err(error) => self.message = error,

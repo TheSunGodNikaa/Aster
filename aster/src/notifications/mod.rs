@@ -217,7 +217,7 @@ impl NotificationCenter {
         let toast_height = 44.0;
         let gap = 8.0;
         let margin = 16.0;
-        let screen = ctx.screen_rect();
+        let screen = ctx.content_rect();
 
         let mut y = screen.bottom() - margin;
 
@@ -263,175 +263,137 @@ impl NotificationCenter {
                 Vec2::new(toast_width, toast_height),
             );
 
-            let (fill_deep, fill_soft, border, icon, icon_color, text_color) = match toast.kind {
+            let (fill_deep, fill_soft, icon) = match toast.kind {
                 ToastKind::Success => (
                     crate::theme::color::SUCCESS,
                     crate::theme::lerp_color(
                         crate::theme::color::SUCCESS,
                         crate::theme::color::SUCCESS_CONTAINER,
-                        0.5,
+                        0.55,
                     ),
-                    crate::theme::color::SUCCESS,
-                    "✓",
-                    crate::theme::color::ON_SUCCESS_CONTAINER,
-                    crate::theme::color::ON_SURFACE,
+                    egui_lucide::Lucide::CircleCheck,
                 ),
                 ToastKind::Info => (
                     crate::theme::color::PRIMARY,
                     crate::theme::lerp_color(
                         crate::theme::color::PRIMARY,
                         crate::theme::color::PRIMARY_CONTAINER,
-                        0.5,
+                        0.45,
                     ),
-                    crate::theme::color::PRIMARY,
-                    "ℹ",
-                    crate::theme::color::ON_PRIMARY_CONTAINER,
-                    crate::theme::color::ON_SURFACE,
+                    egui_lucide::Lucide::Info,
                 ),
                 ToastKind::Warning => (
                     crate::theme::color::WARNING,
                     crate::theme::lerp_color(
                         crate::theme::color::WARNING,
                         crate::theme::color::WARNING_CONTAINER,
-                        0.5,
+                        0.45,
                     ),
-                    crate::theme::color::WARNING,
-                    "⚠",
-                    crate::theme::color::ON_WARNING_CONTAINER,
-                    crate::theme::color::ON_SURFACE,
+                    egui_lucide::Lucide::TriangleAlert,
                 ),
                 ToastKind::Error => (
                     crate::theme::color::ERROR,
                     crate::theme::lerp_color(
                         crate::theme::color::ERROR,
                         crate::theme::color::ERROR_CONTAINER,
-                        0.5,
+                        0.45,
                     ),
-                    crate::theme::color::ERROR,
-                    "!",
-                    crate::theme::color::ON_ERROR_CONTAINER,
-                    crate::theme::color::ON_SURFACE,
+                    egui_lucide::Lucide::CircleX,
                 ),
             };
 
-            let alpha_u8 = (alpha * 255.0) as u8;
+            let radius = crate::theme::radius::MD;
 
-            // Drop shadow: offset rounded rect behind the toast.
-            let shadow_rect = rect.translate(egui::Vec2::new(0.0, 2.0));
-            let shadow_color =
-                egui::Color32::from_rgba_premultiplied(0, 0, 0, (30.0 * alpha) as u8);
-            ctx.layer_painter(egui::LayerId::new(
-                egui::Order::Foreground,
-                toast.id.with("shadow"),
-            ))
-            .rect_filled(shadow_rect, crate::theme::radius::MD as f32, shadow_color);
+            egui::Area::new(toast.id)
+                .order(egui::Order::Foreground)
+                .fixed_pos(rect.min)
+                .show(ctx, |ui| {
+                    ui.set_opacity(alpha as f32);
+                    let (rect, _) = ui.allocate_exact_size(
+                        Vec2::new(toast_width, toast_height),
+                        egui::Sense::hover(),
+                    );
 
-            // Base fill: solid deep color, rounded.
-            let fill_alpha = egui::Color32::from_rgba_premultiplied(
-                fill_deep.r(),
-                fill_deep.g(),
-                fill_deep.b(),
-                alpha_u8,
-            );
-            ctx.layer_painter(egui::LayerId::new(
-                egui::Order::Foreground,
-                toast.id.with("fill"),
-            ))
-            .rect_filled(rect, crate::theme::radius::MD as f32, fill_alpha);
+                    // Soft drop shadow behind the toast.
+                    ui.painter().rect_filled(
+                        rect.translate(egui::Vec2::new(0.0, 2.0)),
+                        radius as f32,
+                        egui::Color32::from_black_alpha(38),
+                    );
 
-            // Gradient highlight: softer color on the left portion,
-            // creating a deeper-to-softer transition effect.
-            let highlight_rect = Rect::from_min_size(
-                rect.left_top(),
-                Vec2::new(rect.width() * 0.55, rect.height()),
-            );
-            let highlight_alpha = egui::Color32::from_rgba_premultiplied(
-                fill_soft.r(),
-                fill_soft.g(),
-                fill_soft.b(),
-                alpha_u8,
-            );
-            ctx.layer_painter(egui::LayerId::new(
-                egui::Order::Foreground,
-                toast.id.with("highlight"),
-            ))
-            .rect_filled(
-                highlight_rect,
-                crate::theme::radius::MD as f32,
-                highlight_alpha,
-            );
+                    // Smooth horizontal gradient: the deep kind colour on
+                    // the left easing into the softer kind colour on the
+                    // right (green gradient for success toasts). The end
+                    // strips carry the rounded corners; middle strips are
+                    // square so the gradient stays seamless.
+                    let strips = 28usize;
+                    for i in 0..strips {
+                        let t = i as f32 / (strips - 1) as f32;
+                        let col = crate::theme::lerp_color(fill_deep, fill_soft, t);
+                        let x0 = rect.left() + rect.width() * i as f32 / strips as f32;
+                        let x1 = rect.left() + rect.width() * (i + 1) as f32 / strips as f32;
+                        let strip = Rect::from_min_max(
+                            Pos2::new(x0, rect.top()),
+                            Pos2::new(x1, rect.bottom()),
+                        );
+                        let corner = if i == 0 {
+                            egui::CornerRadius {
+                                nw: radius,
+                                ne: 0,
+                                sw: radius,
+                                se: 0,
+                            }
+                        } else if i == strips - 1 {
+                            egui::CornerRadius {
+                                nw: 0,
+                                ne: radius,
+                                sw: 0,
+                                se: radius,
+                            }
+                        } else {
+                            egui::CornerRadius::ZERO
+                        };
+                        ui.painter().rect_filled(strip, corner, col);
+                    }
 
-            // Border stroke.
-            let border_alpha = egui::Color32::from_rgba_premultiplied(
-                border.r(),
-                border.g(),
-                border.b(),
-                (alpha * 0.6 * 255.0) as u8,
-            );
-            ctx.layer_painter(egui::LayerId::new(
-                egui::Order::Foreground,
-                toast.id.with("stroke"),
-            ))
-            .rect_stroke(
-                rect,
-                crate::theme::radius::MD as f32,
-                egui::Stroke::new(1.0, border_alpha),
-                egui::StrokeKind::Inside,
-            );
+                    // Fine light border inside the gradient edge.
+                    ui.painter().rect_stroke(
+                        rect,
+                        radius as f32,
+                        egui::Stroke::new(1.0, egui::Color32::from_white_alpha(70)),
+                        egui::StrokeKind::Inside,
+                    );
 
-            // Icon circle.
-            let icon_rect = Rect::from_center_size(
-                rect.left_center() + egui::Vec2::new(16.0, 0.0),
-                egui::Vec2::splat(20.0),
-            );
-            let icon_bg_alpha = egui::Color32::from_rgba_premultiplied(
-                icon_color.r(),
-                icon_color.g(),
-                icon_color.b(),
-                (alpha * 0.15 * 255.0) as u8,
-            );
-            ctx.layer_painter(egui::LayerId::new(
-                egui::Order::Foreground,
-                toast.id.with("icon_bg"),
-            ))
-            .circle_filled(icon_rect.center(), 10.0, icon_bg_alpha);
+                    // Status icon (Lucide) in white.
+                    let icon_rect = Rect::from_center_size(
+                        rect.left_center() + egui::Vec2::new(16.0, 0.0),
+                        egui::Vec2::splat(20.0),
+                    );
+                    ui.put(
+                        icon_rect,
+                        icon.size(19.0)
+                            .color(egui::Color32::WHITE)
+                            .stroke_width(2.25)
+                            .image(),
+                    );
 
-            let icon_color_a = egui::Color32::from_rgba_premultiplied(
-                icon_color.r(),
-                icon_color.g(),
-                icon_color.b(),
-                alpha_u8,
-            );
-            ctx.layer_painter(egui::LayerId::new(
-                egui::Order::Foreground,
-                toast.id.with("icon"),
-            ))
-            .text(
-                icon_rect.center(),
-                egui::Align2::CENTER_CENTER,
-                icon,
-                egui::FontId::proportional(14.0),
-                icon_color_a,
-            );
-
-            // Message text.
-            let text_color_a = egui::Color32::from_rgba_premultiplied(
-                text_color.r(),
-                text_color.g(),
-                text_color.b(),
-                alpha_u8,
-            );
-            ctx.layer_painter(egui::LayerId::new(
-                egui::Order::Foreground,
-                toast.id.with("text"),
-            ))
-            .text(
-                rect.left_center() + egui::Vec2::new(36.0, 0.0),
-                egui::Align2::LEFT_CENTER,
-                &toast.message,
-                egui::FontId::proportional(12.5),
-                text_color_a,
-            );
+                    // Message text: theme label font in white, vertically
+                    // centred beside the icon.
+                    let text_rect = Rect::from_min_max(
+                        Pos2::new(rect.left() + 44.0, rect.top()),
+                        Pos2::new(rect.right() - 12.0, rect.bottom()),
+                    );
+                    let mut text_ui = ui.new_child(
+                        egui::UiBuilder::new()
+                            .max_rect(text_rect)
+                            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                    );
+                    text_ui.label(
+                        egui::RichText::new(&toast.message)
+                            .font(crate::theme::label(13.0))
+                            .color(egui::Color32::WHITE),
+                    );
+                });
 
             y -= gap;
         }

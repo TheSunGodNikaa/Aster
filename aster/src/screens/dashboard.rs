@@ -2114,7 +2114,7 @@ fn line_chart(ui: &mut Ui, m: &Motion, points: &[DailyPoint]) {
     }
 }
 
-fn bar_chart(ui: &mut Ui, m: &Motion, points: &[MonthPoint]) {
+fn bar_chart(ui: &mut Ui, _m: &Motion, points: &[MonthPoint]) {
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 184.0), Sense::hover());
     let p = ui.painter().clone();
     if points.is_empty() {
@@ -2158,7 +2158,7 @@ fn bar_chart(ui: &mut Ui, m: &Motion, points: &[MonthPoint]) {
                 PURPLE_PALE.gamma_multiply(0.7),
             );
         }
-        let t = m.data(0.1 + i as f64 * 0.07, 0.6);
+        let t = 1.0_f32;
         let hs = v.sales as f32 / top_val * plot.height() * t;
         let hp = v.purchases as f32 / top_val * plot.height() * t;
         let round = CornerRadius {
@@ -2220,7 +2220,7 @@ fn bar_chart(ui: &mut Ui, m: &Motion, points: &[MonthPoint]) {
     }
 }
 
-fn payment_mix(ui: &mut Ui, m: &Motion, data: &DashboardData, period: Period) {
+fn payment_mix(ui: &mut Ui, _m: &Motion, data: &DashboardData, period: Period) {
     let title = match period {
         Period::Today => "TODAY'S PAYMENT MIX".to_owned(),
         Period::SevenDays => "7-DAY PAYMENT MIX".to_owned(),
@@ -2269,7 +2269,7 @@ fn payment_mix(ui: &mut Ui, m: &Motion, data: &DashboardData, period: Period) {
     let colors = [PURPLE, GREEN, PURPLE_BAR, AMBER, SOFT];
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 8.0), Sense::hover());
     ui.painter().rect_filled(rect, 4, SURFACE_LOW);
-    let t = m.data(0.2, 0.7);
+    let t = 1.0_f32;
     let gap = 2.0;
     let usable = rect.width() - gap * (parts.len() as f32 - 1.0);
     let mut x = rect.left();
@@ -2308,13 +2308,13 @@ fn payment_mix(ui: &mut Ui, m: &Motion, data: &DashboardData, period: Period) {
     });
 }
 
-fn top_products(ui: &mut Ui, m: &Motion, items: &[(String, i64)]) {
+fn top_products(ui: &mut Ui, _m: &Motion, items: &[(String, i64)]) {
     if items.is_empty() {
         empty_state(ui, "No sales recorded in the last 30 days.");
         return;
     }
     let max = items.iter().map(|x| x.1).max().unwrap_or(1).max(1);
-    for (i, (name, qty)) in items.iter().enumerate() {
+    for (_i, (name, qty)) in items.iter().enumerate() {
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0), Sense::hover());
         let p = ui.painter();
         let qg = p.layout_no_wrap(format_quantity(*qty), crate::theme::mono(12.0), PURPLE);
@@ -2331,7 +2331,7 @@ fn top_products(ui: &mut Ui, m: &Motion, items: &[(String, i64)]) {
         p.galley(pos2(rect.right() - qg.size().x, qy), qg, PURPLE);
         let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 6.0), Sense::hover());
         ui.painter().rect_filled(bar, 3, PURPLE_PALE);
-        let t = m.data(0.2 + i as f64 * 0.08, 0.6);
+        let t = 1.0_f32;
         let w = bar.width() * (*qty as f32 / max as f32) * t;
         if w > 0.5 {
             ui.painter().rect_filled(
