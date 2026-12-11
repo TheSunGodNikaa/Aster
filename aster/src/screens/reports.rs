@@ -4,7 +4,7 @@ use eframe::egui::{
     self, Align, Align2, Color32, CornerRadius, FontId, Id, Label, Layout, Margin, Pos2, Rect,
     Response, RichText, ScrollArea, Sense, Shape, Stroke, Vec2,
 };
-use rusqlite::{params, Connection, Row};
+use rusqlite::{Connection, Row, params};
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
@@ -748,7 +748,7 @@ fn draw_report_selector(ui: &mut egui::Ui, app: &AsterApp, state: &mut ReportSta
                             rect.center(),
                             Align2::CENTER_CENTER,
                             kind.title(),
-                            FontId::proportional(13.0),
+                            crate::theme::label_font(13.0),
                             if selected { PURPLE } else { MUTED },
                         );
                         let response = response
@@ -779,7 +779,12 @@ fn draw_filters(ui: &mut egui::Ui, app: &AsterApp, state: &mut ReportState) {
         ui.set_min_width(ui.available_width());
         let current = (state.from_date.clone(), state.to_date.clone());
 
-        ui.label(RichText::new("Period").size(15.0).color(INK));
+        ui.label(
+            RichText::new("Period")
+                .size(16.0)
+                .family(crate::theme::heading_family())
+                .color(INK),
+        );
         ui.add_space(6.0);
 
         ui.horizontal_wrapped(|ui| {
@@ -1255,7 +1260,12 @@ fn draw_table(ui: &mut egui::Ui, state: &mut ReportState) {
         ui.set_min_width(ui.available_width());
 
         ui.horizontal(|ui| {
-            ui.label(RichText::new(state.kind.heading()).size(18.0).color(INK));
+            ui.label(
+                RichText::new(state.kind.heading())
+                    .size(16.0)
+                    .family(crate::theme::heading_family())
+                    .color(INK),
+            );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if !state.search.is_empty()
                     && action(ui, "", Icon::Close, Look::Secondary, true)
@@ -1817,11 +1827,7 @@ fn percent(part: i64, whole: i64) -> f64 {
 }
 
 fn average(total: i64, count: usize) -> i64 {
-    if count > 0 {
-        total / count as i64
-    } else {
-        0
-    }
+    if count > 0 { total / count as i64 } else { 0 }
 }
 
 fn set_breakdown(

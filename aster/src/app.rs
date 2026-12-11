@@ -24,6 +24,7 @@ pub(crate) enum Stage {
 
 pub(crate) struct AsterApp {
     pub(crate) db: Option<Database>,
+    pub(crate) notification_center: crate::notifications::NotificationCenter,
     pub(crate) stage: Stage,
     pub(crate) background: Option<egui::TextureHandle>,
     pub(crate) background_error: Option<String>,
@@ -98,6 +99,7 @@ impl AsterApp {
 
         Self {
             db,
+            notification_center: crate::notifications::NotificationCenter::default(),
             stage,
             background,
             background_error,
@@ -135,6 +137,11 @@ impl AsterApp {
                 )
             }),
         }
+    }
+
+    pub(crate) fn refresh_notifications(&mut self) {
+        self.notification_center
+            .refresh(self.db.as_ref(), &self.current_user);
     }
 
     pub(crate) fn open_page(&mut self, page: WorkspacePage) {

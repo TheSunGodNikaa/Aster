@@ -1,5 +1,5 @@
 use crate::utils::currency::format_inr;
-use crate::{app::AsterApp, database::state_name, date::local_date};
+use crate::{app::AsterApp, date::local_date};
 use eframe::egui::{
     self, Align, Align2, Color32, CornerRadius, FontId, Id, Key, Layout, Margin, Pos2, Rect,
     Response, RichText, ScrollArea, Sense, Shape, Stroke, TextStyle, Ui, Vec2,
@@ -216,8 +216,9 @@ fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
 }
 
 /// Staggered section entrance: section `index` starts a little after the previous one.
+/// Matches the stock-overview reference: 0.3s duration, 0.06s stagger per section.
 fn reveal_progress(now: f64, start: f64, index: usize) -> f32 {
-    ease_out((((now - start) - index as f64 * 0.08) / 0.55).clamp(0.0, 1.0) as f32)
+    ease_out((((now - start) - index as f64 * 0.06) / 0.3).clamp(0.0, 1.0) as f32)
 }
 
 /// Generic delayed ease-out progress (used to grow charts after the page appears).
@@ -233,7 +234,7 @@ fn reveal(ui: &mut Ui, progress: f32, add: impl FnOnce(&mut Ui)) {
     }
     ui.scope(|ui| {
         ui.set_opacity(progress);
-        ui.add_space((1.0 - progress) * 22.0);
+        ui.add_space((1.0 - progress) * 14.0);
         add(ui);
     });
 }
@@ -414,35 +415,6 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
                     ui.add_space(12.0);
                 }
 
-                if !state.message.is_empty() {
-                    let mut dismiss = false;
-                    egui::Frame::new()
-                        .fill(GREEN_BG)
-                        .stroke(Stroke::new(1.0_f32, GREEN))
-                        .corner_radius(CornerRadius::same(10))
-                        .inner_margin(Margin::symmetric(14, 10))
-                        .show(ui, |ui| {
-                            ui.set_min_width(ui.available_width());
-                            ui.horizontal(|ui| {
-                                ui.label(
-                                    RichText::new(format!("✓  {}", state.message))
-                                        .size(13.5)
-                                        .strong()
-                                        .color(GREEN),
-                                );
-                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    if ui.button("Dismiss").clicked() {
-                                        dismiss = true;
-                                    }
-                                });
-                            });
-                        });
-                    if dismiss {
-                        state.message.clear();
-                    }
-                    ui.add_space(12.0);
-                }
-
                 // Customer scope banner
                 if let Some(name) = state.customer.clone() {
                     egui::Frame::new()
@@ -575,7 +547,7 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
                         app.pdf_viewer
                             .open(&ctx, pdf_path, xlsx_path, invoice.number.clone())
                     }
-                    Err(error) => app.profile_message = error,
+                    Err(error) => app.notification_center.error_toast(error),
                 }
             }
         }
@@ -647,10 +619,10 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
                 match result {
                     Ok(_) => {
                         state.payment = None;
-                        state.message = format!(
+                        app.notification_center.success_toast(format!(
                             "Payment saved for {}. The invoice balance has been updated.",
                             payment.invoice.number
-                        );
+                        ));
                         load(app, &mut state);
                         if let Some(invoice_id) = state.history_for {
                             load_history(app, &mut state, invoice_id);
@@ -1275,11 +1247,7 @@ fn register_card(
                 SortKey::Received => a.received.cmp(&b.received),
                 SortKey::Balance => a.balance().cmp(&b.balance()),
             };
-            if sort_asc {
-                ord
-            } else {
-                ord.reverse()
-            }
+            if sort_asc { ord } else { ord.reverse() }
         });
 
         ui.add_space(14.0);
@@ -1851,8 +1819,8 @@ fn history_window(
                 ui.vertical(|ui| {
                     ui.label(
                         RichText::new("Payment history")
-                            .size(22.0)
-                            .strong()
+                            .size(18.0)
+                            .family(crate::theme::heading_family())
                             .color(TEXT),
                     );
                     if let Some(invoice) = invoice {
@@ -2209,8 +2177,16 @@ fn card(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
 }
 
 fn section_title(ui: &mut Ui, title: &str, subtitle: &str) {
-    ui.label(RichText::new(title).size(17.0).strong().color(TEXT));
-    ui.label(RichText::new(subtitle).size(12.5).color(MUTED));
+    ui.spacing_mut().item_spacing.y = 2.0;
+    ui.label(
+        RichText::new(title)
+            .size(16.0)
+            .family(crate::theme::heading_family())
+            .color(TEXT),
+    );
+    if !subtitle.is_empty() {
+        ui.label(RichText::new(subtitle).size(12.5).color(MUTED));
+    }
 }
 
 fn metric(ui: &mut Ui, label: &str, value: &str, hint: &str, accent: Color32) {

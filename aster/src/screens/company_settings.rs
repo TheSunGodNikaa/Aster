@@ -4,7 +4,7 @@ use eframe::egui::{
 
 use crate::{
     app::AsterApp,
-    database::{is_valid_state_code, state_name, CompanySettings, GST_STATES},
+    database::{CompanySettings, GST_STATES, is_valid_state_code, state_name},
 };
 
 const INK: Color32 = crate::theme::color::ON_SURFACE;
@@ -254,12 +254,13 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
                 Some(db) => match db.company_settings(year) {
                     Ok(settings) => settings,
                     Err(error) => {
-                        app.profile_message = error;
+                        app.notification_center.error_toast(error);
                         CompanySettings::default()
                     }
                 },
                 None => {
-                    app.profile_message = "Database is not available.".into();
+                    app.notification_center
+                        .error_toast("Database is not available.");
                     CompanySettings::default()
                 }
             };
@@ -387,10 +388,10 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
             set_flag(ui, submitted_id, true);
             let errors = all_errors(&form.settings);
             if !errors.is_empty() {
-                app.profile_message = format!(
+                app.notification_center.error_toast(format!(
                     "Please correct the highlighted fields ({} to fix).",
                     errors.len()
-                );
+                ));
             } else {
                 // Normalise whitespace before saving.
                 let st = &mut form.settings;
@@ -419,11 +420,14 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
                         Ok(()) => {
                             form.original = fingerprint(&form.settings);
                             set_flag(ui, submitted_id, false);
-                            app.profile_message = "Company settings saved successfully.".into();
+                            app.notification_center
+                                .success_toast("Company settings saved successfully.");
                         }
-                        Err(error) => app.profile_message = error,
+                        Err(error) => app.notification_center.error_toast(error),
                     },
-                    None => app.profile_message = "Database is not available.".into(),
+                    None => app
+                        .notification_center
+                        .error_toast("Database is not available."),
                 }
             }
         }
@@ -684,46 +688,34 @@ fn card_bank(ui: &mut egui::Ui, s: &mut CompanySettings, submitted: bool) {
 
 // ------------------------------------------------------------------ widgets
 
-/// White card that fades and slides in once when the tab is opened.
+/// White card (the page-level fade-in handles the entrance).
 fn card(
     ui: &mut egui::Ui,
-    index: usize,
+    _index: usize,
     title: &str,
     subtitle: &str,
     content: impl FnOnce(&mut egui::Ui),
 ) {
-    let ctx = ui.ctx().clone();
-    let now = ui.input(|i| i.time);
-    let key = Id::new("aster_company_enter");
-    let start = ui.data_mut(|d| *d.get_temp_mut_or_insert_with(key, || now));
-    let t = if anim(&ctx) == 0.0 {
-        1.0
-    } else {
-        (((now - start) - index as f64 * 0.06) / 0.3).clamp(0.0, 1.0) as f32
-    };
-    let eased = 1.0 - (1.0 - t).powi(3);
-    if t < 1.0 {
-        ctx.request_repaint();
-    }
-    ui.vertical(|ui| {
-        ui.set_opacity(eased);
-        ui.add_space((1.0 - eased) * 10.0);
-        egui::Frame::new()
-            .fill(Color32::WHITE)
-            .stroke(Stroke::new(1.0_f32, BORDER))
-            .corner_radius(12.0)
-            .inner_margin(22.0)
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.label(RichText::new(title).size(16.5).strong().color(INK));
-                ui.add_space(2.0);
-                ui.label(RichText::new(subtitle).size(12.5).color(MUTED));
-                ui.add_space(10.0);
-                ui.separator();
-                ui.add_space(12.0);
-                content(ui);
-            });
-    });
+    egui::Frame::new()
+        .fill(Color32::WHITE)
+        .stroke(Stroke::new(1.0_f32, BORDER))
+        .corner_radius(12.0)
+        .inner_margin(22.0)
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(
+                RichText::new(title)
+                    .size(16.0)
+                    .family(crate::theme::heading_family())
+                    .color(INK),
+            );
+            ui.add_space(2.0);
+            ui.label(RichText::new(subtitle).size(12.5).color(MUTED));
+            ui.add_space(10.0);
+            ui.separator();
+            ui.add_space(12.0);
+            content(ui);
+        });
 }
 
 fn label_row(ui: &mut egui::Ui, label: &str, required: bool) {

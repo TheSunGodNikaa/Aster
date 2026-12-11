@@ -834,11 +834,9 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
             post(&mut s, app, now);
         }
 
-        let intro = ctx.animate_bool_with_time(Id::new("pe_intro"), true, anim(&ctx));
         let page_top = ui.cursor().top();
 
         ui.scope(|ui| {
-            ui.set_opacity(intro);
             apply_style(ui);
 
             // ---- header
@@ -1004,7 +1002,12 @@ fn invoice_card(ui: &mut egui::Ui, s: &mut State, app: &AsterApp, w: f32, _now: 
         let widths: Vec<f32> = weights.iter().map(|x| x * unit).collect();
         let submitted = s.submitted;
 
-        ui.label(RichText::new("Invoice details").size(17.0).color(INK));
+        ui.label(
+            RichText::new("Invoice details")
+                .size(16.0)
+                .family(crate::theme::heading_family())
+                .color(INK),
+        );
         ui.label(
             RichText::new("Supplier and bill information")
                 .size(12.0)
@@ -1203,7 +1206,8 @@ fn items_card(ui: &mut egui::Ui, s: &mut State, app: &AsterApp, w: f32, now: f64
             ui.vertical(|ui| {
                 ui.label(
                     RichText::new("Items & taxation")
-                        .size(17.0)
+                        .size(16.0)
+                        .family(crate::theme::heading_family())
                         .color(INK),
                 );
                 ui.label(
@@ -2869,17 +2873,43 @@ fn post(s: &mut State, app: &mut AsterApp, now: f64) {
         .and_then(|db| db.post_purchase(app.selected_year, &draft));
 
     match result {
-        Ok(no) => {
+        Ok((purchase_id, no)) => {
             s.reset(&app.date_text, now);
             reload(s, app);
             s.message =
                 format!("Purchase {no} posted. Batch stock and stock movements were updated.");
             s.error = false;
-            app.profile_message = format!("Purchase {no} posted successfully.");
+            app.profile_message.clear();
+            if let Some(db) = app.db.as_ref() {
+                let event_key = format!(
+                    "purchase_invoice_posted:{}:{}",
+                    app.selected_year, purchase_id
+                );
+                if let Err(error) = db.create_notification(
+                    &app.current_user,
+                    "purchase_invoice_posted",
+                    "Purchase Recorded",
+                    &format!("Purchase {no} posted successfully."),
+                    Some("purchase_invoice"),
+                    Some(purchase_id),
+                    Some(app.selected_year),
+                    Some(&event_key),
+                ) {
+                    crate::logging::log_message(
+                        "ERROR",
+                        &format!("Could not create purchase invoice notification: {error}"),
+                    );
+                }
+                app.notification_center
+                    .refresh(app.db.as_ref(), &app.current_user);
+            }
+            app.notification_center
+                .success_toast(format!("Purchase {no} posted successfully."));
         }
         Err(e) => {
-            s.message = e;
+            s.message = e.clone();
             s.error = true;
+            app.notification_center.error_toast(e);
         }
     }
 }

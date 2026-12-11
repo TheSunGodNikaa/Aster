@@ -15,7 +15,7 @@ use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 
 use crate::date::local_date;
 
-const CURRENT_GLOBAL_SCHEMA: i64 = 2;
+const CURRENT_GLOBAL_SCHEMA: i64 = 3;
 const CURRENT_YEAR_SCHEMA: i64 = 10;
 const MIN_FINANCIAL_YEAR: i32 = 1900;
 const MAX_FINANCIAL_YEAR: i32 = 9998;
@@ -580,6 +580,19 @@ pub(crate) struct DashboardSnapshot {
     pub recent_invoices: Vec<DashboardInvoice>,
 }
 
+#[derive(Clone, Debug)]
+pub(crate) struct NotificationRecord {
+    pub id: i64,
+    pub event_type: String,
+    pub title: String,
+    pub message: String,
+    pub reference_type: Option<String>,
+    pub reference_id: Option<i64>,
+    pub financial_year: Option<i32>,
+    pub created_at: String,
+    pub is_read: bool,
+}
+
 pub(crate) struct Database {
     path: PathBuf,
     data_dir: PathBuf,
@@ -751,6 +764,143 @@ impl Database {
         Ok(connection)
     }
 
+    pub(crate) fn create_notification(
+        &self,
+        recipient: &str,
+        event_type: &str,
+        title: &str,
+        message: &str,
+        reference_type: Option<&str>,
+        reference_id: Option<i64>,
+        financial_year: Option<i32>,
+        event_key: Option<&str>,
+    ) -> Result<(), String> {
+        let connection = self.connection()?;
+
+        connection
+            .execute(
+                "INSERT INTO notifications (
+                    recipient,
+                    event_type,
+                    title,
+                    message,
+                    reference_type,
+                    reference_id,
+                    financial_year,
+                    event_key
+                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+                ON CONFLICT(recipient, event_key)
+                WHERE event_key IS NOT NULL
+                DO NOTHING",
+                params![
+                    recipient,
+                    event_type,
+                    title,
+                    message,
+                    reference_type,
+                    reference_id,
+                    financial_year,
+                    event_key
+                ],
+            )
+            .map_err(|error| format!("Create notification: {error}"))?;
+
+        Ok(())
+    }
+
+    pub(crate) fn notifications(
+        &self,
+        recipient: &str,
+        limit: i64,
+    ) -> Result<Vec<NotificationRecord>, String> {
+        let connection = self.connection()?;
+
+        let mut statement = connection
+            .prepare(
+                "SELECT
+                    id,
+                    event_type,
+                    title,
+                    message,
+                    reference_type,
+                    reference_id,
+                    financial_year,
+                    created_at,
+                    is_read
+                FROM notifications
+                WHERE recipient = ?1
+                ORDER BY created_at DESC, id DESC
+                LIMIT ?2",
+            )
+            .map_err(|error| format!("Prepare notification query: {error}"))?;
+
+        let records = statement
+            .query_map(params![recipient, limit.max(1)], |row| {
+                Ok(NotificationRecord {
+                    id: row.get(0)?,
+                    event_type: row.get(1)?,
+                    title: row.get(2)?,
+                    message: row.get(3)?,
+                    reference_type: row.get(4)?,
+                    reference_id: row.get(5)?,
+                    financial_year: row.get(6)?,
+                    created_at: row.get(7)?,
+                    is_read: row.get::<_, i64>(8)? != 0,
+                })
+            })
+            .map_err(|error| format!("Query notifications: {error}"))?;
+
+        records
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|error| format!("Read notification records: {error}"))
+    }
+
+    pub(crate) fn unread_notification_count(&self, recipient: &str) -> Result<i64, String> {
+        let connection = self.connection()?;
+
+        connection
+            .query_row(
+                "SELECT COUNT(*)
+                 FROM notifications
+                 WHERE recipient = ?1 AND is_read = 0",
+                [recipient],
+                |row| row.get(0),
+            )
+            .map_err(|error| format!("Count unread notifications: {error}"))
+    }
+
+    pub(crate) fn mark_notification_read(
+        &self,
+        recipient: &str,
+        notification_id: i64,
+    ) -> Result<bool, String> {
+        let connection = self.connection()?;
+
+        let changed = connection
+            .execute(
+                "UPDATE notifications
+                 SET is_read = 1, read_at = CURRENT_TIMESTAMP
+                 WHERE id = ?1 AND recipient = ?2 AND is_read = 0",
+                params![notification_id, recipient],
+            )
+            .map_err(|error| format!("Mark notification as read: {error}"))?;
+
+        Ok(changed > 0)
+    }
+
+    pub(crate) fn mark_all_notifications_read(&self, recipient: &str) -> Result<usize, String> {
+        let connection = self.connection()?;
+
+        connection
+            .execute(
+                "UPDATE notifications
+                 SET is_read = 1, read_at = CURRENT_TIMESTAMP
+                 WHERE recipient = ?1 AND is_read = 0",
+                [recipient],
+            )
+            .map_err(|error| format!("Mark all notifications as read: {error}"))
+    }
+
     fn migrate_global(&self, connection: &Connection) -> Result<(), String> {
         let version: i64 = connection
             .query_row("PRAGMA user_version", [], |row| row.get(0))
@@ -800,6 +950,51 @@ impl Database {
                     COMMIT;",
                 )
                 .map_err(|error| format!("Apply global schema migration 2: {error}"))?;
+        }
+
+        let version: i64 = connection
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .map_err(|error| format!("Read global schema version: {error}"))?;
+
+        if version < 3 {
+            connection
+                .execute_batch(
+                    "BEGIN IMMEDIATE;
+
+                    CREATE TABLE notifications (
+                        id INTEGER PRIMARY KEY,
+                        recipient TEXT NOT NULL COLLATE NOCASE,
+                        event_type TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        message TEXT NOT NULL,
+                        reference_type TEXT,
+                        reference_id INTEGER,
+                        financial_year INTEGER,
+                        event_key TEXT,
+                        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        is_read INTEGER NOT NULL DEFAULT 0
+                            CHECK (is_read IN (0, 1)),
+                        read_at TEXT
+                    );
+
+                    CREATE INDEX idx_notifications_recipient_created
+                        ON notifications (recipient, created_at DESC, id DESC);
+
+                    CREATE INDEX idx_notifications_unread
+                        ON notifications (recipient, created_at DESC, id DESC)
+                        WHERE is_read = 0;
+
+                    CREATE UNIQUE INDEX idx_notifications_event_key
+                        ON notifications (recipient, event_key)
+                        WHERE event_key IS NOT NULL;
+
+                    INSERT OR IGNORE INTO schema_migrations (version)
+                    VALUES (3);
+
+                    PRAGMA user_version = 3;
+                    COMMIT;",
+                )
+                .map_err(|error| format!("Apply global schema migration 3: {error}"))?;
         }
 
         let final_version: i64 = connection
@@ -2848,7 +3043,11 @@ impl Database {
             .map_err(|e| format!("Read recent purchases: {e}"))
     }
 
-    pub(crate) fn post_purchase(&self, year: i32, draft: &PurchaseDraft) -> Result<String, String> {
+    pub(crate) fn post_purchase(
+        &self,
+        year: i32,
+        draft: &PurchaseDraft,
+    ) -> Result<(i64, String), String> {
         if draft.supplier_id <= 0 {
             return Err("Select a supplier.".into());
         }
@@ -3051,7 +3250,7 @@ impl Database {
         }
         tx.commit()
             .map_err(|e| format!("Commit purchase and stock: {e}"))?;
-        Ok(purchase_no)
+        Ok((purchase_id, purchase_no))
     }
 
     pub(crate) fn record_sales_payment(

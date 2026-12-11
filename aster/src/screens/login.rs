@@ -592,7 +592,11 @@ impl AsterApp {
                 remember_user(&username);
                 self.current_user = username;
                 self.display_name = self.current_user.clone();
-                self.profile_message = save_error.unwrap_or_default();
+                if let Some(error) = save_error {
+                    if !error.is_empty() {
+                        self.notification_center.error_toast(error);
+                    }
+                }
                 self.message.clear();
                 self.workspace_page = super::WorkspacePage::Dashboard;
                 ls.loaded = false;
@@ -1011,7 +1015,12 @@ fn year_pill(ui: &mut egui::Ui, year: i32) {
 }
 
 fn field_label(ui: &mut egui::Ui, label: &str) {
-    ui.label(RichText::new(label).size(12.5).strong().color(MUTED));
+    ui.label(
+        RichText::new(label)
+            .size(11.0)
+            .family(crate::theme::label_family())
+            .color(MUTED),
+    );
     ui.add_space(4.0);
 }
 

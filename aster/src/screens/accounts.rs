@@ -135,8 +135,6 @@ struct State {
     loaded_search: String,
     error: String,
     notice: String,
-    last_pass: u64,
-    entered_at: f64,
 }
 
 // ───────────────────────── Entry point ─────────────────────────
@@ -155,20 +153,6 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
             load_accounts(app, &mut state);
         }
 
-        // Restart the fade each time this screen is opened.
-        let now = ui.input(|i| i.time);
-        let pass = ui.ctx().cumulative_pass_nr();
-        if state.last_pass == 0 || pass > state.last_pass + 1 {
-            state.entered_at = now;
-        }
-        state.last_pass = pass;
-
-        let t = ((now - state.entered_at) / 0.35).clamp(0.0, 1.0) as f32;
-        if t < 1.0 {
-            ui.ctx().request_repaint();
-        }
-        let fade = 1.0 - (1.0 - t).powi(3);
-
         ScrollArea::vertical()
             .id_salt("aster_accounts_full_page")
             .auto_shrink([false, false])
@@ -176,8 +160,6 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
                 ui.set_min_width(ui.available_width());
                 apply_style(ui);
 
-                ui.set_opacity(fade);
-                ui.add_space((1.0 - fade) * 12.0); // slight upward slide
                 ui.add_space(6.0);
                 draw_header(ui, app, &mut state);
                 ui.add_space(18.0);
@@ -1882,8 +1864,16 @@ fn card(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
 }
 
 fn section_title(ui: &mut Ui, title: &str, subtitle: &str) {
-    ui.label(RichText::new(title).size(17.0).strong().color(TEXT));
-    ui.label(RichText::new(subtitle).size(12.5).color(MUTED));
+    ui.spacing_mut().item_spacing.y = 2.0;
+    ui.label(
+        RichText::new(title)
+            .size(16.0)
+            .family(crate::theme::heading_family())
+            .color(TEXT),
+    );
+    if !subtitle.is_empty() {
+        ui.label(RichText::new(subtitle).size(12.5).color(MUTED));
+    }
 }
 
 fn metric(ui: &mut Ui, label: &str, value: &str, hint: &str, accent: Color32) {
@@ -2027,7 +2017,7 @@ fn account_item(ui: &mut Ui, account: &Account, selected: bool, kind: AccountTyp
         Pos2::new(rect.right() - 14.0, rect.top() + 21.0),
         Align2::RIGHT_CENTER,
         money(balance),
-        FontId::proportional(14.5),
+        crate::theme::mono(13.5),
         if balance > 0 { ORANGE } else { GREEN },
     );
 

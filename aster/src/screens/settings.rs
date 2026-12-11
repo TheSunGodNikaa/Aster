@@ -42,9 +42,6 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
         );
         ui.add_space(16.0);
 
-        // ── result banner (appears after a check / backup / restore) ─
-        draw_message(ui, app);
-
         // Read once; every card below uses it.
         let years_result = app.db.as_ref().map(|db| db.financial_years());
         let db_connected = app.db.is_some();
@@ -214,7 +211,13 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
             ui.add_space(12.0);
 
             if ui.add(primary_button("Run database check")).clicked() {
-                app.profile_message = run_database_check(app);
+                let result = run_database_check(app);
+                let is_error = result.contains("failed") || result.contains("unavailable");
+                if is_error {
+                    app.notification_center.error_toast(result);
+                } else {
+                    app.notification_center.success_toast(result);
+                }
             }
         });
     });
@@ -251,12 +254,12 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
 
             ui.add_space(12.0);
             notice(
-            ui,
-            "Important: close other ASTER instances before restoring. Keep the safety backup until you have verified the restored data.",
-            AMBER,
-            AMBER_TINT,
-            AMBER_BORDER,
-        );
+                ui,
+                "Important: close other ASTER instances before restoring. Keep the safety backup until you have verified the restored data.",
+                AMBER,
+                AMBER_TINT,
+                AMBER_BORDER,
+            );
         });
 
         ui.add_space(24.0);
@@ -311,12 +314,20 @@ fn create_backup(app: &mut AsterApp) {
         .set_file_name(format!("ASTER-{}.asterbackup", unique_backup_date()))
         .save_file()
     {
-        app.profile_message = match &app.db {
+        match &app.db {
             Some(db) => match db.backup_to_path(&path) {
-                Ok(()) => format!("Backup created successfully: {}", path.display()),
-                Err(error) => format!("Backup failed: {error}"),
+                Ok(()) => {
+                    app.notification_center
+                        .success_toast(format!("Backup created successfully: {}", path.display()));
+                }
+                Err(error) => {
+                    app.notification_center
+                        .error_toast(format!("Backup failed: {error}"));
+                }
             },
-            None => "Database is unavailable.".into(),
+            None => app
+                .notification_center
+                .error_toast("Database is unavailable."),
         };
     }
 }
@@ -353,22 +364,23 @@ fn restore_backup(ctx: &egui::Context, app: &mut AsterApp) {
                         app.workspace_page = crate::screens::WorkspacePage::Dashboard;
                         app.open_pages = vec![crate::screens::WorkspacePage::Dashboard];
 
-                        app.profile_message = format!(
+                        app.notification_center.success_toast(format!(
                             "Restore completed successfully. Safety backup saved at: {}",
                             safety_path.display()
-                        );
+                        ));
                     }
                     Err(error) => {
-                        app.profile_message = format!(
+                        app.notification_center.success_toast(format!(
                             "Restore completed, but refreshing financial years failed: {error}"
-                        );
+                        ));
                     }
                 }
 
                 ctx.request_repaint();
             }
             Err(error) => {
-                app.profile_message = format!("Restore failed: {error}");
+                app.notification_center
+                    .error_toast(format!("Restore failed: {error}"));
             }
         }
     }
@@ -380,59 +392,6 @@ fn unique_backup_date() -> String {
         .unwrap_or_default()
         .as_secs();
     format!("{now}")
-}
-
-// ───────────────────────────── message banner ─────────────────────────────
-
-fn draw_message(ui: &mut egui::Ui, app: &mut AsterApp) {
-    if app.profile_message.is_empty() {
-        return;
-    }
-
-    let message = app.profile_message.clone();
-    let lower = message.to_lowercase();
-    let is_error = lower.contains("failed") || lower.contains("unavailable");
-    let (title, color, tint, border) = if is_error {
-        ("Action needed", RED, RED_TINT, RED_BORDER)
-    } else {
-        ("Success", GREEN, GREEN_TINT, GREEN_BORDER)
-    };
-
-    let mut dismiss = false;
-
-    egui::Frame::new()
-        .fill(tint)
-        .stroke(Stroke::new(1.0_f32, border))
-        .corner_radius(CornerRadius::same(12))
-        .inner_margin(14.0)
-        .show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(title).size(13.0).strong().color(color));
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui
-                        .add(
-                            egui::Button::new(RichText::new("Dismiss").size(11.5).color(color))
-                                .fill(Color32::TRANSPARENT)
-                                .stroke(Stroke::NONE),
-                        )
-                        .clicked()
-                    {
-                        dismiss = true;
-                    }
-                });
-            });
-            ui.add_space(2.0);
-            ui.add(
-                egui::Label::new(RichText::new(&message).size(12.5).color(INK)).selectable(true),
-            );
-        });
-
-    ui.add_space(14.0);
-
-    if dismiss {
-        app.profile_message.clear();
-    }
 }
 
 // ───────────────────────────── building blocks ─────────────────────────────

@@ -1,18 +1,17 @@
 use crate::{
     app::AsterApp,
     database::{
-        is_valid_state_code, state_name, validate_gstin_state, ManufacturerOption, ProductRecord,
-        SupplierProductLink, SupplierRecord, GST_STATES,
+        GST_STATES, ManufacturerOption, ProductRecord, SupplierProductLink, SupplierRecord,
+        is_valid_state_code, state_name, validate_gstin_state,
     },
 };
 use eframe::egui::text::{LayoutJob, TextFormat};
 use eframe::egui::{
-    self, pos2, vec2, Align, Align2, Color32, CursorIcon, FontId, Id, Key, Layout, Margin,
-    Modifiers, Rect, RichText, ScrollArea, Sense, Stroke, Vec2,
+    self, Align, Align2, Color32, CursorIcon, FontId, Id, Key, Layout, Margin, Modifiers, Rect,
+    RichText, ScrollArea, Sense, Stroke, Vec2, pos2, vec2,
 };
 use std::ops::Range;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 // ───────────────────────────── Palette ─────────────────────────────
 const INK: Color32 = crate::theme::color::ON_SURFACE;
@@ -58,9 +57,6 @@ const AVATARS: [(Color32, Color32); 6] = [
         Color32::from_rgb(30, 100, 120),
     ),
 ];
-
-const TOAST_LIFE_OK: f64 = 3.5;
-const TOAST_LIFE_ERR: f64 = 5.0;
 
 // Layout metrics
 const MIN_PANE_H: f32 = 560.0; // panes never get shorter than this; the page scrolls instead
@@ -288,7 +284,6 @@ enum Nav {
 #[derive(Default)]
 struct State {
     loaded: bool,
-    frames: u32,
     search: String,
     rows: Vec<SupplierRecord>,
     form: Form,
@@ -314,10 +309,7 @@ struct State {
     confirm_deactivate: bool,
     swap_at: f64,
     reset_scroll: bool,
-    // toast
-    message: String,
-    error: bool,
-    toast_at: f64,
+    pending_toasts: Vec<(String, bool)>,
 }
 
 fn sorted(v: &[i64]) -> Vec<i64> {
@@ -348,9 +340,7 @@ impl State {
         self.confirm_deactivate = false;
         self.swap_at = now;
         self.reset_scroll = true;
-        self.message.clear();
-        self.error = false;
-        self.toast_at = 0.0;
+        self.pending_toasts.clear();
     }
 
     fn open(&mut self, r: &SupplierRecord, app: &AsterApp, now: f64) {
@@ -366,9 +356,6 @@ impl State {
         self.confirm_deactivate = false;
         self.swap_at = now;
         self.reset_scroll = true;
-        self.message.clear();
-        self.error = false;
-        self.toast_at = 0.0;
         self.links_failed = false;
         if let Some(db) = app.db.as_ref() {
             let mfr = db.supplier_manufacturer_ids(app.selected_year, r.id);
@@ -387,11 +374,10 @@ impl State {
         self.base_mfr = sorted(&self.manufacturer_ids);
         self.base_prod = sorted(&self.product_ids);
         if self.links_failed {
-            self.toast(
-                "Could not load this supplier's links. Reopen it before saving.",
+            self.pending_toasts.push((
+                "Could not load this supplier's links. Reopen it before saving.".to_owned(),
                 true,
-                now,
-            );
+            ));
         }
     }
 
@@ -399,34 +385,6 @@ impl State {
         self.form != self.baseline
             || sorted(&self.manufacturer_ids) != self.base_mfr
             || sorted(&self.product_ids) != self.base_prod
-    }
-
-    fn toast(&mut self, msg: impl Into<String>, err: bool, now: f64) {
-        self.message = msg.into();
-        self.error = err;
-        self.toast_at = now;
-    }
-
-    fn dismiss_toast(&mut self) {
-        self.message.clear();
-        self.error = false;
-        self.toast_at = 0.0;
-    }
-
-    fn toast_age(&self, now: f64) -> f64 {
-        if self.message.is_empty() {
-            f64::INFINITY
-        } else {
-            now - self.toast_at
-        }
-    }
-
-    fn toast_ttl(&self) -> f64 {
-        if self.error {
-            TOAST_LIFE_ERR
-        } else {
-            TOAST_LIFE_OK
-        }
     }
 }
 
@@ -448,22 +406,19 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
             reload_all(s, app, now);
         }
 
-        // First frame renders at 0, the next one animates to 1 (a fade-in).
-        let intro = ease(
-            ui.ctx(),
-            Id::new(("supplier-master-intro", app.selected_year)),
-            s.frames > 0,
-        );
-        if s.frames == 0 {
-            ui.ctx().request_repaint();
-        }
-        s.frames = s.frames.saturating_add(1);
-
         ui.scope(|ui| {
             apply_theme(ui);
-            ui.set_opacity(0.15 + 0.85 * intro);
             page(ui, s, app, now);
         });
+
+        // Flush pending toasts through the global notification centre.
+        for (text, is_error) in s.pending_toasts.drain(..) {
+            if is_error {
+                app.notification_center.error_toast(text);
+            } else {
+                app.notification_center.success_toast(text);
+            }
+        }
     });
 }
 
@@ -619,7 +574,8 @@ fn header(ui: &mut egui::Ui, s: &mut State, app: &AsterApp, now: f64) {
             }
             if crate::theme::refresh_button(ui, "supplier_refresh", "Refresh").clicked() {
                 reload_all(s, app, now);
-                s.toast("Directory refreshed.", false, now);
+                s.pending_toasts
+                    .push(("Directory refreshed.".to_owned(), false));
                 ui.ctx().request_repaint();
             }
         });
@@ -905,22 +861,6 @@ impl Fx {
 }
 
 fn editor(ui: &mut egui::Ui, s: &mut State, app: &AsterApp, h: f32, now: f64) {
-    // Toast lifetime
-    let age = s.toast_age(now);
-    let ttl = s.toast_ttl();
-    if age > ttl {
-        s.dismiss_toast();
-    } else if !s.message.is_empty() {
-        let remaining = (ttl - age).max(0.0);
-        let step = if age < 0.3 {
-            0.016
-        } else {
-            remaining.min(0.25)
-        };
-        ui.ctx()
-            .request_repaint_after(Duration::from_secs_f64(step.max(0.016)));
-    }
-
     // Editing anything clears the field error.
     if s.err.as_ref().is_some_and(|e| e.snapshot != s.form) {
         s.err = None;
@@ -1276,72 +1216,9 @@ fn footer(ui: &mut egui::Ui, s: &mut State, app: &AsterApp, now: f64) {
         }
     });
 
-    // Toast sits directly above the buttons
-    if !s.message.is_empty() {
-        ui.add_space(8.0);
-        toast(ui, s, now);
-    }
-
     ui.add_space(8.0);
     hairline(ui);
     ui.add_space(8.0);
-}
-
-fn toast(ui: &mut egui::Ui, s: &mut State, now: f64) {
-    let age = s.toast_age(now);
-    let ttl = s.toast_ttl();
-    let entry = smooth((age / 0.18) as f32);
-    let exit = ((ttl - age).max(0.0) / 0.25).clamp(0.0, 1.0) as f32;
-    let alpha = (entry * exit).clamp(0.0, 1.0);
-
-    let (bg, fg, icon) = if s.error {
-        (RED_BG, RED, "!")
-    } else {
-        (GREEN_BG, GREEN, "✓")
-    };
-
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 38.0), Sense::hover());
-    let hover = ui.interact(rect, Id::new("toast-body"), Sense::hover());
-    let x_rect = Rect::from_center_size(
-        pos2(rect.right() - 20.0, rect.center().y),
-        Vec2::splat(24.0),
-    );
-    let x_resp = ui
-        .interact(x_rect, Id::new("toast-close"), Sense::click())
-        .on_hover_cursor(CursorIcon::PointingHand);
-
-    let msg_w = (rect.width() - 38.0 - 40.0).max(40.0);
-    let g = text_galley(ui, &s.message, 12.5, fg.gamma_multiply(alpha), msg_w);
-    let p = ui.painter();
-    p.rect_filled(rect, 10.0, fg.gamma_multiply(0.35 * alpha));
-    p.rect_filled(rect.shrink(1.0), 9.0, bg.gamma_multiply(alpha));
-    let c = pos2(rect.left() + 20.0, rect.center().y);
-    p.circle_filled(c, 8.0, fg.gamma_multiply(alpha));
-    p.text(
-        c,
-        Align2::CENTER_CENTER,
-        icon,
-        FontId::proportional(11.0),
-        Color32::WHITE.gamma_multiply(alpha),
-    );
-    let gy = rect.center().y - g.size().y / 2.0;
-    p.galley(pos2(rect.left() + 38.0, gy), g, fg.gamma_multiply(alpha));
-    let x_col = if x_resp.hovered() {
-        fg
-    } else {
-        fg.gamma_multiply(0.7)
-    };
-    p.text(
-        x_rect.center(),
-        Align2::CENTER_CENTER,
-        "×",
-        FontId::proportional(16.0),
-        x_col.gamma_multiply(alpha),
-    );
-    hover.on_hover_text(s.message.clone());
-    if x_resp.clicked() {
-        s.dismiss_toast();
-    }
 }
 
 // ───────────────────────────── Manufacturers & products ─────────────────────────────
@@ -1418,10 +1295,11 @@ fn manufacturers_section(ui: &mut egui::Ui, s: &mut State, app: &AsterApp, now: 
     }
 }
 
-fn add_manufacturer(s: &mut State, app: &AsterApp, now: f64) {
+fn add_manufacturer(s: &mut State, app: &AsterApp, _now: f64) {
     let name = s.new_manufacturer_name.trim().to_owned();
     if name.is_empty() {
-        s.toast("Enter a manufacturer name first.", true, now);
+        s.pending_toasts
+            .push(("Enter a manufacturer name first.".to_owned(), true));
         return;
     }
     // Re-use an existing manufacturer instead of creating a duplicate.
@@ -1433,11 +1311,10 @@ fn add_manufacturer(s: &mut State, app: &AsterApp, now: f64) {
     if let Some(id) = existing {
         set_membership(&mut s.manufacturer_ids, id, true);
         s.new_manufacturer_name.clear();
-        s.toast(
+        s.pending_toasts.push((
             format!("'{name}' already exists and is now selected."),
             false,
-            now,
-        );
+        ));
         return;
     }
     let result = app
@@ -1450,9 +1327,10 @@ fn add_manufacturer(s: &mut State, app: &AsterApp, now: f64) {
             s.new_manufacturer_name.clear();
             reload_masters(s, app);
             set_membership(&mut s.manufacturer_ids, id, true);
-            s.toast(format!("Manufacturer '{name}' created."), false, now);
+            s.pending_toasts
+                .push((format!("Manufacturer '{name}' created."), false));
         }
-        Err(e) => s.toast(e, true, now),
+        Err(e) => s.pending_toasts.push((e, true)),
     }
 }
 
@@ -1647,15 +1525,15 @@ fn check_row(ui: &mut egui::Ui, key: Id, checked: bool, title: &str, sub: &str) 
 // ───────────────────────────── Persistence ─────────────────────────────
 fn save(s: &mut State, app: &AsterApp, now: f64) {
     if s.form.id.is_some() && !s.dirty() {
-        s.toast("No changes to save.", false, now);
+        s.pending_toasts
+            .push(("No changes to save.".to_owned(), false));
         return;
     }
     if s.form.id.is_some() && s.links_failed {
-        s.toast(
-            "This supplier's links failed to load. Reopen it before saving.",
+        s.pending_toasts.push((
+            "This supplier's links failed to load. Reopen it before saving.".to_owned(),
             true,
-            now,
-        );
+        ));
         return;
     }
     let record = match s.form.to_record() {
@@ -1667,7 +1545,7 @@ fn save(s: &mut State, app: &AsterApp, now: f64) {
                 snapshot: s.form.clone(),
             });
             s.err_fresh = true;
-            s.toast(e.msg, true, now);
+            s.pending_toasts.push((e.msg, true));
             return;
         }
     };
@@ -1720,9 +1598,9 @@ fn save(s: &mut State, app: &AsterApp, now: f64) {
             } else {
                 "Supplier saved with its product and manufacturer links."
             };
-            s.toast(msg, false, now);
+            s.pending_toasts.push((msg.to_owned(), false));
         }
-        Err(e) => s.toast(e, true, now),
+        Err(e) => s.pending_toasts.push((e, true)),
     }
 }
 
@@ -1747,20 +1625,20 @@ fn toggle_active(s: &mut State, app: &AsterApp, now: f64) {
             } else {
                 "Supplier deactivated; historical records retained."
             };
-            s.toast(msg, false, now);
+            s.pending_toasts.push((msg.to_owned(), false));
         }
-        Err(e) => s.toast(e, true, now),
+        Err(e) => s.pending_toasts.push((e, true)),
     }
 }
 
-fn reload_rows(s: &mut State, app: &AsterApp, now: f64) {
+fn reload_rows(s: &mut State, app: &AsterApp, _now: f64) {
     s.loaded = true;
     match app.db.as_ref() {
         Some(db) => match db.suppliers(app.selected_year, &s.search) {
             Ok(rows) => s.rows = rows,
             Err(e) => {
                 s.rows.clear();
-                s.toast(e, true, now);
+                s.pending_toasts.push((e, true));
             }
         },
         None => s.rows.clear(),
@@ -2099,11 +1977,7 @@ fn initials(name: &str) -> String {
         .take(2)
         .collect::<String>()
         .to_uppercase();
-    if s.is_empty() {
-        "?".into()
-    } else {
-        s
-    }
+    if s.is_empty() { "?".into() } else { s }
 }
 
 fn paint_search_icon(p: &egui::Painter, center: egui::Pos2, color: Color32) {

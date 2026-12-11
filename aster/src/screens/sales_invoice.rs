@@ -1,6 +1,6 @@
 use eframe::egui::{
-    self, epaint::Shadow, text::LayoutJob, Align, Align2, Color32, CornerRadius, FontId, Id, Key,
-    Margin, Modifiers, Rect, RichText, Sense, Stroke, StrokeKind, TextFormat, Vec2,
+    self, Align, Align2, Color32, CornerRadius, FontId, Id, Key, Margin, Modifiers, Rect, RichText,
+    Sense, Stroke, StrokeKind, TextFormat, Vec2, epaint::Shadow, text::LayoutJob,
 };
 
 use crate::{
@@ -178,21 +178,6 @@ struct Picker {
     highlight: usize,
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum ToastKind {
-    Success,
-    Info,
-    Error,
-}
-
-#[derive(Clone)]
-struct Toast {
-    kind: ToastKind,
-    text: String,
-    at: f64,
-    undo: bool,
-}
-
 #[derive(Clone, Default)]
 struct SalesState {
     year: i32,
@@ -211,15 +196,14 @@ struct SalesState {
     overall_discount: String,
     notes: String,
 
-    toast: Option<Toast>,
     removed: Option<(usize, InvoiceLine)>,
+    undo_available_until: Option<f64>,
     last_posted: String,
 
     focus_product: bool,
     focus_rate: Option<i64>,
     focus_quantity: Option<i64>,
     clear_armed_at: Option<f64>,
-    entered_at: Option<f64>,
     dock_height: f32,
 }
 
@@ -228,7 +212,6 @@ impl SalesState {
         *self = Self {
             year,
             invoice_date: date.to_owned(),
-            entered_at: self.entered_at,
             dock_height: self.dock_height,
             ..Default::default()
         };
@@ -316,18 +299,9 @@ impl SalesState {
 
         out
     }
-
-    fn notify(&mut self, kind: ToastKind, text: impl Into<String>, now: f64) {
-        self.toast = Some(Toast {
-            kind,
-            text: text.into(),
-            at: now,
-            undo: false,
-        });
-    }
 }
 
-fn add_product(state: &mut SalesState, product: &ProductRecord, now: f64) {
+fn add_product(app: &mut AsterApp, state: &mut SalesState, product: &ProductRecord, now: f64) {
     // If this product is still animating out, drop the old row first.
     state
         .lines
@@ -337,11 +311,8 @@ fn add_product(state: &mut SalesState, product: &ProductRecord, now: f64) {
         line.quantity = (line.quantity() + 1.0).to_string();
         line.added_at = now;
         state.focus_quantity = Some(product.id);
-        state.notify(
-            ToastKind::Info,
-            format!("Added another unit of {}.", product.name),
-            now,
-        );
+        app.notification_center
+            .info_toast(format!("Added another unit of {}.", product.name));
         return;
     }
 
@@ -712,34 +683,23 @@ fn button(
     }
 }
 
-/// Card that fades and slides in when the screen first opens.
-fn card(ui: &mut egui::Ui, entered_at: f64, order: usize, content: impl FnOnce(&mut egui::Ui)) {
-    let t = progress(
-        ui.ctx(),
-        entered_at + order as f64 * 0.05,
-        enter_secs(ui.ctx()),
-    );
-
-    ui.scope(|ui| {
-        ui.set_opacity(t);
-        ui.add_space((1.0 - t) * 10.0);
-
-        egui::Frame::new()
-            .fill(Color32::WHITE)
-            .stroke(Stroke::new(1.0_f32, BORDER))
-            .corner_radius(14.0)
-            .shadow(Shadow {
-                offset: [0, 2],
-                blur: 10,
-                spread: 0,
-                color: Color32::from_black_alpha(10),
-            })
-            .inner_margin(Margin::same(18))
-            .show(ui, |ui| {
-                ui.set_min_width(ui.available_width());
-                content(ui);
-            });
-    });
+/// White card (no per-card animation: the page-level fade-in handles the entrance).
+fn card(ui: &mut egui::Ui, content: impl FnOnce(&mut egui::Ui)) {
+    egui::Frame::new()
+        .fill(Color32::WHITE)
+        .stroke(Stroke::new(1.0_f32, BORDER))
+        .corner_radius(14.0)
+        .shadow(Shadow {
+            offset: [0, 2],
+            blur: 10,
+            spread: 0,
+            color: Color32::from_black_alpha(10),
+        })
+        .inner_margin(Margin::same(18))
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            content(ui);
+        });
 
     ui.add_space(GAP);
 }
@@ -761,7 +721,12 @@ fn section_title(ui: &mut egui::Ui, title: &str, subtitle: &str) {
 }
 
 fn field_label(ui: &mut egui::Ui, text: &str) {
-    ui.label(RichText::new(text).size(T_CAPTION).color(SOFT));
+    ui.label(
+        RichText::new(text)
+            .size(11.0)
+            .family(crate::theme::label_family())
+            .color(SOFT),
+    );
     ui.add_space(4.0);
 }
 
@@ -1081,16 +1046,17 @@ fn suggestions(
 // ---------------------------------------------------------------------------
 
 /// Re-reads the database and updates what is already on the draft.
-fn refresh_data(app: &AsterApp, state: &mut SalesState, now: f64) {
+fn refresh_data(app: &mut AsterApp, state: &mut SalesState, _now: f64) {
     let Some(db) = app.db.as_ref() else {
-        state.notify(ToastKind::Error, "Database is unavailable.", now);
+        app.notification_center
+            .error_toast("Database is unavailable.");
         return;
     };
 
     let (customers, products) = match (db.customers(state.year, ""), db.products(state.year, "")) {
         (Ok(c), Ok(p)) => (c, p),
         (Err(error), _) | (_, Err(error)) => {
-            state.notify(ToastKind::Error, error, now);
+            app.notification_center.error_toast(error);
             return;
         }
     };
@@ -1126,18 +1092,15 @@ fn refresh_data(app: &AsterApp, state: &mut SalesState, now: f64) {
     state.product.loaded_for = None;
 
     if missing.is_empty() {
-        state.notify(ToastKind::Success, "Data refreshed.", now);
+        app.notification_center.success_toast("Data refreshed.");
     } else {
         let names = missing.join(", ");
-        state.notify(
-            ToastKind::Error,
-            format!("Refreshed. No longer active or not found: {names}"),
-            now,
-        );
+        app.notification_center
+            .error_toast(format!("Refreshed. No longer active or not found: {names}"));
     }
 }
 
-fn show_header(ui: &mut egui::Ui, app: &AsterApp, state: &mut SalesState) {
+fn show_header(ui: &mut egui::Ui, app: &mut AsterApp, state: &mut SalesState) {
     ui.horizontal(|ui| {
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
@@ -1339,7 +1302,7 @@ fn selected_customer(ui: &mut egui::Ui, state: &mut SalesState, customer: &Custo
         });
 }
 
-fn product_search(ui: &mut egui::Ui, app: &AsterApp, state: &mut SalesState) {
+fn product_search(ui: &mut egui::Ui, app: &mut AsterApp, state: &mut SalesState) {
     let id = Id::new("sales_product_search");
     let input = search_input(
         ui,
@@ -1395,7 +1358,7 @@ fn product_search(ui: &mut egui::Ui, app: &AsterApp, state: &mut SalesState) {
     ) {
         if let Some(product) = state.product_results.get(index).cloned() {
             let now = ui.input(|i| i.time);
-            add_product(state, &product, now);
+            add_product(app, state, &product, now);
             state.product.query.clear();
             state.product.loaded_for = None;
         }
@@ -1482,7 +1445,7 @@ fn number_field(
     response
 }
 
-fn show_items(ui: &mut egui::Ui, app: &AsterApp, state: &mut SalesState) {
+fn show_items(ui: &mut egui::Ui, app: &mut AsterApp, state: &mut SalesState) {
     let count = state.item_count();
     let subtitle = match count {
         0 => "Search below to add the first item.".to_owned(),
@@ -1827,10 +1790,36 @@ fn show_items(ui: &mut egui::Ui, app: &AsterApp, state: &mut SalesState) {
         let name = copy.name.clone();
 
         state.removed = Some((position, copy));
-        state.notify(ToastKind::Info, format!("{name} removed."), now);
-        if let Some(toast) = state.toast.as_mut() {
-            toast.undo = true;
-        }
+        state.undo_available_until = Some(now + 5.0);
+        app.notification_center
+            .info_toast(format!("{name} removed."));
+        ui.ctx().request_repaint();
+    }
+
+    // Undo banner for a recently removed line (shown for 5 seconds).
+    let undo_expired = state
+        .undo_available_until
+        .map_or(true, |expires_at| now >= expires_at);
+    if undo_expired {
+        state.removed = None;
+        state.undo_available_until = None;
+    } else if let Some((_position, line)) = state.removed.clone() {
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new(format!("{} removed.", line.name))
+                    .size(T_SMALL)
+                    .color(MUTED),
+            );
+            if button(ui, "Undo", ButtonKind::Ghost, Vec2::new(0.0, 28.0), true).clicked() {
+                if let Some((pos, mut removed_line)) = state.removed.take() {
+                    removed_line.added_at = now;
+                    let insert_pos = pos.min(state.lines.len());
+                    state.lines.insert(insert_pos, removed_line);
+                }
+                state.undo_available_until = None;
+                ui.ctx().request_repaint();
+            }
+        });
         ui.ctx().request_repaint();
     }
 }
@@ -2030,26 +2019,41 @@ fn show_dock(ui: &mut egui::Ui, app: &mut AsterApp, state: &mut SalesState) {
                                         invoice: detail,
                                     },
                                 );
-                                app.profile_message.clear();
-                                state.notify(
-                                    ToastKind::Success,
-                                    format!("Invoice {invoice_no} posted. Generating documents…"),
-                                    now,
-                                );
+                                if let Some(db) = app.db.as_ref() {
+                                    let event_key =
+                                        format!("sales_invoice_posted:{}:{}", state.year, invoice_id);
+                                    if let Err(error) = db.create_notification(
+                                        &app.current_user,
+                                        "sales_invoice_posted",
+                                        "Sales Invoice Posted",
+                                        &format!("Sales invoice {invoice_no} posted successfully."),
+                                        Some("sales_invoice"),
+                                        Some(invoice_id),
+                                        Some(state.year),
+                                        Some(&event_key),
+                                    ) {
+                                        crate::logging::log_message(
+                                            "ERROR",
+                                            &format!(
+                                                "Could not create sales invoice notification: {error}"
+                                            ),
+                                        );
+                                    }
+                                    app.notification_center
+                                        .refresh(app.db.as_ref(), &app.current_user);
+                                }
+                                app.notification_center.success_toast(format!(
+                                    "Invoice {invoice_no} posted. Generating documents…"
+                                ));
                             }
                             Err(error) => {
-                                app.profile_message = format!(
-                                    "Invoice {invoice_no} was posted, but its document snapshot could not be loaded: {error}"
-                                );
-                                state.notify(
-                                    ToastKind::Error,
-                                    format!("Invoice {invoice_no} posted, but document generation could not start."),
-                                    now,
-                                );
+                                app.notification_center.error_toast(format!(
+                                    "Invoice {invoice_no} posted, but document generation could not start: {error}"
+                                ));
                             }
                         }
                     }
-                    Err(error) => state.notify(ToastKind::Error, error, now),
+                    Err(error) => app.notification_center.error_toast(error),
                 }
             }
 
@@ -2069,7 +2073,8 @@ fn show_dock(ui: &mut egui::Ui, app: &mut AsterApp, state: &mut SalesState) {
                 );
                 if ui.button("Retry document export").clicked() {
                     app.invoice_export.retry();
-                    app.profile_message = "Retrying invoice document generation…".to_owned();
+                    app.notification_center
+                        .info_toast("Retrying invoice document generation…");
                 }
             }
 
@@ -2128,101 +2133,14 @@ fn show_dock(ui: &mut egui::Ui, app: &mut AsterApp, state: &mut SalesState) {
         });
 }
 
-fn show_toast(ctx: &egui::Context, state: &mut SalesState) {
-    let Some(toast) = state.toast.clone() else {
-        return;
-    };
-
-    let now = ctx.input(|i| i.time);
-    let lifetime = match toast.kind {
-        ToastKind::Success => Some(8.0),
-        ToastKind::Info => Some(5.0),
-        ToastKind::Error => None, // stays until dismissed
-    };
-
-    if let Some(life) = lifetime {
-        let left = life - (now - toast.at);
-        if left <= 0.0 {
-            state.toast = None;
-            return;
-        }
-        ctx.request_repaint_after(std::time::Duration::from_secs_f64(left));
-    }
-
-    let t = progress(ctx, toast.at, 0.25);
-    let accent = match toast.kind {
-        ToastKind::Success => GREEN,
-        ToastKind::Info => PURPLE,
-        ToastKind::Error => RED,
-    };
-
-    let mut dismiss = false;
-    let mut undo = false;
-
-    egui::Area::new(Id::new("sales_toast"))
-        .order(egui::Order::Foreground)
-        .anchor(
-            Align2::CENTER_BOTTOM,
-            Vec2::new(0.0, -20.0 + (1.0 - t) * 16.0),
-        )
-        .show(ctx, |ui| {
-            ui.set_opacity(t);
-            egui::Frame::new()
-                .fill(Color32::WHITE)
-                .stroke(Stroke::new(1.5_f32, accent))
-                .corner_radius(10.0)
-                .shadow(Shadow {
-                    offset: [0, 6],
-                    blur: 20,
-                    spread: 0,
-                    color: Color32::from_black_alpha(30),
-                })
-                .inner_margin(Margin::symmetric(14, 8))
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new("●").size(11.0).color(accent));
-                        ui.label(RichText::new(&toast.text).size(T_BODY).color(INK));
-                        if toast.undo
-                            && button(ui, "Undo", ButtonKind::Ghost, Vec2::new(0.0, 28.0), true)
-                                .clicked()
-                        {
-                            undo = true;
-                        }
-                        if button(ui, "×", ButtonKind::Ghost, Vec2::splat(28.0), true).clicked() {
-                            dismiss = true;
-                        }
-                    });
-                });
-        });
-
-    if undo {
-        if let Some((position, mut line)) = state.removed.take() {
-            state
-                .lines
-                .retain(|l| !(l.product_id == line.product_id && l.removing_at.is_some()));
-            if !state.lines.iter().any(|l| l.product_id == line.product_id) {
-                line.added_at = now;
-                let position = position.min(state.lines.len());
-                state.lines.insert(position, line);
-            }
-        }
-        dismiss = true;
-        ctx.request_repaint();
-    }
-
-    if dismiss {
-        state.toast = None;
-    }
-}
-
 // ---------------------------------------------------------------------------
 // Page
 // ---------------------------------------------------------------------------
 
-fn main_column(ui: &mut egui::Ui, app: &AsterApp, state: &mut SalesState, entered: f64) {
-    card(ui, entered, 0, |ui| show_customer(ui, app, state));
-    card(ui, entered, 1, |ui| show_items(ui, app, state));
-    card(ui, entered, 2, |ui| {
+fn main_column(ui: &mut egui::Ui, app: &mut AsterApp, state: &mut SalesState) {
+    card(ui, |ui| show_customer(ui, app, state));
+    card(ui, |ui| show_items(ui, app, state));
+    card(ui, |ui| {
         section_title(ui, "Notes", "Optional. Delivery instructions or remarks.");
         ui.add(
             egui::TextEdit::multiline(&mut state.notes)
@@ -2246,15 +2164,11 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
 
         if state.year != app.selected_year {
             state.reset(&working_date_indian(&app.date_text), app.selected_year);
-            state.entered_at = None;
         }
 
         if state.invoice_date.is_empty() {
             state.invoice_date = working_date_indian(&app.date_text);
         }
-
-        let now = ui.input(|i| i.time);
-        let entered = *state.entered_at.get_or_insert(now);
 
         ui.scope(|ui| {
             apply_field_style(ui);
@@ -2286,8 +2200,7 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
                     .auto_shrink([false, false])
                     .show(&mut left_ui, |ui| {
                         ui.set_width(ui.available_width() - 8.0);
-                        main_column(ui, app, &mut state, entered);
-                        ui.add_space(60.0); // room for the toast
+                        main_column(ui, app, &mut state);
                     });
 
                 let upper = Rect::from_min_size(
@@ -2300,8 +2213,8 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
                     .auto_shrink([false, false])
                     .show(&mut upper_ui, |ui| {
                         ui.set_width(ui.available_width() - 8.0);
-                        card(ui, entered, 1, |ui| show_summary(ui, &mut state));
-                        card(ui, entered, 2, |ui| show_payment(ui, &mut state));
+                        card(ui, |ui| show_summary(ui, &mut state));
+                        card(ui, |ui| show_payment(ui, &mut state));
                     });
 
                 let dock = Rect::from_min_max(
@@ -2328,16 +2241,13 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width() - 8.0);
-                        main_column(ui, app, &mut state, entered);
-                        card(ui, entered, 3, |ui| show_summary(ui, &mut state));
-                        card(ui, entered, 4, |ui| show_payment(ui, &mut state));
+                        main_column(ui, app, &mut state);
+                        card(ui, |ui| show_summary(ui, &mut state));
+                        card(ui, |ui| show_payment(ui, &mut state));
                         show_dock(ui, app, &mut state);
-                        ui.add_space(60.0);
                     });
             }
         });
-
-        show_toast(ui.ctx(), &mut state);
 
         ui.ctx().data_mut(|data| {
             data.insert_temp(id, state);

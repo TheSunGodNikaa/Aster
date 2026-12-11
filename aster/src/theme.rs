@@ -1,4 +1,4 @@
-use eframe::egui::{self, Color32, CornerRadius, Pos2, Rect, Stroke, Ui, Vec2};
+﻿use eframe::egui::{self, Color32, CornerRadius, Pos2, Rect, Stroke, Ui, Vec2};
 use std::f32::consts::PI;
 
 // ---------------------------------------------------------------------------------------
@@ -6,7 +6,7 @@ use std::f32::consts::PI;
 //  design.md is the visual spec. This module centralizes tokens and reusable styling.
 //  Limitations: egui does not expose CSS line-height/letter-spacing or native
 //  Apple-continuous-corner (G2) geometry. We approximate continuous corners with a
-//  reusable superellipse-like path and keep hitboxes aligned to the same rect.
+//  reusable superellipse-like path and keep hitboxes aligned to the     same rect.
 // ---------------------------------------------------------------------------------------
 
 /// Global color tokens (light mode). Screens should import from here instead of hardcoding.
@@ -246,19 +246,25 @@ pub(crate) fn smoothstep(t: f32) -> f32 {
 }
 
 /// Page-enter fade/slide used by screens (except dashboard). Respects reduced motion.
+///
+/// The transition restarts whenever this screen was not drawn on the previous frame,
+/// so switching tabs/screens plays it again. Using the cumulative frame counter (rather
+/// than a pass counter) keeps egui's multi-pass layout from restarting it every frame.
 pub(crate) fn page_fade_in(
     ui: &mut egui::Ui,
     id_salt: &str,
     add_content: impl FnOnce(&mut egui::Ui),
 ) {
     let now = ui.input(|i| i.time);
-    let pass = ui.ctx().cumulative_pass_nr();
+    let frame = ui.ctx().cumulative_frame_nr();
     let id = egui::Id::new(("aster_page_fade", id_salt));
-    let start = match ui.ctx().data(|d| d.get_temp::<(f64, u64)>(id)) {
-        Some((s, p)) if pass <= p + 1 => s,
-        _ => now,
-    };
-    ui.ctx().data_mut(|d| d.insert_temp(id, (start, pass)));
+    let (start, last_frame) = ui
+        .ctx()
+        .data(|d| d.get_temp::<(f64, u64)>(id))
+        .unwrap_or((now, 0));
+    let reopened = last_frame == 0 || last_frame + 1 < frame;
+    let start = if reopened { now } else { start };
+    ui.ctx().data_mut(|d| d.insert_temp(id, (start, frame)));
     let reduced = motion::reduced_motion(ui.ctx());
     let dur = motion::enter_secs(ui.ctx()).max(0.001) as f64;
     let t = if reduced {
@@ -762,14 +768,27 @@ pub(crate) fn section_heading_ui(ui: &mut egui::Ui, text: &str) {
 }
 
 /// Dashboard-style refresh action button (icon + label + hover/press + spin animation).
-pub(crate) fn refresh_button(ui: &mut egui::Ui, id_salt: impl std::hash::Hash, label: &str) -> egui::Response {
+pub(crate) fn refresh_button(
+    ui: &mut egui::Ui,
+    id_salt: impl std::hash::Hash,
+    label: &str,
+) -> egui::Response {
     let id = ui.make_persistent_id(("aster_refresh_btn", id_salt));
     let desired = egui::vec2(104.0, 32.0);
     let (rect, resp) = ui.allocate_exact_size(desired, egui::Sense::click());
     let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-    let hover = ui.ctx().animate_bool_with_time(id.with("hover"), resp.hovered(), anim(ui.ctx()).max(0.01));
-    let press = ui.ctx().animate_bool_with_time(id.with("press"), resp.is_pointer_button_down_on(), anim(ui.ctx()).max(0.01));
-    let spin_start = ui.ctx().data(|d| d.get_temp::<f64>(id.with("spin"))).unwrap_or(-100.0);
+    let hover =
+        ui.ctx()
+            .animate_bool_with_time(id.with("hover"), resp.hovered(), anim(ui.ctx()).max(0.01));
+    let press = ui.ctx().animate_bool_with_time(
+        id.with("press"),
+        resp.is_pointer_button_down_on(),
+        anim(ui.ctx()).max(0.01),
+    );
+    let spin_start = ui
+        .ctx()
+        .data(|d| d.get_temp::<f64>(id.with("spin")))
+        .unwrap_or(-100.0);
     let now = ui.input(|i| i.time);
     let sp = ((now - spin_start) / 0.7) as f32;
     let angle = if sp < 1.0 {
@@ -783,20 +802,38 @@ pub(crate) fn refresh_button(ui: &mut egui::Ui, id_salt: impl std::hash::Hash, l
         ui.ctx().request_repaint();
     }
     let fill = lerp_color(color::SURFACE_LOW, color::SURFACE_HIGH, hover);
-    let stroke = egui::Stroke::new(1.0, lerp_color(color::OUTLINE_VARIANT, color::PRIMARY_SOFT, hover));
+    let stroke = egui::Stroke::new(
+        1.0_f32,
+        lerp_color(color::OUTLINE_VARIANT, color::PRIMARY_SOFT, hover),
+    );
     let p = ui.painter().with_clip_rect(rect);
     let rr = 8.0;
     p.rect_filled(rect, rr, fill);
     p.rect_stroke(rect, rr, stroke, egui::StrokeKind::Inside);
     let icon_c = egui::pos2(rect.left() + 18.0, rect.center().y);
-    let text_c = egui::pos2(rect.left() + 56.0, rect.center().y + if press > 0.5 { 0.5 } else { 0.0 });
+    let text_c = egui::pos2(
+        rect.left() + 56.0,
+        rect.center().y + if press > 0.5 { 0.5 } else { 0.0 },
+    );
     paint_refresh_icon(&p, icon_c, 14.0, color::PRIMARY, angle);
-    p.text(text_c, egui::Align2::CENTER_CENTER, label, label_font(12.5), color::ON_SURFACE);
+    p.text(
+        text_c,
+        egui::Align2::CENTER_CENTER,
+        label,
+        label_font(12.5),
+        color::ON_SURFACE,
+    );
     resp
 }
 
-pub(crate) fn paint_refresh_icon(p: &egui::Painter, c: egui::Pos2, s: f32, color: Color32, spin: f32) {
-    let st = egui::Stroke::new(1.6, color);
+pub(crate) fn paint_refresh_icon(
+    p: &egui::Painter,
+    c: egui::Pos2,
+    s: f32,
+    color: Color32,
+    spin: f32,
+) {
+    let st = egui::Stroke::new(1.6_f32, color);
     let rad = s * 0.36;
     let start = -0.6 + spin;
     let sweep = std::f32::consts::TAU * 0.78;
@@ -812,7 +849,11 @@ pub(crate) fn paint_refresh_icon(p: &egui::Painter, c: egui::Pos2, s: f32, color
     let tangent = egui::vec2(-a.sin(), a.cos());
     let normal = egui::vec2(a.cos(), a.sin());
     let tip = end + tangent * 3.5;
-    p.add(egui::Shape::convex_polygon(vec![tip, end + normal * 3.0, end - normal * 3.0], color, egui::Stroke::NONE));
+    p.add(egui::Shape::convex_polygon(
+        vec![tip, end + normal * 3.0, end - normal * 3.0],
+        color,
+        egui::Stroke::NONE,
+    ));
 }
 
 pub(crate) fn label_ui(ui: &mut egui::Ui, text: &str) {

@@ -2,37 +2,62 @@
 
 > **Project:** ASTER Medical Wholesale Billing ERP\
 > **Stack:** Rust + `egui`/`eframe` + SQLite (`rusqlite`)\
-> **Last updated:** 2026-10-26 (Stock screen and inventory filters update)\
+> **Last updated:** 2026-12-11 (full working-tree audit; Notification Centre,
+> invoice export/PDF viewer, backup & restore, and App Updater milestone)\
 > **Purpose:** Track completed work, current status, planned phases, and
 > module responsibilities.
 >
-> **Status convention:** `[x]` confirmed by project details/screenshots;
-> `[~]` partially implemented or visible but not yet verified; `[ ]`
-> planned/not yet confirmed.\
-> This document reflects the progress reported so far. A checkbox does
-> not claim hidden persistence or business logic works unless it has
-> been tested.
+> **Status convention:** `[x]` implemented and sufficiently confirmed;
+> `[~]` partially implemented or present but not sufficiently verified;
+> `[ ]` planned, missing, or not yet confirmed.\
+> This document distinguishes (1) confirmed by current source inspection,
+> (2) previously reported as working by the user, (3) actually
+> runtime-tested where evidence exists, and (4) still requiring
+> verification. A checkbox does not claim hidden persistence or business
+> logic works unless it has been tested. The 2026-12-11 audit was
+> read-only: no `cargo build/check/test/run` was performed for it.
+>
+> **Audit basis:** live working tree at `Aster/` (code in `Aster/aster/`),
+> inspected 2026-12-11. Git HEAD is `1cf3304` (2026-12-08, "OC: looking
+> good"); the working tree is **dirty** --- 20 modified files plus
+> untracked `aster/src/notifications/` and `aster/exports/` (review
+> before committing). Earlier dated updates at the end of this file are
+> retained as history; where they describe a then-current status, the
+> December 2026 sections above them supersede it.
 
 ------------------------------------------------------------------------
 
 ## 1. Project Principles
 
 -   [x] Build a fresh ASTER application rather than importing legacy MDB
-    records.
+    records (`resource/` MDB/docx files remain references only).
 -   [x] Use Rust and native `egui`/`eframe` for a lightweight Windows
     desktop application.
 -   [x] Use SQLite through `rusqlite` with the `bundled` feature; no
     separate SQLite server is required.
 -   [x] Keep the current native OS window decorations.
--   [x] Use Git and the remote `origin/main` for source history.
--   [ ] Confirm automated backup and database restore procedures.
--   [ ] Confirm all business calculations and database operations with
-    automated tests.
+-   [x] Use Git and branch `main` for source history (see §6 for the
+    current uncommitted state).
+-   [x] Backup and restore procedures implemented and **user-confirmed
+    working very well** (see §4.10 / Phase 9A). Edge cases (corrupt
+    archive, interrupted restore, multiple instances) remain `[ ]`
+    unverified.
+-   [~] Confirm all business calculations and database operations with
+    automated tests. Eight unit tests exist (seven in `database.rs`:
+    invoice rounding, GST state/split, GSTIN-state match, DB/year
+    initialisation, duplicate-year rejection, per-year company-settings
+    scoping, invalid-year rejection; one in `pdf_viewer.rs`:
+    `parse_range`). No integration/end-to-end tests were found.
 -   [x] Record final-release requirement: ASTER business data must live
     inside the chosen ASTER application folder, not permanently depend
     on `%LOCALAPPDATA%`. Implementation is deferred until packaging so
     the current working development database paths are not changed
     prematurely.
+-   [ ] Final-release data layout is **not** yet implemented --- current
+    paths are split: databases/logs under
+    `%LOCALAPPDATA%\Aster\...`, remembered usernames under
+    `%APPDATA%\ASTER\users.txt`, and generated invoice files beside the
+    executable (see Phase 10).
 
 ## 2. Environment and Toolchain
 
@@ -40,167 +65,299 @@
 -   [x] GNU Rust toolchain installed: `stable-x86_64-pc-windows-gnu`.
 -   [x] GNU toolchain set as default, according to user report.
 -   [x] `eframe`/`egui` dependency compilation check succeeded with the
-    GNU toolchain.
+    GNU toolchain (user report).
 -   [x] Native desktop UI launched successfully with the GNU toolchain,
     according to user report.
--   [x] Git repository connected to `origin/main`; the reported branch
-    was up to date with the remote.
+-   [x] Git repository on branch `main` (see §6).
 -   [x] Visual Studio Build Tools avoided due to limited disk space.
 -   [x] `cargo fmt` completed successfully after formatting the changed
     Rust files (user report, 2026-10-20).
--   [x] `cargo check` passed on the current project state (user report,
-    2026-10-20).
--   [x] `cargo test` passed on the current project state (user report,
-    2026-10-20); see Phase 2 for the database tests added in
+-   [x] `cargo check` passed on the project state at that time (user
+    report, 2026-10-20).
+-   [x] `cargo test` passed on the project state at that time (user
+    report, 2026-10-20); see Phase 2 for the database tests in
     `database.rs`.
--   [ ] Confirm a clean `cargo run` after the database foundation
-    change.
+-   [ ] Re-run `cargo fmt`, `cargo check`, `cargo test`, and
+    `cargo run` against the **current dirty working tree** (the
+    Notification Centre, dashboard rewrite and other uncommitted
+    changes have not been build-verified by this audit).
 -   [ ] Run `cargo clippy` on the current project state.
 -   [ ] Document exact Rust toolchain and build commands in the project
-    README/DEVELOPMENT guide.
+    README/DEVELOPMENT guide (`README.md` still describes the database
+    as empty of business records and predates most features below).
 
 ## 3. Dependencies Confirmed in `aster/Cargo.toml`
 
+Inspected 2026-12-11 (`aster/Cargo.toml`; package `aster`, version
+`0.1.0`, edition `2024`). Usage was checked against `aster/src/`.
+
 -   [x] `eframe = "0.33"` --- native application framework.
 -   [x] `egui = "0.33"` --- immediate-mode UI.
--   [x] `image = "0.25.10"` with PNG support --- image asset loading.
--   [x] `argon2 = "0.5"` --- password hashing dependency.
--   [x] `password-hash = "0.5"` with `getrandom` --- password-hash
-    support.
--   [x] `rusqlite = "0.38"` with `bundled` --- SQLite integration and
-    bundled SQLite library.
--   [x] `keyring = "3"` --- OS credential-store integration dependency.
+-   [x] `image = "0.25.10"` (PNG only) --- background/logo/icon loading
+    (`app.rs`, `main.rs`).
+-   [x] `hayro = "0.9.0"` --- PDF rendering in the in-app invoice viewer
+    (`invoice_export/pdf_viewer.rs` render workers).
+-   [x] `argon2 = "0.5"` + `password-hash = "0.5"` (`getrandom`) ---
+    Argon2 password hashing in `database.rs`
+    (`create_admin`, `verify_user`, `change_password`).
+-   [x] `keyring = "3"` --- Windows Credential Manager integration,
+    actually used in `src/screens/login.rs`
+    (`credentials::{get,set,delete}` with read-back verification on
+    save; service name `"ASTER Billing"`, username normalised to
+    lowercase).
+-   [x] `rusqlite = "0.38"` with `bundled` and `backup` --- SQLite,
+    bundled library, and the online-backup snapshot API used by
+    backup/restore.
+-   [x] `zip = "6"` (deflate) --- `.asterbackup` archives
+    (`database.rs`) and invoice XLSX template rewriting
+    (`invoice_export/xlsx_template.rs`).
+-   [x] `num-format = "0.4"` --- Indian-grouped INR formatting
+    (`src/utils/currency.rs::format_inr`, used by Accounts).
+-   [x] `rfd = "0.15"` --- native save/open dialogs for backup/restore
+    (`src/screens/settings.rs`).
+-   [~] `egui-notify = "=0.21.0"` --- declared (uncommitted change) but
+    **no usage found** in `src/`; toasts are implemented natively in
+    `src/notifications/mod.rs`. Decide whether to remove the dependency
+    or adopt it; do not assume it provides the current toasts.
+-   [~] `regex = "1"`, `serde = "1"`, `serde_json = "1"` --- declared
+    but no usage found in `src/` during this audit. In particular,
+    application preferences are **not** persisted with serde (see
+    Phase 9A). Verify/remove, or wire up deliberately.
+-   [ ] `self_update` --- **not** present in `Cargo.toml`/`Cargo.lock`
+    and no updater code exists. It is the **selected crate for the next
+    major milestone** (Windows App Updater, Phase 11); compatibility
+    and final integration still need verification. Do not add it as
+    part of a documentation update.
 -   [ ] Verify each dependency is actually used correctly in runtime
-    code.
--   [ ] Confirm `Cargo.lock` is committed after reviewing the staged
-    changes.
+    code (see the three `[~]` items above).
+-   [ ] Commit `Cargo.lock` together with the reviewed working-tree
+    changes (it is currently modified but uncommitted).
 
 ## 4. Application Flow and UI
 
 ### 4.1 Date and Financial-Year Selection
 
 Module: `src/screens/year_date.rs`; supporting date module:
-`src/date.rs`.
+`src/date.rs` (Win32 `GetLocalTime` on Windows).
 
 -   [x] A working-period selection screen is visible.
 -   [x] Financial years are displayed as selectable options.
--   [x] Current financial year shown in the screenshot: `2026–2027`.
--   [x] Working date is displayed in `DD/MM/YYYY` format in the
-    screenshot.
--   [x] Calendar navigation and date selection UI are visible.
--   [x] A "Today" control is visible.
+-   [x] Working date is displayed in `DD/MM/YYYY` format; a calendar
+    picker with month navigation and a "Today" control is implemented.
 -   [x] UI states the financial year runs from 1 April to 31 March.
--   [x] Continue action leads to the sign-in screen, as shown.
--   [ ] Verify date input validation and boundary handling in code.
--   [ ] Verify a selected date must fall within the selected financial
-    year.
--   [ ] Verify financial-year selection is saved and restored
-    appropriately.
--   [ ] Verify adding the next financial year does not create duplicates
-    or invalid ranges.
+-   [x] Continue action leads to the sign-in screen.
+-   [x] Source-verified: date input is validated against the selected
+    financial year (`in_fy`, `parse_ymd`, `try_continue` rejects
+    out-of-year dates with "This date is outside the financial
+    year."); calendar days outside the year are disabled.
+-   [x] Source-verified: creating a financial year rejects duplicates
+    and out-of-range years (`create_financial_year`,
+    `validate_financial_year`), refuses to register over an existing
+    unregistered data folder, and **carries forward** company settings,
+    manufacturers, units, customers, suppliers, products, supplier
+    links and batches from the previous year, folding prior outstanding
+    balances into opening balances (`carry_forward_year`).
+-   [x] Financial-year deletion implemented (2026-11-02, still in
+    source): per-row delete button with confirmation dialog; current
+    year and last-remaining-year deletion are prevented in both UI and
+    database; a full backup ZIP is created first, the year folder is
+    archived under `data/deleted\` (never permanently deleted), the
+    registry row is removed, and the folder is restored if registry
+    deletion fails (`delete_financial_year`).
+-   [ ] Runtime-verify date boundaries, duplicate-year creation,
+    carry-forward balances, and deletion/archive behaviour with
+    representative data (regression, see §8).
 
 ### 4.2 Sign-In Screen
 
-Module: `src/screens/login.rs`.
+Module: `src/screens/login.rs`; stages in `src/app.rs`
+(`SelectYearAndDate` → `FirstRunSetup`/`Login` → `Main`).
 
--   [x] A sign-in screen is visible.
--   [x] Username field is displayed.
--   [x] Password field is displayed with a visibility-toggle control.
--   [x] "Remember my password on this PC" option is visible.
--   [x] Sign-in and Back controls are visible.
+-   [x] A sign-in screen is visible, with username field (with
+    remembered-username suggestions from `%APPDATA%\ASTER\users.txt`),
+    password field with visibility toggle, "remember my password"
+    option, and Sign-in/Back controls.
 -   [x] The screen displays the selected financial year and working
     date.
--   [x] `argon2`, `password-hash`, and `keyring` dependencies are
-    declared.
+-   [x] First-run administrator setup screen exists
+    (`Stage::FirstRunSetup`, `create_admin` refuses a second admin);
+    passwords are Argon2-hashed; there is no default account/password.
+-   [x] Source-verified: "remember password" uses Windows Credential
+    Manager via `keyring` (`credentials::set` reads the entry back
+    after saving; `get` autofills on Windows; `delete` removes stale
+    entries). Non-Windows builds are a no-op stub.
 -   [x] Sign-in was tested successfully after replacing
     `src/database.rs` (user report, 2026-10-20).
--   [x] Database-backed credential verification and password-hash
-    support are implemented in the current database module; full
-    security edge-case review remains open.
--   [ ] Verify "remember password" uses Windows Credential
-    Manager/keyring correctly and only after user consent.
--   [ ] Verify incorrect credentials, empty fields, locked accounts, and
-    sign-out behaviour.
--   [x] Verify first-run administrator creation and recovery process.
+-   [~] Credential edge cases: incorrect/empty credentials and
+    sign-out/session behaviour are handled in code paths, but **no
+    account lockout, attempt limiting, or role/permission model was
+    found** --- `verify_user` returns a bool, the single admin role is
+    hard-coded (`'admin'`), and the profile area hard-codes the label
+    "Administrator". Multi-user administration remains open (Phase 3).
 
 ### 4.3 Main Workspace and Dashboard
 
-Module: `src/screens/workspace.rs`.
+Modules: `src/screens/workspace.rs`, `src/screens/dashboard.rs`.
 
--   [x] Main workspace/dashboard is visible.
--   [x] ASTER branding and user/profile area are visible.
--   [x] Top tab strip is visible with Dashboard selected.
--   [x] Sidebar navigation is visible.
--   [x] Sidebar sections shown: Workspace, Masters, Transactions,
-    Accounts & Reports, System.
--   [x] Navigation entries shown: Overview, Company settings, Customers,
-    Suppliers, Products/Medicines, Purchase, Sales invoice, Stock,
-    Accounts, Reports, Settings.
--   [x] Dashboard summary cards are visible: Today's sales, Stock
-    alerts, Receivables, Expiring batches.
--   [x] Recent activity panel is visible.
--   [x] Quick actions are visible: New sales invoice, Record purchase,
-    Add product, Check stock, Open reports.
--   [x] Status bar displays "Database connected" and the selected
-    financial year/date in the screenshot.
--   [x] Company Settings, Customers, Suppliers, Products/Medicines, Purchase, and Sales Invoice are routed to dedicated screen modules.
--   [x] Stock is now routed to a dedicated stock overview screen.
--   [x] Company Settings, Customers, Suppliers, Products/Medicines, Purchase, Sales Invoice, and Stock are routed to dedicated screen modules.
--   ~~[~] Accounts, Reports, and System Settings remain navigation entries without confirmed dedicated functional implementations.~~ (Superseded 2026-11-02: Accounts and Reports are implemented; System Settings remains pending.)
--   [ ] Verify tab switching, closing tabs, duplicate-tab prevention, and unsaved-change warnings.
--   [ ] Verify tab switching, closing tabs, duplicate-tab prevention,
-    and unsaved-change warnings.
--   [~] Dashboard cards and recent activity UI are present; the supplied source shows placeholder-style values (for example, em-dash metrics), so database-backed dashboard aggregation is not confirmed.
--   [ ] Verify the "Database connected" status is based on an actual
-    successful connection and query.
+-   [x] Main workspace is visible with ASTER branding, collapsible
+    sidebar, top tab strip, header profile button, status bar, and a
+    header notification bell (see §4.9).
+-   [x] Sidebar sections: Workspace, Masters, Transactions,
+    Accounts & Reports, System. Entries: Overview (Dashboard), Company
+    settings, Customers, Suppliers, Products/Medicines, Purchase,
+    Sales invoice, Stock, Invoices, Accounts, Reports, Settings.
+-   [x] All entries route to dedicated screen modules, including
+    Stock, the invoice/payment register (`src/screens/invoices.rs`),
+    Accounts, Reports, and System Settings (`src/screens/settings.rs`).
+    ~~The October claim that Stock/Accounts/Reports/Settings were
+    missing is obsolete.~~
+-   [x] Source-verified tab lifecycle: opened pages are tracked
+    (`open_pages`), duplicates are prevented, Dashboard cannot be
+    closed, closing the active tab returns to the previous tab,
+    `Ctrl+W` closes and `Ctrl+Tab` cycles tabs. Several master screens
+    guard unsaved edits (`dirty`/`is_dirty` checks with discard
+    confirmation in customer/supplier/product/company screens).
+-   [x] Dashboard is database-driven (supersedes the October
+    "placeholder values" note): `load_dashboard` queries the selected
+    year database directly for today/period sales and GST, invoice
+    counts, receivables and aged receivables, stock value, low/out-of-
+    stock counts, expiring/expired batches, daily and 6-month sales
+    vs purchases charts, payment-mode mix, top products, recent
+    activity feed and a stock watch list. Today / 7 days / 30 days
+    period switching is implemented. (Note: `Database::dashboard_snapshot`
+    in `database.rs` is a second, currently **uncalled** aggregation
+    API --- deduplicate or remove deliberately.)
+-   [~] The status bar shows "Database connected" based only on
+    `self.db.is_some()`, not on a live query --- a successful query is
+    not re-verified for display purposes.
+-   [ ] Verify window behaviour at minimum size (1100×680), scaling,
+    and tab behaviour at runtime on the current working tree.
 
-## 5. Source Modules in the Uploaded `screens.zip`
+### 4.9 Notification Centre
+
+Modules: `src/notifications/mod.rs` (in-memory centre + custom egui
+toasts), `src/database.rs` (persistence), header bell/popover in
+`src/screens/workspace.rs`. Implemented in the current uncommitted
+working tree; panel styling was refined and accepted by the user.
+
+-   [x] Persistent notifications are stored in the **global** database
+    (`notifications` table, global schema v3), so history is retained
+    across financial years. Columns include recipient, event type,
+    title, message, optional reference type/id, financial year,
+    `event_key`, `created_at`, `is_read`/`read_at`.
+-   [x] Deduplication: unique partial index on
+    `(recipient, event_key)`; `create_notification` inserts with
+    `ON CONFLICT ... DO NOTHING`.
+-   [x] Header bell with unread-count badge (`9+` cap); animated
+    popover (240 ms eased fade/slide, outside-click and × close,
+    reduced-motion aware); per-item "Mark read", header "Mark all
+    read", unread highlighting, empty state, accent colour by event
+    type, list limited to the latest 50 for the current user.
+-   [x] Centralised toasts: success/info/warning/error with custom
+    egui rendering (gradient fill, shadow, border, icon, animated
+    in/out, reduced-motion respected; 4 s / 4 s / 5 s / 6 s
+    durations). Used across login errors, company/product/supplier
+    saves, profile/password changes, invoice document generation,
+    backup/restore/database-check results, purchase/sales/payment
+    outcomes. (This is **not** the `egui-notify` crate --- see §3.)
+-   [x] Persistent notification on successful **sales invoice**
+    posting (`sales_invoice_posted:{year}:{invoice_id}`) and on
+    successful **purchase** posting
+    (`purchase_invoice_posted:{year}:{purchase_id}`), each created
+    **after** the financial-year transaction commits. A notification
+    failure is only logged (`logging::log_message`) and does not
+    incorrectly report the business operation as failed.
+-   [~] Payment recording: a success **toast** is shown when a payment
+    is saved in the invoice register (`invoices.rs`), but **no
+    persistent notification is created for payments** in the current
+    source (only the two `create_notification` call sites above
+    exist). Add one deliberately, or correct the roadmap claim.
+-   [~] Sales-posting notification is created inside the same branch
+    that loads the invoice detail for document export; if that load
+    fails, the user gets an error toast about document generation and
+    the persistent notification is skipped (the invoice itself is
+    already posted). Verify this ordering intentionally.
+
+## 5. Source Modules in the Live Working Tree
+
+Inspected 2026-12-11. Line counts are approximate, from the working
+tree. **Evidence rule:** source presence does not prove runtime
+correctness; items still need targeted testing unless a user-reported
+test is explicitly noted.
 
 | Module/file | Current status from source inspection | Responsibilities / gaps |
 |---|---|---|
-| `src/database.rs` | Updated; contains schema migrations and master/transaction APIs | Global user/year registry; year-scoped company, customer, supplier, manufacturer, unit, product, purchase, batch, stock movement, sales invoice, batch allocation and payment tables. Purchase/sales posting methods exist. Stock query APIs, account ledgers/receipts/payments, report queries, and system-preference APIs are not present in the inspected method list. |
-| `src/screens/mod.rs` | Updated | Declares Company Settings, Customer Master, Supplier Master, Product Master, Purchase Entry and Sales Invoice modules. |
-| `src/screens/company_settings.rs` | Implemented screen | Company legal/trade details, GST/drug licences, address/contact, invoice prefix and bank details; uses database load/save methods. Restart/year-switch persistence still needs runtime verification. |
-| `src/screens/customer_master.rs` | Implemented screen | Customer list/search and editor; database supports create/update and active/inactive status. Test cases remain outstanding. |
-| `src/screens/supplier_master.rs` | Implemented screen | Supplier details, list/editor, manufacturer and product relationships; database supports save/update, supplier relationships and active/inactive status. Test cases remain outstanding. |
-| `src/screens/product_master.rs` | Implemented screen | Product list/search, manufacturer/unit selectors, edit and active/inactive actions; database supports product CRUD and dropdown data. Test cases and visual consistency review remain. |
-| `src/screens/purchase_entry.rs` | Implemented entry/posting screen | Purchase draft UI and posting call; database posting writes purchase document/items, batches, stock quantities and stock-movement records. Runtime acceptance tests and purchase history/return workflow remain. |
-| `src/screens/sales_invoice.rs` | Implemented invoice entry/posting screen | Customer/product selection, invoice lines/totals and posting; date helper converts Indian `DD/MM/YYYY` input to validated ISO date. Database posting saves invoice/items, allocates and deducts batch stock, records stock movements and received payment. Invoice history, preview, print/PDF and returns are not confirmed implemented. |
-| `src/screens/stock.rs` | Implemented stock overview screen; latest code was reported working before filter restoration | Loads batch records through `db.stock_batches(year, search)`, aggregates stock by product, shows product count/on-hand quantity/stock valuation, supports product selection and a batch detail panel with expiry, free quantity, MRP and sale rate. All/Low/Expiring/Expired/Out-of-stock filters have now been restored in the current source. Column sorting and stock movement history are not implemented/confirmed. Re-run `cargo check` after the latest filter edits. |
-| `src/screens/workspace.rs` | Updated routing and workspace | Sidebar includes Stock, Accounts, Reports and System Settings. Company, Customer, Supplier, Product, Purchase and Sales screens are routed to dedicated modules. ~~Accounts, Reports and System Settings remain to be implemented;~~ Accounts and Reports are now implemented; System Settings remains pending. Dashboard metrics are not yet confirmed database-driven. |
-| `src/screens/year_date.rs`, `src/screens/login.rs` | Present | Financial-year/date flow and sign-in; continue validation of edge cases and credential persistence. |
-| `src/app.rs`, `src/date.rs`, `src/theme.rs`, `src/logging.rs`, `src/main.rs` | Expected project modules; not included in this ZIP | Their latest exact contents could not be reviewed from this archive. |
+| `src/database.rs` (~4,500 lines) | Implemented; global schema v3, year schema v10 | `PRAGMA user_version` + `schema_migrations` migrations. Global: financial years, users, notifications (v3). Year: company settings, manufacturers, units, customers, suppliers, products + supplier links (v2--v3), purchase documents/items, batches, stock movements (v4), sales invoices/items/batches, payments (v5--v6), invoice customer/seller snapshots, free-quantity batches (v7--v10). APIs: year create/delete/carry-forward, company/master CRUD, `post_purchase`, `post_sales_invoice`, `record_sales_payment`, `sales_invoice_detail`, `stock_batches`, `dashboard_snapshot` (uncalled), backup/restore, notifications, 7 unit tests. |
+| `src/main.rs`, `src/app.rs` | Implemented | Entry point, embedded icon, stage machine (year/date → setup/login → main/error), window resize/maximise/centre behaviour, tab/sidebar state, notification/invoice-export/PDF-viewer wiring, session preferences fields. |
+| `src/screens/mod.rs` | Implemented | Declares all screen modules; startup error panel; wallpaper helpers. |
+| `src/screens/year_date.rs` | Implemented | FY/date selection, calendar, Today, in-FY validation, FY creation entry, FY deletion with confirmation. |
+| `src/screens/login.rs` | Implemented | Sign-in, first-run admin setup, remembered usernames, Windows Credential Manager via `keyring`, Argon2 verification via `database.rs`. |
+| `src/screens/workspace.rs` | Implemented | Header/tabs/sidebar/status bar, page routing for all 12 pages + User Preferences, profile button, notification bell/popover, invoice-export polling, PDF viewer host, keyboard shortcuts. |
+| `src/screens/dashboard.rs` | Implemented (rewritten, uncommitted) | DB-driven KPIs/charts/feed/watch-list via its own `load_dashboard` SQL; period selector; `database.rs::dashboard_snapshot` not used. |
+| `src/screens/company_settings.rs` | Implemented screen | Year-scoped company/GST/licence/address/bank/invoice-prefix editing with validation, dirty tracking, Ctrl+S save. |
+| `src/screens/customer_master.rs` | Implemented screen | Customer list/search/editor, active/inactive, dirty guard, state picker. |
+| `src/screens/supplier_master.rs` | Implemented screen | Supplier list/editor, manufacturer and product memberships, active/inactive, dirty/navigation guard. |
+| `src/screens/product_master.rs` | Implemented screen | Product list/search/sort/column chooser, manufacturer/unit pickers, HSN/GST/schedule/barcode/reorder validation incl. duplicate-barcode check, dirty guards. |
+| `src/screens/purchase_entry.rs` | Implemented entry/posting screen | Supplier/product lines, batch/expiry/qty/free-qty/rate/MRP/sale-rate, inline new-product creation, recent-purchases panel; posting is transactional in `database.rs`. Purchase history detail/returns are not implemented (recent list only). |
+| `src/screens/sales_invoice.rs` | Implemented invoice entry/posting screen | Customer/product search, lines with qty/free-qty/rate/discount, overall discount, GST, received/balance/change, DD/MM/YYYY→ISO validation; posts transactionally, then starts background document export and creates the persistent notification. |
+| `src/screens/invoices.rs` | Implemented register screen | Invoice list with filters/statistics, recorded-payment dialog (Cash/UPI/Bank transfer/Cheque), payment-history window, "View invoice" opens the in-app PDF viewer, copy-as-CSV to clipboard. |
+| `src/screens/stock.rs` | Implemented screen | Product-aggregated batches via `db.stock_batches`; search; filters All/Healthy/Low/Expiring-in-90-days/Expired/Out-of-stock; sorting by name/value/quantity/expiry; batch detail panel; valuation/expiry metrics. No movement-history or adjustment UI. |
+| `src/screens/accounts.rs` | Implemented read-only screen | Customer/supplier balances from opening + posted documents (customer received amounts included; **supplier payments are not recorded anywhere**, supplier received is hard-coded 0), credit-limit flags, filters/search/sort, document lists, charts, copy-statement-to-clipboard. Queries run directly on `year_connection`. |
+| `src/screens/reports.rs` | Implemented screen | Six report kinds (Sales, Purchases, Stock, Receivables with ageing, Payments, GST summary by HSN with input-tax-credit view); FY/custom/quarter/month date filters with calendar picker, search, column sorting, pagination, metrics/charts, CSV export to a relative `exports/` folder (UTF-8 BOM). No print/PDF for reports. |
+| `src/screens/settings.rs` | Implemented screen | System Settings: version/FY/year-count/connection tiles, session preferences (compact spacing, tooltips, reduce motion --- **not persisted**), database info, per-year `PRAGMA quick_check`, and Backup & Restore dialogs (see §4.10). |
+| `src/notifications/mod.rs` | Implemented (untracked in git) | `NotificationCenter` (refresh/mark-read over the global DB) plus fully custom animated egui toasts; see §4.9. |
+| `src/invoice_export/mod.rs`, `cgst_sgst.rs`, `igst.rs`, `xlsx_template.rs`, `excel_pdf.rs` | Implemented | Fills bundled XLSX templates (`aster/invoice_templates/cgst_sgst_template.xlsx`, `igst_invoice_final.xlsx`) by editing worksheet XML inside the zip; selects CGST/SGST vs IGST by invoice tax mode; converts XLSX→PDF via Microsoft Excel COM (`ExportAsFixedFormat`) in a background thread with staging + retry; writes `<exe>/<YYYY-YY>/invoices/{xlsx,Pdf}/`. IGST template supports max 15 lines. Requires Excel installed. |
+| `src/invoice_export/pdf_viewer.rs` (~2,400 lines) | Implemented | In-app PDF viewer: `hayro` rendering workers, thumbnails, zoom/fit modes, keyboard shortcuts, print panel with Win32 GDI printing (printer enumeration, A4/A5/Letter, page ranges; `parse_range` unit-tested). |
+| `src/invoice_export/amount_words.rs` | Empty file | Placeholder only; amount-in-words (if needed) is not implemented here. |
+| `src/theme.rs` | Implemented design system | Colour/radius/space tokens, bundled fonts (Instrument Sans, Red Hat Text/Mono), motion/density context, reusable frames/buttons/fields. `set_dark_theme` is defined but never called --- only the light theme is active. |
+| `src/date.rs`, `src/logging.rs`, `src/utils/currency.rs` | Implemented | Local date (Win32), append-only log at `%LOCALAPPDATA%\Aster\logs\aster.log` (no timestamps/rotation), Indian-format INR helper. |
+| Updater (`self_update`) | **Not implemented** | No dependency, module, release config, or installer artefact exists in the repo. Selected crate recorded for Phase 11. |
 
-**Evidence rule:** Source presence and API inspection do not prove runtime correctness. Items marked implemented still need targeted testing unless a user-reported test is explicitly noted.
+### 4.10 Backup and Restore (cross-reference)
+
+Implemented in `database.rs` (`backup_to_path`, `restore_from_path`)
+and exposed in System Settings (`settings.rs`); **user-confirmed
+working very well**. Backup ZIP (`.asterbackup`) contains a
+`ASTER_BACKUP_V1` manifest listing registered years, a global-database
+snapshot and one snapshot per year database, taken with the rusqlite
+backup API into a temp folder. Restore validates the manifest
+(version, duplicate/empty years), extracts and validates the global
+database against the manifest years and each year database against its
+year, writes a **safety backup beside the chosen archive before
+touching live data**, then staged-replaces the databases and refreshes
+the year list in the UI. Financial-year deletion reuses the same
+backup before archiving the year folder. Remaining: corrupt-archive,
+interrupted-restore, multi-instance and clean-machine edge-case tests
+`[ ]`.
 
 ## 6. Git / Current Working State
 
-Latest reported `git status` was run from `D:\PROJECT\ASTER`:
+Inspected 2026-12-11 (read-only; no Git command was run that modifies
+the repository):
 
--   [x] Branch: `main`.
--   [x] Local branch reported up to date with `origin/main`.
--   [x] These six files were staged for commit at the time of the
-    report:
-    -   `aster/Cargo.lock`
-    -   `aster/Cargo.toml`
-    -   `aster/src/date.rs`
-    -   `aster/src/screens/login.rs`
-    -   `aster/src/screens/workspace.rs`
-    -   `aster/src/screens/year_date.rs`
--   [ ] Review staged diff before committing.
--   [ ] Commit the current working milestone with a clear message.
--   [ ] Create the next feature branch after the current work is
-    committed.
--   [ ] Push each reviewed milestone to the remote.
+-   [x] Branch: `main`; HEAD `1cf3304` (2026-12-08, "OC: looking
+    good"). Recent history (Dec 2026) covers the theme/dashboard
+    rewrite, the in-app PDF viewer and print dialog, Excel-COM invoice
+    generation (CGST/SGST and IGST), and the Nov 2026 Accounts/Reports/
+    Stock/UI work.
+-   [ ] The working tree is **uncommitted**: 20 modified files
+    (including `Cargo.toml`/`Cargo.lock`, `database.rs`, `app.rs`,
+    `main.rs`, `theme.rs` and most screens) plus untracked
+    `aster/src/notifications/` and `aster/exports/`. The October
+    staged-file list previously recorded here is obsolete.
+-   [ ] Review the diff, run the verification in §8 item 2, then commit
+    the Notification Centre/dashboard milestone with a clear message
+    before starting the App Updater work.
 
-Suggested review commands:
+Suggested review commands (for the next implementation session, not run
+by this audit):
 
 ``` powershell
-git diff --cached --stat
-git diff --cached
+git diff --stat
+git diff
 ```
 
-Do not reset or discard staged changes without reviewing them.
+Do not reset or discard uncommitted changes without reviewing them.
 
 ## 7. Development Phases
 
@@ -216,165 +373,270 @@ Do not reset or discard staged changes without reviewing them.
 
 ### Phase 1 --- Application Shell and Entry Flow
 
--   [x] Financial-year/date selection UI.
--   [x] Sign-in UI.
--   [x] Main workspace/dashboard UI.
--   [x] Sidebar and navigation categories.
--   [x] Dashboard cards and quick actions.
--   [x] Native window title bar retained.
--   \[\~\] Authentication, date/year selection, and navigation behaviour
-    need code-level verification.
--   [ ] Finish tab lifecycle and screen-routing tests.
--   [ ] Confirm UI behaviour on different window sizes and scaling
-    settings.
+-   [x] Financial-year/date selection UI with in-FY validation.
+-   [x] Sign-in UI and first-run administrator setup.
+-   [x] Main workspace/dashboard UI, sidebar and navigation categories.
+-   [x] Dashboard cards/quick actions now backed by live database
+    queries (`load_dashboard`).
+-   [x] Native window title bar retained; main window maximises on
+    entry, small stages are centred fixed-size windows.
+-   [x] Tab lifecycle implemented in source (open/duplicate-prevention/
+    close, Ctrl+W, Ctrl+Tab) with dirty guards in master screens.
+-   [ ] Confirm UI behaviour on different window sizes/scaling and tab
+    behaviour at runtime on the current tree.
+-   [~] Authentication edge cases (lockout, roles, session) --- see
+    §4.2.
 
-**Phase status:** UI is implemented to the point shown in screenshots;
-functional completeness is not yet verified.
+**Phase status:** UI and navigation implemented and source-verified;
+runtime regression on the uncommitted tree (`cargo check/run`) still
+pending.
 
 ### Phase 2 --- SQLite Foundation
 
--   [x] `rusqlite` dependency declared with `bundled`.
--   [x] Global database is created at
-    `%LOCALAPPDATA%\Aster\aster.sqlite3`.
--   [x] Application data root is created at
-    `%LOCALAPPDATA%\Aster\data\`.
--   [x] Separate SQLite database files are created per financial year at
-    `data\YYYY-YYYY\aster.sqlite3`.
+-   [x] `rusqlite` dependency declared with `bundled` (and `backup`).
+-   [x] Global database at `%LOCALAPPDATA%\Aster\aster.sqlite3`;
+    application data root at `%LOCALAPPDATA%\Aster\data\`; separate
+    database per financial year at `data\YYYY-YYYY\aster.sqlite3`.
 -   [x] Runtime filesystem inspection confirmed the global database,
-    three year databases (`2026-2027`, `2027-2028`, `2028-2029`), and
-    `logs\aster.log` exist (user report, 2026-10-20).
--   [x] Global schema has a version number and migration tracking
-    (`PRAGMA user_version`, `schema_migrations`).
--   [x] Financial-year database has schema-version tracking and metadata
-    identifying its financial-year boundaries.
--   [x] Financial-year creation initializes its separate database and
-    rejects a duplicate year.
--   [x] Financial-year validation rejects out-of-range start years.
--   [x] SQLite connection configuration includes foreign-key
-    enforcement, a 5-second busy timeout, WAL journal mode, and
-    synchronous configuration.
--   [x] Database tests are included for initial database/year creation,
-    separate database creation and duplicate rejection, and invalid
-    financial-year validation.
--   [x] User reports `cargo fmt`, `cargo check`, and `cargo test` all
-    pass after replacing only `src/database.rs` (2026-10-20).
--   [x] User reports sign-in still works after the database module
-    replacement (2026-10-20).
--   [x] No old MDB data was imported as part of this change; legacy
-    files remain design references only.
--   [ ] Verify persistence after closing and reopening the application,
-    including re-opening existing financial-year databases.
--   [ ] Inspect/test rollback and failure behaviour for all multi-step
-    database operations.
--   [ ] Add safe backup and restore procedures.
--   [ ] Add actual business tables to each financial-year database in a
-    later schema migration.
+    year databases, and `logs\aster.log` exist (user report,
+    2026-10-20).
+-   [x] Versioned migrations via `PRAGMA user_version` +
+    `schema_migrations`: global v1 (years/users), v2 (migration
+    tracking), **v3 (notifications)**; year v1 (meta), v2 (masters),
+    v3 (supplier links), v4 (purchases/batches/stock movements),
+    v5 (sales), v6 (payment indexes), v7--v10 (invoice snapshots,
+    free-quantity batches, seller/customer identity snapshots --- v10
+    is column-existence-safe). Newer-than-app schemas are rejected.
+-   [x] Financial-year creation initialises its own database, rejects
+    duplicates/invalid ranges, and carries forward masters + batches +
+    opening balances from the previous year.
+-   [x] Connection config: foreign keys on, 5 s busy timeout, WAL,
+    synchronous setting, `quick_check` verification on
+    initialisation/carry-forward.
+-   [x] Unit tests in `database.rs` for initialisation, separate-year
+    creation/duplicate rejection, invalid years, per-year settings
+    scoping, GST split/state rules, GSTIN-state matching, and
+    whole-rupee invoice rounding (7 tests; 8 with `pdf_viewer`).
+-   [x] No old MDB data was imported; legacy files remain references.
+-   [ ] Verify persistence/rollback behaviour for every multi-step
+    operation (purchase, sales, payment, FY create/delete/carry-forward,
+    restore) with targeted tests.
+-   [x] Safe backup and restore implemented and user-confirmed (see
+    §4.10); receipt of that confirmation is recorded here rather than
+    re-tested by this audit.
+-   [x] Business tables added to each financial-year database via the
+    migrations above.
 
-**Phase status:** Database initialization foundation implemented and
-runtime paths verified. The user confirmed formatting, compilation,
-tests, and sign-in succeed. Business tables and full
-persistence/rollback acceptance tests are still pending.
+**Phase status:** Database foundation complete in source; test
+coverage is unit-level only and rollback/failure-path testing remains.
 
 ### Phase 3 --- Company Setup, Financial Year, and Authentication
 
 -   [x] Financial-year/date UI and sign-in UI exist.
--   [x] Company Settings screen reads and saves year-scoped company details.
--   [x] Database uses Argon2 password hashing for administrator credentials.
--   [~] User/password and remembered-credential edge cases need verification.
--   [ ] Verify company settings survive restart and remain isolated by financial year.
--   [ ] Implement/review role and permission checks, recovery, and audit events.
+-   [x] Company Settings screen reads/saves year-scoped details with
+    validation (GSTIN/state, pincode, phone, email, IFSC).
+-   [x] Argon2 hashing for administrator credentials; first-run setup
+    refuses a second admin; password change exists in User Preferences
+    (`change_password`, with strength/confirmation checks in UI).
+-   [x] Windows Credential Manager (`keyring`) remembers passwords
+    only via the opt-in checkbox, with read-back verification.
+-   [~] No roles/permissions beyond the single hard-coded admin, no
+    lockout/attempt limiting, no user-management screen, no recovery
+    flow beyond first-run setup. Audit events beyond the text log are
+    absent.
+-   [ ] Verify company settings survive restart and remain isolated by
+    financial year at runtime; verify remembered-credential behaviour
+    on a clean Windows account.
 
-**Phase status:** Core UI and company settings persistence API exist; security and restart/year-isolation acceptance tests remain.
+**Phase status:** Core setup/auth implemented; administration,
+recovery and authorisation remain open.
 
 ### Phase 4 --- Master Data
 
 -   [x] Company Settings UI and database save/load methods.
--   [x] Customer Master screen and database create/update/search/status methods.
+-   [x] Customer Master screen and database create/update/search/status
+    methods, with dirty tracking.
 -   [x] Supplier Master screen and database save/search/status methods.
--   [x] Supplier-manufacturer and supplier-product relationship tables/APIs.
--   [x] Product/medicine Master screen and database save/search/status methods.
--   [x] Manufacturer and unit lookup data, HSN, GST, schedule, barcode and reorder-level fields.
--   [~] UI-level validation and database constraints are present in places; exhaustive field/duplicate validation testing remains.
--   [ ] Test create, edit, search, deactivate/reactivate, duplicate handling and reload for all master screens.
--   [ ] Verify master data persists after restart and is scoped to the selected financial year.
--   [ ] Review UI scaling, keyboard navigation, error display and theme consistency.
+-   [x] Supplier--manufacturer and supplier--product relationship
+    tables/APIs and editor membership sections.
+-   [x] Product/medicine Master screen and database save/search/status
+    methods, including manufacturer/unit pickers, column chooser and
+    sorting.
+-   [x] Manufacturer creation API (`create_manufacturer`) used from
+    purchase/supplier flows; unit lookup data seeded per year.
+-   [x] Manufacturer/unit lookup data, HSN, GST, schedule, barcode
+    (with duplicate-barcode validation in the product editor),
+    reorder-level, brand/generic/composition fields.
+-   [~] UI-level validation and database constraints are present;
+    exhaustive field/duplicate validation testing remains.
+-   [ ] Test create/edit/search/deactivate/duplicate/reload for all
+    master screens, including restart persistence and year scoping.
 
-**Phase status:** Company, customer, supplier and product master screens are implemented and routed. Do not mark their end-to-end acceptance complete until tested.
+**Phase status:** All master screens implemented and routed;
+end-to-end acceptance testing remains.
 
 ### Phase 5 --- Purchase and Inventory Foundation
 
--   [x] Purchase Entry screen exists and calls the purchase-posting database method.
--   [x] Schema includes purchase counters/documents/items, batches, stock movements and supplier relationships.
--   [x] Purchase posting writes purchase document and line snapshots, updates batch quantities, and records stock movements in a database transaction.
--   [~] Purchase form includes supplier/product and batch/expiry/quantity/rate/tax-related fields; all edge cases need runtime testing.
--   [ ] Verify atomic rollback on invalid line, database error, and stock/batch update failure.
--   [ ] Implement purchase history/detail, correction/return workflows and supplier invoice duplicate policy.
--   [x] Implement Stock overview UI using `db.stock_batches(year, search)`; aggregate batch data into product rows.
--   [x] Add product count, low-stock count, on-hand quantity, and stock valuation summary metrics.
--   [x] Add selectable product rows and a batch breakdown showing quantity, free quantity, expiry, MRP, and sale rate.
--   [x] Restore filters for All inventory, Low stock, Expiring in 90 days, Expired, and Out of stock.
--   [x] Add date-window helpers for the 90-day expiry filter and expiry labels in the product report.
--   [~] Search, refresh, and the stock overview were reported working; re-run `cargo check` and smoke-test all filters after the latest edits.
--   [ ] Restore/add column sorting controls from the earlier iteration; the supplied older reference contains filters but no sorting implementation.
--   [ ] Add stock movement history and controlled stock adjustments with audited movement records.
--   [ ] Add stock-query and inventory reconciliation tests; reconcile displayed stock against batch and movement records.
+-   [x] Purchase Entry screen exists and calls the purchase-posting
+    database method (`post_purchase`): supplier validation, GST by
+    state pair, integer paise/milli arithmetic, batch/expiry
+    validation (expiry may not precede the purchase date), new-product
+    creation inside the same transaction, all in one `Immediate`
+    transaction updating batches and writing stock movements.
+-   [x] Recent-purchases panel (`recent_purchases`, latest 40).
+-   [x] Schema includes purchase counters/documents/items, batches,
+    stock movements and supplier relationships.
+-   [~] Purchase form edge cases (duplicate supplier invoice policy,
+    corrections) need runtime testing; there is no purchase
+    history/detail screen, correction, or purchase-return workflow.
+-   [ ] Verify atomic rollback on invalid line/DB error; define and
+    implement purchase history/detail, correction/returns, and the
+    supplier-invoice duplicate policy.
+-   [x] Stock overview UI using `db.stock_batches(year, search)`;
+    product-level aggregation, valuation, selectable rows and batch
+    detail (quantity, free quantity, expiry, MRP, sale rate).
+-   [x] Filters restored and extended: All, Healthy, Low stock,
+    Expiring in 90 days, Expired, Out of stock.
+-   [x] **Column sorting implemented**: Name (A--Z), Stock value
+    (high→low), Quantity (lowest first), Expiry (soonest first) ---
+    supersedes the earlier "restore sorting" action.
+-   [ ] Add stock movement history UI and controlled stock adjustments
+    with audited movement records (the `stock_movements` table is
+    written by postings and carry-forward, but no screen reads it).
+-   [ ] Add stock-query/reconciliation tests against batch and
+    movement records.
 
-**Phase status:** Purchase posting and stock/batch ledger foundation exist. A stock overview with product aggregation, batch details, and five filters is implemented in the current working source. Sorting, movement history, adjustment workflow, and end-to-end inventory verification remain open.
+**Phase status:** Purchase posting and stock overview implemented;
+movement history, adjustments, returns and inventory reconciliation
+remain open.
 
 ### Phase 6 --- Sales Invoice and GST
 
--   [x] Sales Invoice entry screen exists and is routed from the workspace.
--   [x] Invoice date UI uses Indian `DD/MM/YYYY`; the local conversion helper validates the date and converts it to ISO `YYYY-MM-DD` for posting.
--   [x] Database schema includes sales counters, invoices, invoice items, batch allocations, and payment records.
--   [x] Sales posting method validates the draft, saves invoice snapshots, allocates/deducts batch stock, records stock movements and records the amount received.
--   [~] The screen shows a successful-posting message and clears the form after success; this is posting confirmation, not proof of print/PDF generation.
--   [ ] Test CGST/SGST versus IGST, discounts, rounding, partial/full receipt, insufficient stock, expired batches, duplicate numbering and rollback.
--   [ ] Review authoritative money calculations and ensure floating-point UI values do not become the source of truth for persisted totals.
--   [ ] Add saved invoice history/detail and reopen/preview functionality.
--   [ ] Implement sales returns/credit notes and reversal rules as required.
+-   [x] Sales Invoice entry screen exists and is routed from the
+    workspace, with customer/product search, line discounts, overall
+    discount, free quantities, and received/balance/change handling.
+-   [x] Invoice date UI uses Indian `DD/MM/YYYY`; conversion to ISO is
+    validated in the screen and re-validated in `post_sales_invoice`.
+-   [x] Schema includes sales counters, invoices, invoice items,
+    batch allocations **and free-batch allocations**, payment records,
+    and customer/seller identity snapshots taken at posting time.
+-   [x] Centralised GST handling in `database.rs`
+    (`gst_type_for_states`, `calculate_gst_split`,
+    `validate_gstin_state`, `round_invoice_total_paise`): CGST/SGST
+    for intra-state, IGST for inter-state, totals rounded to the
+    nearest whole rupee, all money in integer paise and quantities in
+    milli-units inside one `Immediate` transaction that allocates and
+    deducts batch stock (including free stock) and records movements.
+-   [x] Saved invoice register exists (`invoices.rs`): list/statistics,
+    payment recording with balance checks, payment-history window,
+    view-invoice via the PDF viewer where generated files exist.
+-   [x] Posting triggers background XLSX+PDF generation with retry and
+    a persistent notification (see §4.9); a failed document start
+    does not undo the posted invoice.
+-   [ ] Test discounts/rounding edge cases, partial/full receipt,
+    insufficient/expired stock allocation, duplicate numbering, and
+    rollback at runtime (unit tests cover GST split/rounding only).
+-   [ ] Implement sales returns/credit notes and reversal rules as
+    required --- none exist in the current source.
 
-**Phase status:** Basic invoice entry and posting exist. Printing/PDF, history, returns, and full accounting reconciliation remain incomplete or unverified.
+**Phase status:** Invoice entry, posting, register, payments and
+document generation implemented; returns/reversals and full runtime
+reconciliation remain.
 
 ### Phase 7 --- Printing and PDF
 
--   [ ] Select and test a Rust-compatible PDF library.
--   [ ] Create invoice layout using saved company and invoice snapshots.
--   [ ] Add print preview, PDF export and printer/paper-size handling.
--   [ ] Test long names, multi-page invoices, totals and GST display.
+-   [x] Invoice layout generated from saved company/invoice snapshots
+    by filling the bundled Excel templates
+    (`invoice_export::{cgst_sgst,igst,xlsx_template}`); template is
+    copied before editing and staged output replaces finals only on
+    success.
+-   [x] PDF export via Microsoft Excel COM
+    (`excel_pdf::convert_xlsx_to_pdf`): recalculates in memory and
+    `ExportAsFixedFormat`s without rewriting the XLSX. Background
+    thread manager with progress polling and retry
+    (`InvoiceExportManager`); outputs beside the executable under
+    `<YYYY-YY>/invoices/xlsx/` and `.../Pdf/`.
+-   [x] In-app PDF viewer (`pdf_viewer.rs`): `hayro` rendering,
+    continuous scrolling, thumbnails, zoom/fit, keyboard shortcuts,
+    and a print panel using Win32 GDI (printer enumeration, default
+    printer, A4/A5/Letter paper, page ranges).
+-   [~] Limitations to verify/handle: PDF generation **requires
+    Microsoft Excel installed** (COM PowerShell); IGST template caps
+    at 15 lines; templates must sit beside `Aster.exe` (several
+    fallback paths are searched in development).
+-   [ ] Test long names, multi-page invoices, totals/GST display, and
+    printing on a machine without Excel and on a clean Windows account.
 
-**Phase status:** Not confirmed implemented.
+**Phase status:** Implemented (supersedes "not confirmed"). Runtime
+acceptance on other machines remains.
 
 ### Phase 8 --- Accounts and Ledgers
 
--   [~] Customer/supplier opening-balance and credit-limit fields exist in master-data schema.
--   [~] Sales invoice received amount/payment mode is stored; supplier purchase documents exist.
--   ~~[ ] Implement Accounts screen and database APIs for customer receipts and supplier payments.~~ [x] Accounts module implemented (user-reported, 2026-11-02).
--   [ ] Implement customer/supplier ledgers, outstanding balances, allocations/settlements and opening-balance handling.
--   [ ] Define correction/reversal rules and preserve consistency with posted source documents.
--   [ ] Add account reconciliation and transaction rollback tests.
+-   [x] Customer/supplier opening-balance and credit-limit fields in
+    master-data schema, carried into opening balances on FY
+    carry-forward.
+-   [x] Accounts screen implemented (`accounts.rs`): customer/supplier
+    selector, balances (customer: opening + posted sales − received;
+    supplier: opening + posted purchases), over-credit-limit flags,
+    account and document filters, search, sorting, document lists,
+    balance/activity charts, and copy-statement-to-clipboard.
+-   [x] Customer receipts are recorded from the invoice register
+    (`record_sales_payment`, transactional, mode/date/balance
+    validated) and stored in `sales_payments`.
+-   [ ] **Supplier payments are not recorded anywhere** --- there is no
+    supplier-payment table/API/UI, so supplier balances never decrease
+    within a year except via opening-balance carry-forward rules. Decide
+    and implement (or explicitly scope out) supplier payment recording
+    and allocation.
+-   [ ] Define correction/reversal rules for receipts/payments and add
+    reconciliation/rollback tests.
 
-**Phase status:** ~~Foundational fields and transaction payment data exist, but a dedicated Accounts workflow and ledger queries are not implemented in the supplied source.~~ Accounts is now implemented (2026-11-02). Further ledger reconciliation and workflow regression tests remain.
+**Phase status:** Accounts browsing and customer receipts implemented;
+supplier payments, allocations/settlements and reconciliation remain.
 
 ### Phase 9 --- Reports
 
--   ~~[ ] Implement Reports screen and parameter/filter controls.~~ [x] Reports screen implemented and working.
--   ~~[ ] Add sales/purchase summaries and product-wise sales reports.~~ [x] Sales and purchase report categories implemented.
--   ~~[ ] Add current stock, stock movement, batch and expiry reports.~~ [x] Stock report with expiry indicators implemented; stock movement reporting remains a separate future enhancement if needed.
--   ~~[ ] Add customer/supplier ledger and outstanding reports.~~ [x] Receivables/outstanding ageing report implemented; dedicated customer/supplier ledger reporting can be expanded later.
--   ~~[ ] Add receipt/payment and GST/HSN summaries.~~ [x] Payment and GST/HSN report categories implemented.
--   ~~[ ] Support date and financial-year filters, export/print and reconciliation tests.~~ [x] Financial-year/custom date filtering, quick ranges, search, sorting, pagination and CSV export implemented. [ ] Reconciliation and print/PDF validation remain.
+-   [x] Reports screen implemented and user-confirmed working
+    (2026-11-02; still the live implementation inspected 2026-12-11).
+-   [x] Categories: Sales, Purchases, Stock (live snapshot), Receivables
+    (with ageing buckets), Payments (customer receipts), GST summary
+    (output tax by HSN vs input tax credit from purchases; the screen
+    itself notes the net-payable figure is an estimate to reconcile
+    with GSTR-1/GSTR-3B before filing).
+-   [x] Financial-year and custom date filters, quick ranges
+    (full FY, quarters, months), calendar date picker, search,
+    column sorting, pagination, summary metrics and breakdown charts.
+-   [x] CSV export writing `{kind}_{from}_to_{to}.csv` (UTF-8 BOM) to
+    a relative `exports/` folder; an untracked `exports/` sample
+    exists in the working tree.
+-   [ ] Reconciliation of report totals against known fixtures; empty/
+    large/invalid-range edge cases; optional report print/PDF.
 
-**Phase status:** Reports implemented and user-confirmed working on 2026-11-02. Calculation reconciliation, edge-case tests and optional print/PDF remain open.
+**Phase status:** Implemented; calculation reconciliation and edge-case
+testing remain.
 
 ### Phase 9A --- System Settings (distinct from Company Settings)
 
--   [x] Sidebar entry for System Settings exists.
--   [ ] Implement application preferences and persist/reload them.
--   [ ] Define invoice numbering defaults, tax defaults and relevant business configuration without duplicating Company Settings.
--   [ ] Implement database backup/restore with validation and safe failure handling.
--   [ ] Decide configurable data location and logging preferences; document migration behaviour.
+-   [x] Dedicated System Settings screen implemented
+    (`src/screens/settings.rs`) --- supersedes "navigation only".
+-   [x] Overview tiles (version from `CARGO_PKG_VERSION`, selected FY,
+    registered-year count, connection state), database information
+    card, and a "Run database check" maintenance action running
+    `PRAGMA quick_check` on every registered year database.
+-   [x] Backup & Restore card with native dialogs, safety-backup-on-
+    restore, and toasts (see §4.10).
+-   [~] Application preferences exist (compact spacing, navigation
+    tooltips, reduce motion; also mirrored in User Preferences) but
+    **apply only to the current session** --- defaults reset on every
+    launch and nothing persists them (`serde`/`serde_json` are
+    declared but unused).
+-   [ ] Persist preferences across restarts; decide where business
+    defaults (invoice numbering, tax behaviour) belong without
+    duplicating Company Settings; make data location and logging
+    preferences configurable and document migration behaviour.
 
-**Phase status:** Navigation only; a dedicated system-settings screen is not confirmed implemented.
+**Phase status:** Screen, database check and backup/restore implemented;
+persistence of preferences and data-location configuration remain.
 
 ### Phase 10 --- Reliability and Release
 
@@ -385,6 +647,7 @@ persistence/rollback acceptance tests are still pending.
     ASTER/
     ├── Aster.exe
     ├── assets/
+    ├── invoice_templates/
     ├── data/
     │   ├── aster.sqlite3
     │   ├── 2026-2027/aster.sqlite3
@@ -393,59 +656,126 @@ persistence/rollback acceptance tests are still pending.
     └── backups/
     ```
 
+    Note the current split: databases/logs in
+    `%LOCALAPPDATA%\Aster\`, usernames in `%APPDATA%\ASTER\`, invoice
+    files beside the executable, report CSVs in the process working
+    directory's `exports\`.
+
 -   [ ] Make the data directory configurable or derive it from the
     selected installation/data location; do not hard-code the developer
-    machine path.
-
--   [ ] Ensure the selected folder is writable; avoid assuming
-    `C:\Program Files` is writable by a standard user.
-
+    machine path. Ensure the selected folder is writable; avoid
+    assuming `C:\Program Files` is writable by a standard user.
 -   [ ] Add a safe one-time migration/copy plan from
     `%LOCALAPPDATA%\Aster` for an existing installation, preserving
     original files until verification succeeds.
-
 -   [ ] Ensure upgrades never overwrite user databases and run schema
-    migrations instead.
-
+    migrations instead (updater design constraint --- Phase 11).
 -   [ ] Test launching from a different folder and on a clean Windows
     account.
-
--   [ ] Tested database backup and restore.
-
--   [ ] Startup recovery and clear database-error handling.
-
--   [ ] Audit logging and permissions review.
-
--   [ ] Performance checks with realistic data volumes.
-
--   [ ] Full regression test suite.
-
--   [ ] Installer/package tested on a clean Windows environment.
-
--   [ ] Versioning and upgrade/migration strategy.
-
--   [ ] User documentation and recovery instructions.
-
+-   [x] Tested database backup and restore (user-confirmed working
+    very well); edge-case testing remains `[ ]` under §8.
+-   [~] Startup recovery exists for database-open failures (error
+    stage, "existing database was not replaced" message, text log);
+    broader recovery drills remain.
+-   [ ] Audit logging and permissions review (log currently has no
+    timestamps/rotation; single hard-coded admin role).
+-   [ ] Performance checks with realistic data volumes (several
+    queries use `LIMIT 500/1000` guards --- verify intended limits).
+-   [ ] Full regression test suite (currently 8 unit tests only).
+-   [ ] Installer/package tested on a clean Windows environment ---
+    **no installer configuration exists yet** (no WiX/NSIS/MSIX files,
+    no CI/release config in the repo). This is a prerequisite for the
+    App Updater's installer hand-off.
+-   [ ] Versioning and upgrade/migration strategy (`0.1.0` today).
+-   [ ] User documentation and recovery instructions (README/
+    DEVELOPMENT.md predate most of the above).
 -   [ ] Final acceptance testing with the business owner.
 
-**Phase status:** Planned.
+**Phase status:** Backup/restore done; packaging, installer, data-
+location finalisation and release testing remain.
+
+### Phase 11 --- Windows App Updater (next major milestone)
+
+Selected crate: **`self_update`** --- recorded December 2026. **Not
+implemented and not yet a dependency**: no updater module, no
+`self_update` entry in `Cargo.toml`/`Cargo.lock`, no GitHub Release
+configuration, and no installer artefact exists in the current tree
+(verified by search + manifest inspection, 2026-12-11).
+
+-   [ ] Verify `self_update` compatibility and final integration
+    pattern for this stack (Rust edition 2024, GNU toolchain,
+    eframe/egui 0.33) in a spike --- including how release checking/
+    downloading relates to the required **Windows-installer hand-off**
+    below. No silent in-place replacement of application files.
+-   [ ] GitHub Releases as the update distribution source; stable
+    release/version comparison against the running version (`0.1.0`).
+-   [ ] Update-availability indicator beside the user's profile (the
+    header `profile_button` in `workspace.rs`, which currently opens
+    User Preferences and hard-codes "Administrator").
+-   [ ] Profile/User Preferences entry: "Check for Updates" (exact
+    placement beside the profile is a UI decision for implementation;
+    no such entry exists today).
+-   [ ] Release-notes display on update availability.
+-   [ ] Download progress with cancellation/failure handling.
+-   [ ] SHA-256 verification of downloaded update assets before any
+    hand-off; reject mismatches.
+-   [ ] Production updates use a **Windows installer**: the updater
+    verifies the download and hands the installer to the user;
+    installation and restart require explicit user confirmation.
+-   [ ] Safety constraints: never modify, delete, or replace SQLite
+    databases, invoice files, financial-year data, settings, or
+    backups during update. Application files and user business data
+    must remain separate --- note today's split (§Phase 10) when the
+    installer/layout work is done, and preserve
+    `<exe>/<YYYY-YY>/invoices/` and `invoice_templates/` beside the
+    executable if that layout is kept.
+-   [ ] Safe staging and failure handling: download to a staging/
+    temp location, clean up partial downloads, handle "another ASTER
+    instance is running", failed verification, and installer launch
+    failure without touching the running application.
+-   [ ] Prerequisites before updater work: commit the current working
+    tree, agree a versioning scheme, create the installer packaging
+    (Phase 10), and confirm the GitHub repository/release process.
+-   [ ] Do not add `self_update` to `Cargo.toml` as part of
+    documentation-only changes; its addition belongs to the Phase 11
+    implementation task, after the compatibility spike.
+
+**Phase status:** Planned --- the next major milestone, after the
+§8 verification/commit steps.
 
 ## 8. Immediate Next Actions
 
-1.  [x] Review the uploaded `screens.zip`, including the current screen modules and `database.rs`.
-2.  [x] Update this progress tracker to reflect the current master, purchase and sales implementation visible in the uploaded source.
-3.  [ ] Run `cargo fmt`, `cargo check`, `cargo test`, and `cargo run` against the exact current working tree.
-4.  [ ] Smoke-test company settings, customer, supplier and product create/edit/search/status changes, including restart persistence.
-5.  [ ] Smoke-test purchase posting and reconcile batch quantities/stock movements.
-6.  [ ] Smoke-test sales invoice posting: date conversion, tax calculations, received amount, batch stock deduction, and rollback on failure.
-7.  [x] Implement the Stock overview using `db.stock_batches()` and add the five inventory filters (All, Low stock, Expiring in 90 days, Expired, Out of stock).
-8.  [ ] Re-run `cargo fmt`, `cargo check`, `cargo test`, and `cargo run` against the latest combined working tree; verify the stock filters and check for warnings.
-9.  [ ] Restore column sorting from the earlier iteration, once its original sorting options/behaviour are identified.
-10. [ ] Add stock movement history and controlled adjustment workflows with tests.
-11. ~~[ ] Implement Accounts and receipt/payment/ledger APIs, then Reports using verified database queries.~~ [x] Accounts and Reports implemented; focus next on reconciliation and regression testing.
-12. [ ] Implement System Settings separately from Company Settings.
-13. [ ] Add invoice history/preview/print/PDF after core transaction workflows are tested.
-14. [ ] Review `git diff`, run regression tests, commit the reviewed milestone, and update this file again.
+1.  [ ] **Windows App Updater (`self_update`)** --- next major milestone
+    (Phase 11), starting with the compatibility/installer-hand-off spike
+    and its prerequisites (versioning, installer packaging, GitHub
+    Releases process).
+2.  [ ] Review the uncommitted working tree (20 modified files + new
+    `notifications/` module), then run `cargo fmt --check`,
+    `cargo check`, `cargo test`, and `cargo run` against it and fix
+    warnings; commit the Notification Centre + dashboard milestone.
+3.  [ ] Decide the declared-but-unused dependencies (`egui-notify`,
+    `regex`, `serde`/`serde_json`): remove them or wire them up
+    (preferences persistence is the natural `serde` use). Also decide
+    the fate of the uncalled `Database::dashboard_snapshot` API and
+    the empty `invoice_export/amount_words.rs`.
+4.  [ ] Runtime smoke/reconciliation pass: masters CRUD + restart
+    persistence; purchase posting vs batches/movements; sales posting
+    (GST split, discounts, rounding, free qty, received amount,
+    insufficient/expired stock, rollback); invoice-register payments
+    and history; stock filters/sorting/valuation; Accounts balances;
+    Reports totals against hand-checked fixtures; backup/restore and
+    FY delete/carry-forward on **test** databases only.
+5.  [ ] Decide and implement persistent notifications for payment
+    recording (currently toast-only), or explicitly accept toast-only.
+6.  [ ] Decide supplier-payment recording (Phase 8 gap), stock
+    movement history + audited adjustments (Phase 5), and
+    purchase/sales returns & reversal rules (Phases 5--6).
+7.  [ ] Persist System Settings/User Preferences across restarts.
+8.  [ ] Packaging: final data-layout decision (Phase 10), Windows
+    installer, clean-machine test (including the Excel-COM dependency
+    for invoice PDFs), then Phase 11 updater on top of it.
+9.  [ ] Update `README.md`/`DEVELOPMENT.md` (both still describe the
+    pre-Accounts/Reports state) and this file after each milestone.
 
 ## 9. Definition of "Complete"
 
@@ -459,12 +789,97 @@ feature complete only when:
 -   Its business rules have tests.
 -   It has no fake success messages or nonfunctional controls.
 -   Changes are reviewed, tested, and committed.
+-   (Updater) It never touches user databases/invoices/settings/
+    backups, verifies downloads (SHA-256), and installs/restarts only
+    with explicit user confirmation.
 
 ------------------------------------------------------------------------
 
-**Current overall assessment:** The uploaded source contains the application shell plus dedicated Company Settings, Customer Master, Supplier Master, Product Master, Purchase Entry, and Sales Invoice screens. `database.rs` includes year-scoped master-data APIs and purchase/sales posting methods that update batch stock and movement records. ~~Stock, Accounts, Reports, and System Settings remain the next major screens;~~ Stock, Accounts, and Reports are implemented; System Settings remains pending; invoice history and print/PDF are still not confirmed implemented. Previously reported `cargo fmt`, `cargo check`, `cargo test`, and sign-in success apply to an earlier project state and must be rerun against the current working tree. The final-release requirement to keep data inside the ASTER application folder is documented but not implemented; current development paths remain unchanged by design.
+## Latest Working-Tree Update --- 2026-12-11 (Full Audit)
+
+This read-only audit supersedes the current-status claims in the
+earlier dated updates below (retained as history). Only this file was
+modified; no build/test commands were run and no real business data was
+touched.
+
+### Confirmed from current source inspection
+
+-   [x] All screens exist and are routed: Dashboard (DB-driven),
+    Company Settings, Customers, Suppliers, Products, Purchase, Sales
+    Invoice, Stock (filters **and** sorting), Invoices/payment register,
+    Accounts, Reports (6 kinds), System Settings.
+-   [x] Database: global schema v3 / year schema v10 migrations,
+    transactional purchase/sales/payment posting in integer
+    paise/milli-units, centralised GST state handling, FY
+    create/delete/carry-forward, 7 unit tests (+1 PDF-viewer test).
+-   [x] Invoice generation: XLSX template filling for CGST/SGST and
+    IGST, Excel-COM PDF conversion on a background thread with
+    staging/retry, in-app `hayro` PDF viewer with Win32 printing.
+-   [x] Notification Centre: global-DB persistence with event-key
+    dedupe, header bell + unread badge, animated popover, mark-read/
+    mark-all-read, custom animated toasts; persistent events for sales
+    and purchase posting created after commit with failure-isolation.
+-   [x] Backup & restore implemented in `database.rs` + Settings
+    (manifest-validated ZIP, safety backup before restore) ---
+    **user-confirmed working very well**; FY deletion reuses it.
+-   [x] Login hardening in source: first-run admin setup, Argon2,
+    working `keyring`/Credential Manager remember-password with
+    read-back verification.
+-   [ ] **App Updater: not implemented.** No `self_update` dependency
+    or updater code; recorded as the next major milestone (Phase 11)
+    with GitHub Releases + installer hand-off design.
+
+### Corrections to earlier tracker statements
+
+-   Stock, Accounts, Reports and System Settings are **implemented**
+    (the October "missing screens" claims are obsolete).
+-   Invoice history, preview, print and PDF **exist** (Phases 6--7);
+    the invoice register and PDF viewer supersede the old gaps.
+-   Dashboard metrics are **database-backed**; tab lifecycle and stock
+    sorting are implemented; `dirty` guards exist in master screens.
+-   Backup/restore moved from "pending" to implemented +
+    user-confirmed; FY deletion/carry-forward documented.
+-   Declared-but-unused dependencies identified (`egui-notify`,
+    `regex`, `serde`/`serde_json`); preferences are session-only.
+-   Payment notifications are **toast-only** today --- no persistent
+    payment notification exists in source (see §4.9).
+
+### Genuinely still incomplete / unverified
+
+-   [ ] Updater (Phase 11) and its prerequisites: committed working
+    tree, installer packaging, final data layout, versioning scheme.
+-   [ ] Build/test verification of the current dirty tree
+    (`fmt/check/test/run/clippy` not run by this audit); broader
+    runtime reconciliation and rollback testing; restore/FY edge cases.
+-   [ ] Supplier payment recording; stock movement history/adjustments;
+    purchase/sales returns and reversals; persistent preferences;
+    roles/lockout/user administration; report print/PDF.
+-   [ ] Clean-machine behaviour without Microsoft Excel (invoice PDFs)
+    and with the final installer layout.
+
+**Current overall assessment (2026-12-11):** ASTER is feature-complete
+in source for its core scope --- masters, purchase and sales posting
+with centralised GST, stock overview, invoice/payment register,
+accounts browsing, six reports, system settings with database check
+and user-confirmed backup/restore, Excel-template invoice documents
+with an in-app PDF viewer/printer, and a persistent notification
+centre with custom toasts. The live tree (HEAD `1cf3304`, 2026-12-08,
+plus substantial uncommitted Notification Centre/dashboard work) has
+**not** been re-verified by a build in this audit, automated coverage
+is 8 unit tests, and packaging/installer/data-location finalisation
+remain. The **next major milestone is the Windows App Updater using
+the selected `self_update` crate** (GitHub Releases, SHA-256-verified
+installer hand-off, user-confirmed install/restart, business data
+untouched), preceded by committing and verifying the current tree.
 
 ------------------------------------------------------------------------
+
+## Historical Updates (superseded current-status claims)
+
+The sections below are retained for traceability. Statements that were
+current when written (e.g. "Stock/Accounts/Reports not implemented",
+"invoice print/PDF not confirmed", "backup/restore pending") are
+superseded by the December 2026 audit above.
 
 ## Latest Update --- 2026-10-26
 
@@ -472,7 +887,7 @@ feature complete only when:
 
 The uploaded `screens.zip` contains `screens/` modules for Company Settings, Customer Master, Supplier Master, Product Master, Purchase Entry, Sales Invoice, the workspace, sign-in, and year/date selection, plus the current `database.rs` and this progress file.
 
-### Confirmed from source inspection
+### Confirmed from source inspection (at the time)
 
 -   [x] Company Settings uses year-scoped database load/save methods.
 -   [x] Customer, supplier and product master screens are present and have corresponding database methods for their primary CRUD/status operations.
@@ -480,133 +895,32 @@ The uploaded `screens.zip` contains `screens/` modules for Company Settings, Cus
 -   [x] Sales invoice schema and posting method cover invoice/item snapshots, batch allocation and stock deduction, stock movements, and a received-payment record.
 -   [x] Sales invoice screen contains a local Indian-date-to-ISO conversion helper.
 -   [x] Workspace sidebar exposes Stock, Accounts, Reports and System Settings.
--   [ ] Dedicated Stock, Accounts, Reports and System Settings screens/APIs are not confirmed in this archive; these are the remaining primary screens.
--   [ ] Invoice history, print preview and PDF export are not confirmed implemented.
+-   [ ] Dedicated Stock, Accounts, Reports and System Settings screens/APIs were not confirmed in that archive; these were the remaining primary screens (all since implemented).
+-   [ ] Invoice history, print preview and PDF export were not confirmed implemented (all since implemented).
 
-### Implementation order
-
-1. **Stock** — add read-only stock overview, batch details, expiry/low-stock alerts and movement history; add tested database query methods first. Then consider adjustments with audited movement records.
-2. **Accounts** — receipts, supplier payments, customer/supplier ledgers and outstanding balances.
-3. ~~**Reports** — sales/purchase, stock/expiry, outstanding, receipt/payment and GST/HSN reports using verified query APIs.~~ **Reports implemented (2026-11-02);** reconcile calculations and extend print/PDF if needed.
-4. **System Settings** — application preferences, backup/restore and configurable data-location behaviour.
-5. **Sales completion** — invoice history, preview, printing/PDF, and return/reversal workflows.
-
-**Important:** The archive has been reviewed and the progress tracker updated. Runtime compilation/tests were not run against the user's local working tree as part of this documentation update. The tracker deliberately distinguishes code present from functionality verified in a running application.
-
-
-------------------------------------------------------------------------
+**Important:** The archive was reviewed and the progress tracker updated. Runtime compilation/tests were not run against the user's local working tree as part of that documentation update.
 
 ## Latest Working-Tree Update --- 2026-10-26 (Stock Screen and Filters)
 
-This update supplements the earlier archive/source-review notes above. It does not erase previous milestones or treat pending tests as complete. The user reported that the integrated stock overview worked before the filter restoration.
-
-### Completed in the current stock-screen implementation
-
-- [x] Wired the stock screen to `db.stock_batches(app.selected_year, &state.search)` instead of using a disconnected/mock stock list.
-- [x] Aggregated active batch records into product-level rows for the main stock table.
-- [x] Added/retained search and Refresh controls.
-- [x] Added product, low-stock, and stock-valuation summary metrics.
-- [x] Added selectable product rows and a product report/detail panel.
-- [x] Added batch breakdown fields for batch number, expiry, paid quantity, free quantity, MRP, and sale rate.
-- [x] Restored the five filter choices: All inventory, Low stock, Expiring in 90 days, Expired, and Out of stock.
-- [x] Added date-window calculation and month-length/leap-year helper functions for the expiry window.
-- [x] Corrected the filter integration instructions so `visible_rows` is built inside `draw_table()` and the table loop and empty-state check use that filtered collection.
-- [x] Identified and removed the unnecessary `HashSet` import and duplicate unused `visible_rows` block that caused compiler warnings.
-
-### Still open for Stock
-
-- [ ] Run `cargo check` after the final filter edits and confirm no warnings remain.
-- [ ] Run `cargo fmt` and the test suite against the current combined working tree.
-- [ ] Test each filter with representative data, including no expiry, expiry today, expiry within 90 days, expired batches, zero stock, and product totals across multiple batches.
-- [ ] Restore the column sorting controls from the earlier version; the reference file supplied in this conversation contains filter buttons but does not show sorting controls, so the exact previous sorting behaviour still needs to be identified.
-- [ ] Add stock movement history and controlled adjustment workflows.
-- [ ] Reconcile stock valuation and quantities against purchase posting and stock movement records.
-
-### Current next implementation priorities
-
-1. **Finish and verify Stock** — build/test the filter changes, then restore sorting and add movement history/adjustments.
-2. ~~**Accounts** — receipts, supplier payments, customer/supplier ledgers, allocations, and outstanding balances.~~ **Accounts implemented (2026-11-02);** continue workflow and balance reconciliation tests.
-3. **Reports** — sales/purchase, stock/expiry, ledger/outstanding, receipts/payments, and GST/HSN reports.
-4. **System Settings** — application preferences, backup/restore, and data-location settings.
-5. **Sales completion** — saved invoice history, preview, printing/PDF, returns, and reversal rules.
-6. **Reliability/release** — regression tests, backups, packaging, safe upgrades, and keeping business data in the chosen ASTER application folder.
-
-**Current overall assessment (2026-10-26):** The application shell and dedicated Company Settings, Customer Master, Supplier Master, Product Master, Purchase Entry, Sales Invoice, and Stock screens are present in the working project/source history. The Stock screen now uses the database batch query, shows product-level inventory and batch details, and includes the five restored filters. The user previously reported that the stock integration worked; the final filter edits still need a fresh build and filter-by-filter smoke test. Column sorting, Accounts, Reports, System Settings, invoice history/print/PDF, returns, backup/restore, and final packaging remain outstanding. Earlier progress is retained above; this update changes the current status where newer work supersedes the older Stock-not-implemented notes.
-
-
-------------------------------------------------------------------------
+Completes the stock overview work described in Phase 5: database-wired
+product aggregation, batch detail panel, restored filters (All, Low
+stock, Expiring in 90 days, Expired, Out of stock), and valuation
+metrics. Column sorting, since added (Phase 5), movement history and
+adjustments were still open at the time and movement/adjustment UI
+remains open today.
 
 ## Latest Working-Tree Update --- 2026-11-02 (Accounts, Payment Register and Reports)
 
-This update records the user's confirmation that the corrected Reports implementation is working. It supersedes earlier notes that described Accounts and Reports as missing. Older notes remain struck through where they are no longer current.
+Accounts and Reports were implemented and the corrected Reports
+implementation was confirmed working by the user, with report
+categories Sales, Purchases, Stock, Receivables, Payments and GST/HSN;
+FY/custom date filtering, quick ranges, search, sorting, pagination
+and CSV export; stock expiry indicators and receivables ageing. Phase
+8/9 above carry the current status and remaining reconciliation work.
 
-### Completed implementation
+## Latest Working-Tree Update --- 2026-11-02 (Financial Year Management)
 
-- [x] Accounts module implemented.
-- [x] Invoice/payment register UI updated/implemented.
-- [x] Reports module implemented in `src/screens/reports.rs` and confirmed working by the user.
-- [x] Report categories: Sales, Purchases, Stock, Receivables, Payments, and GST/HSN.
-- [x] Report date filtering supports the selected financial year and custom date ranges.
-- [x] Quick date ranges implemented, including full financial year, quarters, and month selection.
-- [x] Search across report rows implemented.
-- [x] Column sorting implemented.
-- [x] Pagination implemented.
-- [x] CSV export implemented.
-- [x] Stock expiry indicators implemented in the stock report.
-- [x] Receivables ageing implemented.
-- [x] Summary metric cards and report UI spacing/layout refined.
-
-### Remaining work (not marked complete)
-
-- [ ] Reconcile report totals against known database transactions and manually calculated examples.
-- [ ] Test empty results, large result sets, invalid date ranges, missing optional values, and export edge cases.
-- [ ] Validate Accounts/payment allocation and customer/supplier balances end to end.
-- [ ] Implement System Settings beyond the existing navigation entry.
-- [ ] Add invoice history, preview, print/PDF, returns, and reversal workflows as required.
-- [ ] Add stock movement history and controlled stock adjustments if still in scope.
-- [ ] Complete backup/restore, data-folder migration, packaging, and clean-machine release testing.
-
-### Updated implementation priorities
-
-1. Reconcile Accounts, receipts, sales, purchases, stock, and Reports against representative business scenarios.
-2. Implement System Settings, including preferences and safe backup/restore.
-3. Complete invoice history and print/PDF/return workflows.
-4. Complete stock movement history/adjustments if required by the agreed scope.
-5. Run full regression tests and finish Windows packaging/release readiness.
-
-**Verification note:** Reports working status is based on the user's explicit confirmation. This documentation update did not independently run `cargo fmt`, `cargo check`, `cargo test`, or `cargo run`; those checks should be run against the current local working tree before the next milestone is considered release-verified.
-
----
-
-## Latest Working-Tree Update — 2026-11-02 (Financial Year Management)
-
-### Completed implementation
-
-- [x] Added a delete control at the right side of each financial-year row.
-- [x] Added confirmation dialog before deleting a financial year.
-- [x] Prevented deletion of the current financial year.
-- [x] Prevented deletion of the last remaining financial year.
-- [x] Added database-level protection against deleting the current financial year.
-- [x] Created a safety ZIP backup before deleting a financial year.
-- [x] Archived the original financial-year database folder instead of permanently deleting it.
-- [x] Removed the deleted financial year from the global financial-year registry.
-- [x] Updated the selected financial year and working date when the selected year is deleted.
-- [x] Added success and error feedback for the deletion operation.
-
-### Safety behaviour
-
-- The current financial year cannot be deleted.
-- At least one registered financial year must remain.
-- A backup is created before the original year folder is moved.
-- Deleted financial-year folders are retained under the `data/deleted` directory.
-- If registry deletion fails, the implementation attempts to restore the original folder.
-
-### Remaining verification
-
-- [ ] Test deletion of an older financial year with existing business records.
-- [ ] Verify the backup ZIP contains the global database and all registered financial-year databases.
-- [ ] Verify archived financial years are not loaded during application startup.
-- [ ] Test deletion failure and recovery scenarios.
-- [ ] Run the full regression test suite.
-
-**Current status:** Financial-year deletion and protection logic implemented. Full backup-integrity and recovery testing remain part of regression testing.
+Financial-year deletion with confirmation, current/last-year
+protection, pre-deletion safety ZIP, archiving to `data/deleted`, and
+registry cleanup were implemented (see §4.1). Backup-integrity and
+recovery testing on test databases remains part of regression testing.

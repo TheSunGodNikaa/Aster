@@ -106,11 +106,7 @@ fn weekday_mon0(date: Ymd) -> usize {
 }
 
 fn fy_of(date: Ymd) -> i32 {
-    if date.1 >= 4 {
-        date.0
-    } else {
-        date.0 - 1
-    }
+    if date.1 >= 4 { date.0 } else { date.0 - 1 }
 }
 
 fn in_fy(date: Ymd, fy: i32) -> bool {
@@ -800,7 +796,7 @@ impl AsterApp {
             ctx.animate_bool_with_time(title_response.id, title_response.hovered(), anim(&ctx));
         let title_galley = ui.painter().layout_no_wrap(
             title,
-            FontId::proportional(21.0),
+            crate::theme::display(26.0),
             mix(INK, PURPLE, title_hover),
         );
         let title_width = title_galley.size().x;

@@ -1,10 +1,10 @@
 use crate::{
     app::AsterApp,
-    database::{is_valid_state_code, state_name, validate_gstin_state, CustomerRecord, GST_STATES},
+    database::{CustomerRecord, GST_STATES, is_valid_state_code, state_name, validate_gstin_state},
 };
 use eframe::egui::{
-    self, pos2, vec2, Align, Align2, Color32, CursorIcon, FontId, Id, Layout, Margin, Rect,
-    RichText, ScrollArea, Sense, Stroke, Vec2,
+    self, Align, Align2, Color32, CursorIcon, FontId, Id, Layout, Margin, Rect, RichText,
+    ScrollArea, Sense, Stroke, Vec2, pos2, vec2,
 };
 use std::sync::Arc;
 
@@ -1234,11 +1234,7 @@ fn initials(name: &str) -> String {
         .take(2)
         .collect::<String>()
         .to_uppercase();
-    if s.is_empty() {
-        "?".into()
-    } else {
-        s
-    }
+    if s.is_empty() { "?".into() } else { s }
 }
 
 /// Magnifier drawn with strokes so it doesn't depend on font glyph coverage.

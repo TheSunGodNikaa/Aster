@@ -467,8 +467,8 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
         let mut save_requested = save_key && view.open;
         if new_key {
             if view.open && form.is_dirty() {
-                app.profile_message =
-                    "Save or cancel the current product before creating another.".into();
+                app.notification_center
+                    .error_toast("Save or cancel the current product before creating another.");
             } else {
                 form = ProductForm::new(year);
                 view.open = true;
@@ -481,8 +481,8 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
         }
         if esc_key && view.open && ctx.memory(|m| m.focused().is_none()) {
             if form.is_dirty() {
-                app.profile_message =
-                    "Save or cancel the current product before closing the editor.".into();
+                app.notification_center
+                    .error_toast("Save or cancel the current product before closing the editor.");
             } else {
                 view.open = false;
                 view.selected = None;
@@ -511,15 +511,16 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
                         "Product master for financial year {year}–{}",
                         year + 1
                     ))
-                    .size(14.5)
+                    .size(12.5)
                     .color(MUTED),
                 );
             });
             ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                 if button(ui, "+  New product", 140.0, true, true).clicked() {
                     if view.open && form.is_dirty() {
-                        app.profile_message =
-                            "Save or cancel the current product before creating another.".into();
+                        app.notification_center.error_toast(
+                            "Save or cancel the current product before creating another.",
+                        );
                     } else {
                         form = ProductForm::new(year);
                         view.open = true;
@@ -1211,8 +1212,8 @@ fn table(
 
     if let Some(row) = open_row {
         if form.is_dirty() {
-            app.profile_message =
-                "Save or cancel the current product before switching products.".into();
+            app.notification_center
+                .error_toast("Save or cancel the current product before switching products.");
         } else {
             *form = ProductForm::from_row(year, row);
             view.open = true;
@@ -1227,19 +1228,19 @@ fn table(
         };
         match result {
             Ok(()) => {
-                app.profile_message = if active {
+                let msg = if active {
                     "Product activated successfully."
                 } else {
                     "Product deactivated successfully."
-                }
-                .into();
+                };
+                app.notification_center.success_toast(msg);
                 view.reload = true;
                 if form.id == Some(id) {
                     form.active = active;
                     form.original = form.fingerprint();
                 }
             }
-            Err(error) => app.profile_message = error,
+            Err(error) => app.notification_center.error_toast(error),
         }
     }
 }
@@ -1423,8 +1424,8 @@ fn drawer(
         .line_segment([cc + Vec2::new(-4.5, 4.5), cc + Vec2::new(4.5, -4.5)], xs);
     if close.on_hover_text("Close  (Esc)").clicked() {
         if form.is_dirty() {
-            app.profile_message =
-                "Save or cancel the current product before closing the editor.".into();
+            app.notification_center
+                .error_toast("Save or cancel the current product before closing the editor.");
         } else {
             view.open = false;
             view.selected = None;
@@ -1635,7 +1636,8 @@ fn drawer(
         set_flag(ui, submitted_id, true);
         match save_product(app, form, year) {
             Ok(()) => {
-                app.profile_message = "Product saved successfully.".into();
+                app.notification_center
+                    .success_toast("Product saved successfully.");
                 view.reload = true;
                 if editing {
                     view.open = false;
@@ -1645,7 +1647,7 @@ fn drawer(
                 *form = ProductForm::new(year);
                 reset_touched(ui);
             }
-            Err(error) => app.profile_message = error,
+            Err(error) => app.notification_center.error_toast(error),
         }
     }
 }

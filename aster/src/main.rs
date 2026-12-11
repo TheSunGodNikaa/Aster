@@ -3,6 +3,7 @@ mod database;
 mod date;
 mod invoice_export;
 mod logging;
+mod notifications;
 mod screens;
 mod theme;
 mod utils;
