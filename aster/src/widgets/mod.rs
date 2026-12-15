@@ -13,11 +13,15 @@ pub(crate) fn card<R>(ui: &mut egui::Ui, content: impl FnOnce(&mut egui::Ui) -> 
 }
 
 pub(crate) fn card_frame(padding: f32) -> Frame {
+    card_frame_with_margin(Margin::same(padding as i8))
+}
+
+pub(crate) fn card_frame_with_margin(margin: Margin) -> Frame {
     Frame::new()
         .fill(crate::theme::color::SURFACE)
         .stroke(Stroke::new(1.0, crate::theme::color::OUTLINE_VARIANT))
         .corner_radius(CornerRadius::same(crate::theme::radius::DEFAULT))
-        .inner_margin(Margin::same(padding as i8))
+        .inner_margin(margin)
 }
 
 pub(crate) fn card_titled<R>(

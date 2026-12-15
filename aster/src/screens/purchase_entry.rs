@@ -880,17 +880,13 @@ fn card<R>(
     height: Option<f32>,
     content: impl FnOnce(&mut egui::Ui) -> R,
 ) -> R {
-    egui::Frame::new()
-        .fill(c::SURFACE)
-        .stroke(Stroke::new(1.0_f32, c::OUTLINE_VARIANT))
-        .corner_radius(14.0)
+    crate::widgets::card_frame_with_margin(Margin::symmetric(18, 16))
         .shadow(egui::epaint::Shadow {
             offset: [0, 2],
             blur: 10,
             spread: 0,
             color: Color32::from_black_alpha(10),
         })
-        .inner_margin(Margin::symmetric(18, 16))
         .show(ui, |ui| {
             ui.set_width(width - 38.0);
             if let Some(h) = height {

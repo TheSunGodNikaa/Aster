@@ -624,17 +624,13 @@ fn button(
 
 /// White card (no per-card animation: the page-level fade-in handles the entrance).
 fn card(ui: &mut egui::Ui, content: impl FnOnce(&mut egui::Ui)) {
-    egui::Frame::new()
-        .fill(c::SURFACE)
-        .stroke(Stroke::new(1.0_f32, c::OUTLINE_VARIANT))
-        .corner_radius(14.0)
+    crate::widgets::card_frame_with_margin(Margin::same(18))
         .shadow(Shadow {
             offset: [0, 2],
             blur: 10,
             spread: 0,
             color: Color32::from_black_alpha(10),
         })
-        .inner_margin(Margin::same(18))
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             content(ui);

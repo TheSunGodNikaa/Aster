@@ -1,6 +1,6 @@
 use crate::app::AsterApp;
 use crate::widgets::{card, toggle_switch};
-use eframe::egui::{self, Align, Color32, CornerRadius, Layout, Margin, RichText, Sense, Stroke};
+use eframe::egui::{self, Align, Color32, CornerRadius, Layout, RichText, Sense, Stroke};
 
 use crate::theme::color as c;
 
@@ -464,18 +464,7 @@ fn status_row(ui: &mut egui::Ui, label: &str, status: &str, color: Color32, tint
 }
 
 fn pill(ui: &mut egui::Ui, text: &str, color: Color32, tint: Color32) {
-    egui::Frame::new()
-        .fill(tint)
-        .corner_radius(CornerRadius::same(10))
-        .inner_margin(Margin::symmetric(9, 3))
-        .show(ui, |ui| {
-            ui.label(
-                RichText::new(text)
-                    .font(crate::theme::body(11.5))
-                    .strong()
-                    .color(color),
-            );
-        });
+    crate::widgets::pill(ui, text, color, tint);
 }
 
 fn notice(ui: &mut egui::Ui, text: &str, color: Color32, tint: Color32, border: Color32) {
