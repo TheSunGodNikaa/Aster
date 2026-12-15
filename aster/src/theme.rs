@@ -1,4 +1,6 @@
-﻿use eframe::egui::{self, Color32, CornerRadius, Pos2, Rect, Stroke, Ui, Vec2};
+#![allow(dead_code)] // Palette and typography tokens are kept for screens not yet migrated.
+
+use eframe::egui::{self, Color32, CornerRadius, Pos2, Rect, Stroke, Ui, Vec2};
 use std::f32::consts::PI;
 
 // ---------------------------------------------------------------------------------------
@@ -35,7 +37,7 @@ pub(crate) mod color {
     pub(crate) const SURFACE: Color32 = Color32::from_rgb(0xFF, 0xFF, 0xFF);
     pub(crate) const SURFACE_LOW: Color32 = Color32::from_rgb(0xFA, 0xF9, 0xFC);
     pub(crate) const SURFACE_CONTAINER_LOW: Color32 = SURFACE_LOW;
-    pub(crate) const SURFACE_CONTAINER: Color32 = Color32::from_rgb(0xF4, 0xF1, 0xF8);
+    pub(crate) const SURFACE_CONTAINER: Color32 = Color32::from_rgb(0xF6, 0xF5, 0xF9);
     pub(crate) const SURFACE_HIGH: Color32 = Color32::from_rgb(0xF1, 0xED, 0xF8);
     pub(crate) const SURFACE_CONTAINER_HIGH: Color32 = SURFACE_HIGH;
     pub(crate) const SURFACE_HIGHEST: Color32 = Color32::from_rgb(0xE7, 0xDF, 0xF1);
@@ -48,12 +50,49 @@ pub(crate) mod color {
 
     // Status
     pub(crate) const SUCCESS: Color32 = Color32::from_rgb(0x2D, 0x92, 0x5E);
+    #[allow(dead_code)] // Shared semantic token for screens not migrated yet.
+    pub(crate) const SUCCESS_TEXT: Color32 = ON_SUCCESS_CONTAINER;
     pub(crate) const SUCCESS_CONTAINER: Color32 = Color32::from_rgb(0xE8, 0xF5, 0xEE);
     pub(crate) const ON_SUCCESS_CONTAINER: Color32 = Color32::from_rgb(0x26, 0x6E, 0x48);
     pub(crate) const WARNING: Color32 = Color32::from_rgb(0xA6, 0x68, 0x08);
+    #[allow(dead_code)] // Shared semantic token for screens not migrated yet.
+    pub(crate) const WARNING_TEXT: Color32 = ON_WARNING_CONTAINER;
     pub(crate) const WARNING_CONTAINER: Color32 = Color32::from_rgb(0xFE, 0xF3, 0xDC);
     pub(crate) const ON_WARNING_CONTAINER: Color32 = Color32::from_rgb(0x6E, 0x43, 0x04);
     pub(crate) const ERROR: Color32 = Color32::from_rgb(0xB0, 0x3A, 0x3A);
+    #[allow(dead_code)] // Shared semantic token for screens not migrated yet.
+    pub(crate) const YELLOW: Color32 = Color32::from_rgb(0xAA, 0x82, 0x0A);
+    pub(crate) const YELLOW_CONTAINER: Color32 = Color32::from_rgb(0xFB, 0xF4, 0xD3);
+    #[allow(dead_code)] // Shared semantic token for screens not migrated yet.
+    pub(crate) const INFO: Color32 = Color32::from_rgb(0x36, 0x68, 0xB2);
+    #[allow(dead_code)]
+    pub(crate) const INFO_TEXT: Color32 = Color32::from_rgb(0x28, 0x5A, 0xA0);
+    #[allow(dead_code)]
+    pub(crate) const INFO_CONTAINER: Color32 = Color32::from_rgb(0xE2, 0xEC, 0xFA);
+    #[allow(dead_code)]
+    pub(crate) const PINK_TEXT: Color32 = Color32::from_rgb(0xAA, 0x32, 0x5A);
+    #[allow(dead_code)]
+    pub(crate) const PINK_CONTAINER: Color32 = Color32::from_rgb(0xFA, 0xE4, 0xED);
+    #[allow(dead_code)]
+    pub(crate) const CYAN_TEXT: Color32 = Color32::from_rgb(0x1E, 0x64, 0x78);
+    #[allow(dead_code)]
+    pub(crate) const CYAN_CONTAINER: Color32 = Color32::from_rgb(0xE0, 0xF0, 0xF4);
+    #[allow(dead_code)]
+    pub(crate) const WARNING_DARK: Color32 = Color32::from_rgb(0xCC, 0x5C, 0x24);
+
+    // Distinct report series colors and intermediate surface tones.
+    #[allow(dead_code)]
+    pub(crate) const CHART_MAGENTA: Color32 = Color32::from_rgb(0xAC, 0x46, 0x80);
+    #[allow(dead_code)]
+    pub(crate) const CHART_BLUE: Color32 = Color32::from_rgb(0x34, 0x62, 0xAA);
+    #[allow(dead_code)]
+    pub(crate) const CHART_TEAL: Color32 = Color32::from_rgb(0x20, 0x84, 0x8C);
+    #[allow(dead_code)]
+    pub(crate) const MUTED_SOFT: Color32 = Color32::from_rgb(0x8A, 0x84, 0x96);
+    #[allow(dead_code)]
+    pub(crate) const OUTLINE_MEDIUM: Color32 = Color32::from_rgb(0xC4, 0xBF, 0xD0);
+    #[allow(dead_code)]
+    pub(crate) const SURFACE_SUBTLE: Color32 = Color32::from_rgb(0xF9, 0xF8, 0xFC);
     pub(crate) const ERROR_CONTAINER: Color32 = Color32::from_rgb(0xFD, 0xF0, 0xF0);
     pub(crate) const ON_ERROR_CONTAINER: Color32 = Color32::from_rgb(0x8C, 0x26, 0x26);
 
@@ -152,10 +191,10 @@ pub(crate) mod motion {
 
     pub(crate) fn set_context(ctx: &egui::Context, reduced_motion: bool, compact_density: bool) {
         ctx.data_mut(|d| {
-            d.insert_temp(egui::Id::new("aster_reduced_motion"), reduced_motion);
-            d.insert_temp(egui::Id::new("aster_compact_density"), compact_density);
+            d.insert_temp(egui::Id::unique("aster_reduced_motion"), reduced_motion);
+            d.insert_temp(egui::Id::unique("aster_compact_density"), compact_density);
             d.insert_temp(
-                egui::Id::new("aster_anim_time"),
+                egui::Id::unique("aster_anim_time"),
                 if reduced_motion {
                     0.0_f32
                 } else {
@@ -163,7 +202,7 @@ pub(crate) mod motion {
                 },
             );
             d.insert_temp(
-                egui::Id::new("aster_enter_time"),
+                egui::Id::unique("aster_enter_time"),
                 if reduced_motion {
                     0.0_f32
                 } else {
@@ -171,7 +210,7 @@ pub(crate) mod motion {
                 },
             );
             d.insert_temp(
-                egui::Id::new("aster_exit_time"),
+                egui::Id::unique("aster_exit_time"),
                 if reduced_motion {
                     0.0_f32
                 } else {
@@ -183,14 +222,14 @@ pub(crate) mod motion {
 
     pub(crate) fn reduced_motion(ctx: &egui::Context) -> bool {
         ctx.data(|d| {
-            d.get_temp::<bool>(egui::Id::new("aster_reduced_motion"))
+            d.get_temp::<bool>(egui::Id::unique("aster_reduced_motion"))
                 .unwrap_or(false)
         })
     }
 
     pub(crate) fn compact_density(ctx: &egui::Context) -> bool {
         ctx.data(|d| {
-            d.get_temp::<bool>(egui::Id::new("aster_compact_density"))
+            d.get_temp::<bool>(egui::Id::unique("aster_compact_density"))
                 .unwrap_or(false)
         })
     }
@@ -205,7 +244,7 @@ pub(crate) mod motion {
 
     /// State-change animation duration in seconds (0 when reduced motion is enabled).
     pub(crate) fn anim_secs(ctx: &egui::Context) -> f32 {
-        ctx.data(|d| d.get_temp::<f32>(egui::Id::new("aster_anim_time")))
+        ctx.data(|d| d.get_temp::<f32>(egui::Id::unique("aster_anim_time")))
             .unwrap_or(if reduced_motion(ctx) {
                 0.0
             } else {
@@ -214,7 +253,7 @@ pub(crate) mod motion {
     }
 
     pub(crate) fn enter_secs(ctx: &egui::Context) -> f32 {
-        ctx.data(|d| d.get_temp::<f32>(egui::Id::new("aster_enter_time")))
+        ctx.data(|d| d.get_temp::<f32>(egui::Id::unique("aster_enter_time")))
             .unwrap_or(if reduced_motion(ctx) {
                 0.0
             } else {
@@ -223,7 +262,7 @@ pub(crate) mod motion {
     }
 
     pub(crate) fn exit_secs(ctx: &egui::Context) -> f32 {
-        ctx.data(|d| d.get_temp::<f32>(egui::Id::new("aster_exit_time")))
+        ctx.data(|d| d.get_temp::<f32>(egui::Id::unique("aster_exit_time")))
             .unwrap_or(if reduced_motion(ctx) {
                 0.0
             } else {
@@ -257,7 +296,7 @@ pub(crate) fn page_fade_in(
 ) {
     let now = ui.input(|i| i.time);
     let frame = ui.ctx().cumulative_frame_nr();
-    let id = egui::Id::new(("aster_page_fade", id_salt));
+    let id = egui::Id::unique(("aster_page_fade", id_salt));
     let (start, last_frame) = ui
         .ctx()
         .data(|d| d.get_temp::<(f64, u64)>(id))
@@ -372,15 +411,12 @@ const REDHAT_TEXT_SEMIBOLD: &[u8] = include_bytes!("../assets/fonts/RedHatText-S
 const REDHAT_TEXT_BOLD: &[u8] = include_bytes!("../assets/fonts/RedHatText-Bold.ttf");
 const REDHAT_MONO_MEDIUM: &[u8] = include_bytes!("../assets/fonts/RedHatMono-Medium.ttf");
 
-
 fn install_fonts(ctx: &egui::Context) {
     use std::sync::Arc;
 
     let mut fonts = egui::FontDefinitions::default();
 
-    let add = |fonts: &mut egui::FontDefinitions,
-               name: &str,
-               bytes: &'static [u8]| {
+    let add = |fonts: &mut egui::FontDefinitions, name: &str, bytes: &'static [u8]| {
         fonts.font_data.insert(
             name.to_owned(),
             Arc::new(egui::FontData::from_static(bytes)),
@@ -421,9 +457,7 @@ fn install_fonts(ctx: &egui::Context) {
         .cloned()
         .unwrap_or_default();
 
-    let chain = |primary: &str,
-                 tail: &[String],
-                 extra: &[String]| -> Vec<String> {
+    let chain = |primary: &str, tail: &[String], extra: &[String]| -> Vec<String> {
         let mut v = vec![primary.to_owned()];
         v.extend(tail.iter().cloned());
         v.extend(extra.iter().cloned());

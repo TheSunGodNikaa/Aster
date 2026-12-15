@@ -1,5 +1,6 @@
 use crate::app::AsterApp;
-use crate::utils::currency::format_inr;
+use crate::theme::color as c;
+use crate::utils::currency::format_paise;
 use eframe::egui::{
     self, Align, Align2, Color32, CornerRadius, FontId, Id, Label, Layout, Margin, Pos2, Rect,
     Response, RichText, ScrollArea, Sense, Shape, Stroke, Vec2,
@@ -9,19 +10,6 @@ use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
 // ───────────────────────────── palette ─────────────────────────────
-
-const INK: Color32 = crate::theme::color::ON_SURFACE;
-const MUTED: Color32 = crate::theme::color::ON_SURFACE_VARIANT;
-const PURPLE: Color32 = crate::theme::color::PRIMARY;
-const PURPLE_TINT: Color32 = crate::theme::color::PRIMARY_CONTAINER;
-const BORDER: Color32 = crate::theme::color::OUTLINE_VARIANT;
-const GREEN: Color32 = crate::theme::color::ON_SUCCESS_CONTAINER;
-const RED: Color32 = crate::theme::color::ERROR;
-const RED_TINT: Color32 = crate::theme::color::ERROR_CONTAINER;
-const RED_BORDER: Color32 = crate::theme::color::ERROR_CONTAINER;
-const AMBER: Color32 = crate::theme::color::WARNING;
-const BLUE: Color32 = Color32::from_rgb(52, 98, 170);
-const WHITE: Color32 = Color32::WHITE;
 
 // Financial-year month order (April → March).
 const FY_MONTHS: [(&str, u32); 12] = [
@@ -144,11 +132,11 @@ enum Tone {
 impl Tone {
     fn color(self) -> Color32 {
         match self {
-            Self::Normal => INK,
-            Self::Good => GREEN,
-            Self::Warn => AMBER,
-            Self::Bad => RED,
-            Self::Muted => MUTED,
+            Self::Normal => c::ON_SURFACE,
+            Self::Good => c::SUCCESS_TEXT,
+            Self::Warn => c::WARNING,
+            Self::Bad => c::ERROR,
+            Self::Muted => c::ON_SURFACE_VARIANT,
         }
     }
 }
@@ -183,7 +171,7 @@ impl Cell {
 
     fn money(paise: i64) -> Self {
         Self {
-            text: money(paise),
+            text: format_paise(paise),
             num: Some(paise as f64),
             tone: Tone::Normal,
         }
@@ -332,7 +320,7 @@ impl ReportState {
 
 pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
     crate::theme::page_fade_in(ui, "reports", |ui| {
-        let id = Id::new("aster_reports_workspace_v2");
+        let id = Id::unique("aster_reports_workspace_v2");
         let mut state = ui
             .ctx()
             .data_mut(|data| data.get_temp::<ReportState>(id).unwrap_or_default());
@@ -395,15 +383,13 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
 // ───────────────────────────── ui helpers ─────────────────────────────
 
 const SECTION_GAP: f32 = 18.0;
-const FAINT: Color32 = Color32::from_rgb(138, 132, 150);
-const SURFACE: Color32 = Color32::from_rgb(249, 248, 252);
 const SERIES: [Color32; 6] = [
-    PURPLE,
-    BLUE,
-    GREEN,
-    AMBER,
-    Color32::from_rgb(172, 70, 128),
-    Color32::from_rgb(32, 132, 140),
+    c::PRIMARY,
+    c::CHART_BLUE,
+    c::SUCCESS_TEXT,
+    c::WARNING,
+    c::CHART_MAGENTA,
+    c::CHART_TEAL,
 ];
 
 fn ease(t: f32) -> f32 {
@@ -435,8 +421,8 @@ fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
 
 fn card(ui: &egui::Ui, margin: f32) -> egui::Frame {
     egui::Frame::group(ui.style())
-        .fill(WHITE)
-        .stroke(Stroke::new(1.0_f32, BORDER))
+        .fill(c::ON_PRIMARY)
+        .stroke(Stroke::new(1.0_f32, c::OUTLINE_VARIANT))
         .corner_radius(CornerRadius::same(14))
         .shadow(egui::epaint::Shadow {
             offset: [0, 2],
@@ -539,7 +525,7 @@ fn action(ui: &mut egui::Ui, label: &str, icon: Icon, look: Look, enabled: bool)
     let font = FontId::proportional(13.0);
     let text_w = ui
         .painter()
-        .layout_no_wrap(label.to_owned(), font.clone(), INK)
+        .layout_no_wrap(label.to_owned(), font.clone(), c::ON_SURFACE)
         .size()
         .x;
     let icon_w = match (icon == Icon::None, label.is_empty()) {
@@ -559,18 +545,22 @@ fn action(ui: &mut egui::Ui, label: &str, icon: Icon, look: Look, enabled: bool)
         enabled && response.hovered(),
         0.14,
     );
-    let dark = Color32::from_rgb(70, 47, 112);
+    let dark = c::PRIMARY_DEEP;
     let (fill, border, mut fg) = match look {
-        Look::Primary => (mix(PURPLE, dark, t), mix(PURPLE, dark, t), WHITE),
-        Look::Chip(true) => (PURPLE, PURPLE, WHITE),
+        Look::Primary => (
+            mix(c::PRIMARY, dark, t),
+            mix(c::PRIMARY, dark, t),
+            c::ON_PRIMARY,
+        ),
+        Look::Chip(true) => (c::PRIMARY, c::PRIMARY, c::ON_PRIMARY),
         _ => (
-            mix(WHITE, PURPLE_TINT, t),
-            mix(BORDER, PURPLE, t * 0.6),
-            INK,
+            mix(c::ON_PRIMARY, c::PRIMARY_CONTAINER, t),
+            mix(c::OUTLINE_VARIANT, c::PRIMARY, t * 0.6),
+            c::ON_SURFACE,
         ),
     };
     if !enabled {
-        fg = mix(fg, WHITE, 0.55);
+        fg = mix(fg, c::ON_PRIMARY, 0.55);
     }
     let draw = if enabled && response.is_pointer_button_down_on() {
         rect.shrink(1.0)
@@ -614,11 +604,6 @@ fn action(ui: &mut egui::Ui, label: &str, icon: Icon, look: Look, enabled: bool)
     }
 }
 
-// Also used by the date picker.
-fn chip(ui: &mut egui::Ui, text: &str) -> bool {
-    action(ui, text, Icon::None, Look::Chip(false), true).clicked()
-}
-
 fn arc_points(center: Pos2, radius: f32, a0: f32, a1: f32) -> Vec<Pos2> {
     let steps = (((a1 - a0).abs() * radius) / 3.0).ceil().max(2.0) as usize;
     (0..=steps)
@@ -636,13 +621,13 @@ fn draw_header(ui: &mut egui::Ui, app: &AsterApp, state: &mut ReportState) {
                 RichText::new("BUSINESS INTELLIGENCE")
                     .size(11.0)
                     .family(crate::theme::label_family())
-                    .color(PURPLE),
+                    .color(c::PRIMARY),
             );
             ui.label(
                 RichText::new("Reports")
                     .size(26.0)
                     .family(crate::theme::display_family())
-                    .color(INK),
+                    .color(c::ON_SURFACE),
             );
             ui.label(
                 RichText::new(format!(
@@ -652,7 +637,7 @@ fn draw_header(ui: &mut egui::Ui, app: &AsterApp, state: &mut ReportState) {
                     state.kind.description()
                 ))
                 .size(12.5)
-                .color(FAINT),
+                .color(c::MUTED_SOFT),
             );
         });
 
@@ -678,9 +663,9 @@ fn draw_header(ui: &mut egui::Ui, app: &AsterApp, state: &mut ReportState) {
     if !state.notice.is_empty() {
         ui.add_space(8.0);
         let (color, fill) = if state.notice_is_error {
-            (RED, RED_TINT)
+            (c::ERROR, c::ERROR_CONTAINER)
         } else {
-            (GREEN, Color32::from_rgb(232, 245, 238))
+            (c::SUCCESS_TEXT, c::SUCCESS_CONTAINER)
         };
         let mut dismiss = false;
         egui::Frame::new()
@@ -716,7 +701,7 @@ fn draw_report_selector(ui: &mut egui::Ui, app: &AsterApp, state: &mut ReportSta
         ui.spacing_mut().item_spacing.x = 0.0;
         ui.add_space(side);
         egui::Frame::new()
-            .fill(PURPLE_TINT)
+            .fill(c::PRIMARY_CONTAINER)
             .corner_radius(CornerRadius::same(12))
             .inner_margin(Margin::same(PAD as i8))
             .show(ui, |ui| {
@@ -728,28 +713,37 @@ fn draw_report_selector(ui: &mut egui::Ui, app: &AsterApp, state: &mut ReportSta
                         let (rect, response) =
                             ui.allocate_exact_size(Vec2::new(TAB_W, TAB_H), Sense::click());
                         let on = ui.ctx().animate_bool_with_time(
-                            Id::new(("rep_tab_on", kind.slug())),
+                            Id::unique(("rep_tab_on", kind.slug())),
                             selected,
                             0.2,
                         );
                         let hover =
                             ui.ctx()
                                 .animate_bool_with_time(response.id, response.hovered(), 0.14);
-                        let fill = mix(mix(PURPLE_TINT, WHITE, hover * 0.6), WHITE, on);
+                        let fill = mix(
+                            mix(c::PRIMARY_CONTAINER, c::ON_PRIMARY, hover * 0.6),
+                            c::ON_PRIMARY,
+                            on,
+                        );
                         ui.painter().rect_filled(rect, CornerRadius::same(9), fill);
                         if on > 0.0 {
                             let bar = Rect::from_center_size(
                                 Pos2::new(rect.center().x, rect.bottom() - 4.0),
                                 Vec2::new(36.0 * on, 3.0),
                             );
-                            ui.painter().rect_filled(bar, CornerRadius::same(2), PURPLE);
+                            ui.painter()
+                                .rect_filled(bar, CornerRadius::same(2), c::PRIMARY);
                         }
                         ui.painter().text(
                             rect.center(),
                             Align2::CENTER_CENTER,
                             kind.title(),
                             crate::theme::label_font(13.0),
-                            if selected { PURPLE } else { MUTED },
+                            if selected {
+                                c::PRIMARY
+                            } else {
+                                c::ON_SURFACE_VARIANT
+                            },
                         );
                         let response = response
                             .on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -783,7 +777,7 @@ fn draw_filters(ui: &mut egui::Ui, app: &AsterApp, state: &mut ReportState) {
             RichText::new("Period")
                 .size(16.0)
                 .family(crate::theme::heading_family())
-                .color(INK),
+                .color(c::ON_SURFACE),
         );
         ui.add_space(6.0);
 
@@ -816,17 +810,21 @@ fn draw_filters(ui: &mut egui::Ui, app: &AsterApp, state: &mut ReportState) {
                 });
 
             ui.add_space(18.0);
-            ui.label(RichText::new("From").size(12.0).color(FAINT));
-            let from_btn = date_button(
+            let from_btn = crate::widgets::date_field(
                 ui,
+                "From",
                 &state.from_text,
                 state.picker == Some(PickerTarget::From),
             );
             if from_btn.clicked() {
                 open_picker(state, PickerTarget::From, from_btn.rect);
             }
-            ui.label(RichText::new("To").size(12.0).color(FAINT));
-            let to_btn = date_button(ui, &state.to_text, state.picker == Some(PickerTarget::To));
+            let to_btn = crate::widgets::date_field(
+                ui,
+                "To",
+                &state.to_text,
+                state.picker == Some(PickerTarget::To),
+            );
             if to_btn.clicked() {
                 open_picker(state, PickerTarget::To, to_btn.rect);
             }
@@ -849,7 +847,7 @@ fn draw_filters(ui: &mut egui::Ui, app: &AsterApp, state: &mut ReportState) {
         };
         if let Some(note) = note {
             ui.add_space(6.0);
-            ui.label(RichText::new(note).size(11.5).color(FAINT));
+            ui.label(RichText::new(note).size(11.5).color(c::MUTED_SOFT));
         }
     });
 
@@ -888,23 +886,29 @@ fn draw_error(ui: &mut egui::Ui, app: &AsterApp, state: &mut ReportState) {
     let mut retry = false;
 
     card(ui, 20.0)
-        .fill(RED_TINT)
-        .stroke(Stroke::new(1.0_f32, RED_BORDER))
+        .fill(c::ERROR_CONTAINER)
+        .stroke(Stroke::new(1.0_f32, c::ERROR_CONTAINER))
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             ui.label(
                 RichText::new("Unable to load this report")
                     .size(17.0)
-                    .color(RED),
+                    .color(c::ERROR),
             );
             ui.add_space(6.0);
 
             if let Some(error) = &state.error {
-                ui.label(RichText::new(&error.summary).size(13.0).color(INK));
+                ui.label(
+                    RichText::new(&error.summary)
+                        .size(13.0)
+                        .color(c::ON_SURFACE),
+                );
                 if !error.detail.is_empty() {
                     ui.add_space(6.0);
                     egui::CollapsingHeader::new(
-                        RichText::new("Technical details").size(11.5).color(MUTED),
+                        RichText::new("Technical details")
+                            .size(11.5)
+                            .color(c::ON_SURFACE_VARIANT),
                     )
                     .id_salt("aster_reports_error_details")
                     .show(ui, |ui| {
@@ -913,7 +917,7 @@ fn draw_error(ui: &mut egui::Ui, app: &AsterApp, state: &mut ReportState) {
                                 RichText::new(&error.detail)
                                     .monospace()
                                     .size(11.0)
-                                    .color(MUTED),
+                                    .color(c::ON_SURFACE_VARIANT),
                             )
                             .selectable(true),
                         );
@@ -947,23 +951,27 @@ fn draw_metrics(ui: &mut egui::Ui, state: &ReportState) {
                     .show(column, |ui| {
                         ui.set_min_width(ui.available_width());
                         ui.set_min_height(86.0);
-                        ui.label(RichText::new(&metric.label).size(12.0).color(MUTED));
+                        ui.label(
+                            RichText::new(&metric.label)
+                                .size(12.0)
+                                .color(c::ON_SURFACE_VARIANT),
+                        );
                         ui.add_space(6.0);
                         ui.label(
                             RichText::new(&metric.value)
                                 .size(26.0)
                                 .family(crate::theme::display_family())
-                                .color(INK),
+                                .color(c::ON_SURFACE),
                         );
                         ui.add_space(2.0);
-                        ui.label(RichText::new(&metric.note).size(11.0).color(FAINT));
+                        ui.label(RichText::new(&metric.note).size(11.0).color(c::MUTED_SOFT));
                     })
                     .response
                     .rect;
 
                 // accent stripe that grows on hover
                 let t = column.ctx().animate_bool_with_time(
-                    Id::new(("rep_metric", &metric.label)),
+                    Id::unique(("rep_metric", &metric.label)),
                     column.rect_contains_pointer(rect),
                     0.18,
                 );
@@ -993,11 +1001,15 @@ fn draw_breakdown(ui: &mut egui::Ui, state: &ReportState) {
     ui.add_space(SECTION_GAP - 4.0);
     card(ui, 22.0).show(ui, |ui| {
         ui.set_min_width(ui.available_width());
-        ui.label(RichText::new(&breakdown.title).size(18.0).color(INK));
+        ui.label(
+            RichText::new(&breakdown.title)
+                .size(18.0)
+                .color(c::ON_SURFACE),
+        );
         ui.label(
             RichText::new("Hover to see each share")
                 .size(11.5)
-                .color(FAINT),
+                .color(c::MUTED_SOFT),
         );
         ui.add_space(16.0);
 
@@ -1005,7 +1017,7 @@ fn draw_breakdown(ui: &mut egui::Ui, state: &ReportState) {
             ui.label(
                 RichText::new("Nothing to chart for this period.")
                     .size(13.0)
-                    .color(MUTED),
+                    .color(c::ON_SURFACE_VARIANT),
             );
             return;
         }
@@ -1028,15 +1040,19 @@ fn column_chart(ui: &mut egui::Ui, data: &Breakdown, grow: f32) {
     let base = rect.bottom() - 42.0;
     let plot_h = base - rect.top() - 24.0;
     let painter = ui.painter();
-    painter.hline(rect.x_range(), base, Stroke::new(1.0_f32, BORDER));
+    painter.hline(
+        rect.x_range(),
+        base,
+        Stroke::new(1.0_f32, c::OUTLINE_VARIANT),
+    );
 
     for (i, (name, value)) in data.items.iter().enumerate() {
         let color = match name.as_str() {
-            "0–30 days" => GREEN,
-            "31–60 days" => AMBER,
-            "61–90 days" => Color32::from_rgb(204, 92, 36),
-            "90+ days" => RED,
-            _ => FAINT,
+            "0–30 days" => c::SUCCESS_TEXT,
+            "31–60 days" => c::WARNING,
+            "61–90 days" => c::WARNING_DARK,
+            "90+ days" => c::ERROR,
+            _ => c::MUTED_SOFT,
         };
         let cx = rect.left() + slot * (i as f32 + 0.5);
         let hot = response
@@ -1044,7 +1060,7 @@ fn column_chart(ui: &mut egui::Ui, data: &Breakdown, grow: f32) {
             .is_some_and(|p| (p.x - cx).abs() < slot / 2.0);
         let t = ui
             .ctx()
-            .animate_bool_with_time(Id::new(("rep_col", i)), hot, 0.14);
+            .animate_bool_with_time(Id::unique(("rep_col", i)), hot, 0.14);
         let width = (slot * 0.42).min(84.0) + 8.0 * t;
         let height = (plot_h * (*value).max(0) as f32 / max * grow).max(2.0);
         let bar = Rect::from_min_max(
@@ -1059,15 +1075,15 @@ fn column_chart(ui: &mut egui::Ui, data: &Breakdown, grow: f32) {
                 sw: 0,
                 se: 0,
             },
-            mix(mix(color, WHITE, 0.15), color, t),
+            mix(mix(color, c::ON_PRIMARY, 0.15), color, t),
         );
         paint_line(
             painter,
             Pos2::new(cx, bar.top() - 6.0),
             Align2::CENTER_BOTTOM,
-            &money(*value),
+            &format_paise(*value),
             13.0,
-            INK,
+            c::ON_SURFACE,
             slot,
         );
         paint_line(
@@ -1076,7 +1092,7 @@ fn column_chart(ui: &mut egui::Ui, data: &Breakdown, grow: f32) {
             Align2::CENTER_TOP,
             name,
             12.0,
-            MUTED,
+            c::ON_SURFACE_VARIANT,
             slot,
         );
         paint_line(
@@ -1085,7 +1101,7 @@ fn column_chart(ui: &mut egui::Ui, data: &Breakdown, grow: f32) {
             Align2::CENTER_TOP,
             &format!("{:.1}%", percent(*value, data.total)),
             11.0,
-            FAINT,
+            c::MUTED_SOFT,
             slot,
         );
     }
@@ -1101,15 +1117,11 @@ fn donut_chart(ui: &mut egui::Ui, data: &Breakdown, grow: f32) {
         .collect();
     let rest = data.total - data.items.iter().map(|i| i.1).sum::<i64>();
     if rest > 0 {
-        slices.push((
-            "All others".to_owned(),
-            rest,
-            Color32::from_rgb(196, 191, 208),
-        ));
+        slices.push(("All others".to_owned(), rest, c::OUTLINE_MEDIUM));
     }
 
     // legend hover from the previous frame, so both sides highlight together
-    let legend_id = Id::new("rep_legend_hover");
+    let legend_id = Id::unique("rep_legend_hover");
     let legend_hover: Option<usize> = ui
         .ctx()
         .data_mut(|d| d.get_temp::<Option<usize>>(legend_id))
@@ -1143,13 +1155,13 @@ fn donut_chart(ui: &mut egui::Ui, data: &Breakdown, grow: f32) {
         }
 
         ui.painter()
-            .circle_stroke(center, radius, Stroke::new(28.0_f32, SURFACE));
+            .circle_stroke(center, radius, Stroke::new(28.0_f32, c::SURFACE_SUBTLE));
         let mut start = top;
         for (i, slice) in slices.iter().enumerate() {
             let sweep = slice.1.max(0) as f32 / total * tau * grow;
             if sweep > 0.001 {
                 let t = ui.ctx().animate_bool_with_time(
-                    Id::new(("rep_slice", i)),
+                    Id::unique(("rep_slice", i)),
                     hovered == Some(i),
                     0.15,
                 );
@@ -1165,10 +1177,10 @@ fn donut_chart(ui: &mut egui::Ui, data: &Breakdown, grow: f32) {
         let focus = hovered.and_then(|i| slices.get(i));
         let (value, caption) = match focus {
             Some(s) => (
-                money(s.1),
+                format_paise(s.1),
                 format!("{:.1}% · {}", percent(s.1, data.total), s.0),
             ),
-            None => (money(data.total), "Total".to_owned()),
+            None => (format_paise(data.total), "Total".to_owned()),
         };
         let size = if value.chars().count() > 12 {
             17.0
@@ -1181,7 +1193,7 @@ fn donut_chart(ui: &mut egui::Ui, data: &Breakdown, grow: f32) {
             Align2::CENTER_CENTER,
             &value,
             size,
-            INK,
+            c::ON_SURFACE,
             148.0,
         );
         paint_line(
@@ -1190,7 +1202,7 @@ fn donut_chart(ui: &mut egui::Ui, data: &Breakdown, grow: f32) {
             Align2::CENTER_CENTER,
             &caption,
             11.5,
-            FAINT,
+            c::MUTED_SOFT,
             140.0,
         );
 
@@ -1206,7 +1218,7 @@ fn donut_chart(ui: &mut egui::Ui, data: &Breakdown, grow: f32) {
                 }
                 let painter = ui.painter();
                 if hovered == Some(i) {
-                    painter.rect_filled(row, CornerRadius::same(8), SURFACE);
+                    painter.rect_filled(row, CornerRadius::same(8), c::SURFACE_SUBTLE);
                 }
                 painter.circle_filled(Pos2::new(row.left() + 14.0, row.center().y), 6.0, *color);
                 paint_line(
@@ -1215,16 +1227,16 @@ fn donut_chart(ui: &mut egui::Ui, data: &Breakdown, grow: f32) {
                     Align2::LEFT_CENTER,
                     name,
                     13.5,
-                    INK,
+                    c::ON_SURFACE,
                     row.width() - 230.0,
                 );
                 paint_line(
                     painter,
                     Pos2::new(row.right() - 70.0, row.center().y),
                     Align2::RIGHT_CENTER,
-                    &money(*value),
+                    &format_paise(*value),
                     13.5,
-                    INK,
+                    c::ON_SURFACE,
                     140.0,
                 );
                 paint_line(
@@ -1233,7 +1245,7 @@ fn donut_chart(ui: &mut egui::Ui, data: &Breakdown, grow: f32) {
                     Align2::RIGHT_CENTER,
                     &format!("{:.1}%", percent(*value, data.total)),
                     11.5,
-                    FAINT,
+                    c::MUTED_SOFT,
                     56.0,
                 );
             }
@@ -1264,7 +1276,7 @@ fn draw_table(ui: &mut egui::Ui, state: &mut ReportState) {
                 RichText::new(state.kind.heading())
                     .size(16.0)
                     .family(crate::theme::heading_family())
-                    .color(INK),
+                    .color(c::ON_SURFACE),
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if !state.search.is_empty()
@@ -1300,11 +1312,13 @@ fn draw_table(ui: &mut egui::Ui, state: &mut ReportState) {
         } else {
             format!("{total_rows} of {} records", state.rows.len())
         };
-        ui.label(RichText::new(count).size(11.5).color(FAINT));
+        ui.label(RichText::new(count).size(11.5).color(c::MUTED_SOFT));
         ui.add_space(12.0);
 
         if state.columns.is_empty() {
-            ui.label(RichText::new("No report columns are available.").color(MUTED));
+            ui.label(
+                RichText::new("No report columns are available.").color(c::ON_SURFACE_VARIANT),
+            );
             return;
         }
 
@@ -1325,7 +1339,7 @@ fn draw_table(ui: &mut egui::Ui, state: &mut ReportState) {
                     .map(|row| row.cells[index].num.unwrap_or(0.0))
                     .sum();
                 match column.kind {
-                    ColKind::Money => money(sum as i64),
+                    ColKind::Money => format_paise(sum as i64),
                     ColKind::Qty => format!("{:.3}", sum / 1000.0),
                     _ => (sum as i64).to_string(),
                 }
@@ -1335,7 +1349,7 @@ fn draw_table(ui: &mut egui::Ui, state: &mut ReportState) {
         // column widths fit the content, then share any spare room
         let measure = |text: &str, size: f32| {
             ui.painter()
-                .layout_no_wrap(text.to_owned(), FontId::proportional(size), INK)
+                .layout_no_wrap(text.to_owned(), FontId::proportional(size), c::ON_SURFACE)
                 .size()
                 .x
         };
@@ -1392,21 +1406,21 @@ fn draw_table(ui: &mut egui::Ui, state: &mut ReportState) {
                 // header (click to sort)
                 let (header, _) = ui.allocate_exact_size(Vec2::new(table_w, 40.0), Sense::hover());
                 ui.painter()
-                    .rect_filled(header, CornerRadius::same(8), PURPLE_TINT);
+                    .rect_filled(header, CornerRadius::same(8), c::PRIMARY_CONTAINER);
                 for (index, rect) in cell_rects(header).into_iter().enumerate() {
                     let column = &state.columns[index];
                     let active = state.sort_col == Some(index);
                     let response = ui
-                        .interact(rect, Id::new(("rep_head", index)), Sense::click())
+                        .interact(rect, Id::unique(("rep_head", index)), Sense::click())
                         .on_hover_cursor(egui::CursorIcon::PointingHand)
                         .on_hover_text("Click to sort");
                     if response.clicked() {
                         click_col = Some(index);
                     }
                     let color = if active || response.hovered() {
-                        PURPLE
+                        c::PRIMARY
                     } else {
-                        MUTED
+                        c::ON_SURFACE_VARIANT
                     };
                     let right = column.kind.right_aligned();
                     let inner = if right {
@@ -1431,7 +1445,7 @@ fn draw_table(ui: &mut egui::Ui, state: &mut ReportState) {
                                 c + Vec2::new(4.0, -2.5 * dir),
                                 c + Vec2::new(0.0, 3.0 * dir),
                             ],
-                            PURPLE,
+                            c::PRIMARY,
                             Stroke::NONE,
                         ));
                     }
@@ -1446,10 +1460,10 @@ fn draw_table(ui: &mut egui::Ui, state: &mut ReportState) {
                     }
                     if ui.rect_contains_pointer(line) {
                         ui.painter()
-                            .rect_filled(line, CornerRadius::same(6), PURPLE_TINT);
+                            .rect_filled(line, CornerRadius::same(6), c::PRIMARY_CONTAINER);
                     } else if n % 2 == 1 {
                         ui.painter()
-                            .rect_filled(line, CornerRadius::same(6), SURFACE);
+                            .rect_filled(line, CornerRadius::same(6), c::SURFACE_SUBTLE);
                     }
                     for (index, (cell, rect)) in row.cells.iter().zip(cell_rects(line)).enumerate()
                     {
@@ -1464,7 +1478,7 @@ fn draw_table(ui: &mut egui::Ui, state: &mut ReportState) {
                             ui.painter().rect_filled(
                                 pill,
                                 CornerRadius::same(11),
-                                mix(WHITE, color, 0.13),
+                                mix(c::ON_PRIMARY, color, 0.13),
                             );
                             ui.painter().text(
                                 pill.center(),
@@ -1492,8 +1506,11 @@ fn draw_table(ui: &mut egui::Ui, state: &mut ReportState) {
                     ui.add_space(4.0);
                     let (line, _) =
                         ui.allocate_exact_size(Vec2::new(table_w, 44.0), Sense::hover());
-                    ui.painter()
-                        .hline(line.x_range(), line.top(), Stroke::new(1.5_f32, PURPLE));
+                    ui.painter().hline(
+                        line.x_range(),
+                        line.top(),
+                        Stroke::new(1.5_f32, c::PRIMARY),
+                    );
                     for (index, rect) in cell_rects(line).into_iter().enumerate() {
                         let (pos, align) = anchor(rect, state.columns[index].kind.right_aligned());
                         paint_line(
@@ -1502,7 +1519,7 @@ fn draw_table(ui: &mut egui::Ui, state: &mut ReportState) {
                             align,
                             &totals[index],
                             13.5,
-                            PURPLE,
+                            c::PRIMARY,
                             rect.width(),
                         );
                     }
@@ -1517,13 +1534,13 @@ fn draw_table(ui: &mut egui::Ui, state: &mut ReportState) {
                 } else {
                     format!("No records match “{}”", state.search.trim())
                 };
-                ui.label(RichText::new(headline).size(15.0).color(INK));
+                ui.label(RichText::new(headline).size(15.0).color(c::ON_SURFACE));
                 ui.label(
                     RichText::new(
                         "Try a different date range, a period preset or clear the search.",
                     )
                     .size(12.0)
-                    .color(FAINT),
+                    .color(c::MUTED_SOFT),
                 );
             });
             ui.add_space(24.0);
@@ -1551,7 +1568,7 @@ fn draw_table(ui: &mut egui::Ui, state: &mut ReportState) {
                 ui.label(
                     RichText::new(format!("Page {} of {}", page + 1, pages))
                         .size(12.0)
-                        .color(MUTED),
+                        .color(c::ON_SURFACE_VARIANT),
                 );
                 if action(ui, "Prev", Icon::Left, Look::Secondary, page > 0).clicked() {
                     page_req = Some(page - 1);
@@ -1562,7 +1579,11 @@ fn draw_table(ui: &mut egui::Ui, state: &mut ReportState) {
 
     if !state.footnote.is_empty() {
         ui.add_space(8.0);
-        ui.label(RichText::new(&state.footnote).size(11.0).color(FAINT));
+        ui.label(
+            RichText::new(&state.footnote)
+                .size(11.0)
+                .color(c::MUTED_SOFT),
+        );
     }
 
     if let Some(column) = click_col {
@@ -1590,7 +1611,7 @@ fn draw_table(ui: &mut egui::Ui, state: &mut ReportState) {
 
 fn measure_width(ui: &egui::Ui, text: &str) -> f32 {
     ui.painter()
-        .layout_no_wrap(text.to_owned(), FontId::proportional(11.5), INK)
+        .layout_no_wrap(text.to_owned(), FontId::proportional(11.5), c::ON_SURFACE)
         .size()
         .x
 }
@@ -1911,30 +1932,30 @@ fn load_sales(connection: &Connection, state: &mut ReportState) -> Result<(), St
         metric(
             "Invoices",
             count.to_string(),
-            format!("Average {}", money(average(total, count))),
-            PURPLE,
+            format!("Average {}", format_paise(average(total, count))),
+            c::PRIMARY,
         ),
         metric(
             "Sales total",
-            money(total),
-            format!("Taxable {}", money(taxable)),
-            BLUE,
+            format_paise(total),
+            format!("Taxable {}", format_paise(taxable)),
+            c::CHART_BLUE,
         ),
         metric(
             "Amount received",
-            money(received),
+            format_paise(received),
             format!("{:.1}% collected", percent(received, total)),
-            GREEN,
+            c::SUCCESS_TEXT,
         ),
         metric(
             "Outstanding",
-            money(due),
+            format_paise(due),
             if due > 0 {
                 "Unpaid balance on these invoices"
             } else {
                 "Everything is settled"
             },
-            if due > 0 { RED } else { GREEN },
+            if due > 0 { c::ERROR } else { c::SUCCESS_TEXT },
         ),
     ];
 
@@ -1994,12 +2015,27 @@ fn load_purchases(connection: &Connection, state: &mut ReportState) -> Result<()
         metric(
             "Purchase documents",
             count.to_string(),
-            format!("Average {}", money(average(total, count))),
-            PURPLE,
+            format!("Average {}", format_paise(average(total, count))),
+            c::PRIMARY,
         ),
-        metric("Purchase total", money(total), "Including tax", BLUE),
-        metric("Taxable value", money(taxable), "Before tax", GREEN),
-        metric("Input tax", money(tax), "Available as credit", AMBER),
+        metric(
+            "Purchase total",
+            format_paise(total),
+            "Including tax",
+            c::CHART_BLUE,
+        ),
+        metric(
+            "Taxable value",
+            format_paise(taxable),
+            "Before tax",
+            c::SUCCESS_TEXT,
+        ),
+        metric(
+            "Input tax",
+            format_paise(tax),
+            "Available as credit",
+            c::WARNING,
+        ),
     ];
 
     let top = group_sum(&state.rows, 2, 8);
@@ -2091,25 +2127,30 @@ fn load_stock(connection: &Connection, state: &mut ReportState) -> Result<(), St
             "Active batches",
             batches.to_string(),
             format!("{products} products"),
-            PURPLE,
+            c::PRIMARY,
         ),
         metric(
             "Quantity on hand",
             format!("{:.3}", quantity as f64 / 1000.0),
             "Across all batches",
-            BLUE,
+            c::CHART_BLUE,
         ),
-        metric("Stock valuation", money(value), "At purchase rate", GREEN),
+        metric(
+            "Stock valuation",
+            format_paise(value),
+            "At purchase rate",
+            c::SUCCESS_TEXT,
+        ),
         metric(
             "Needs attention",
             (expired + expiring).to_string(),
             format!("{expired} expired · {expiring} within 90 days"),
             if expired > 0 {
-                RED
+                c::ERROR
             } else if expiring > 0 {
-                AMBER
+                c::WARNING
             } else {
-                GREEN
+                c::SUCCESS_TEXT
             },
         ),
     ];
@@ -2203,18 +2244,37 @@ fn load_receivables(connection: &Connection, state: &mut ReportState) -> Result<
             "Invoices due",
             count.to_string(),
             format!("{customers} customers"),
-            PURPLE,
+            c::PRIMARY,
         ),
-        metric("Outstanding", money(outstanding), "Total receivable", RED),
+        metric(
+            "Outstanding",
+            format_paise(outstanding),
+            "Total receivable",
+            c::ERROR,
+        ),
         metric(
             "Older than 30 days",
-            money(overdue),
+            format_paise(overdue),
             format!("{overdue_count} invoices"),
-            if overdue > 0 { AMBER } else { GREEN },
+            if overdue > 0 {
+                c::WARNING
+            } else {
+                c::SUCCESS_TEXT
+            },
         ),
         match oldest {
-            Some((age, invoice)) => metric("Oldest invoice", format!("{age} days"), invoice, BLUE),
-            None => metric("Oldest invoice", "—", "Nothing outstanding", GREEN),
+            Some((age, invoice)) => metric(
+                "Oldest invoice",
+                format!("{age} days"),
+                invoice,
+                c::CHART_BLUE,
+            ),
+            None => metric(
+                "Oldest invoice",
+                "—",
+                "Nothing outstanding",
+                c::SUCCESS_TEXT,
+            ),
         },
     ];
 
@@ -2280,24 +2340,29 @@ fn load_payments(connection: &Connection, state: &mut ReportState) -> Result<(),
         metric(
             "Receipts",
             count.to_string(),
-            format!("Average {}", money(average(total, count))),
-            PURPLE,
+            format!("Average {}", format_paise(average(total, count))),
+            c::PRIMARY,
         ),
-        metric("Collected", money(total), "In the selected period", GREEN),
+        metric(
+            "Collected",
+            format_paise(total),
+            "In the selected period",
+            c::SUCCESS_TEXT,
+        ),
         match top_mode {
             Some((name, value)) => metric(
                 "Top payment mode",
                 name,
                 format!("{:.1}% of collections", percent(value, total)),
-                BLUE,
+                c::CHART_BLUE,
             ),
-            None => metric("Top payment mode", "—", "No receipts", BLUE),
+            None => metric("Top payment mode", "—", "No receipts", c::CHART_BLUE),
         },
         metric(
             "Paying customers",
             customers.to_string(),
             "Distinct customers",
-            AMBER,
+            c::WARNING,
         ),
     ];
 
@@ -2381,41 +2446,46 @@ fn load_gst(connection: &Connection, state: &mut ReportState) -> Result<(), Stri
     state.metrics = vec![
         metric(
             "Taxable sales",
-            money(taxable),
+            format_paise(taxable),
             format!("{} HSN codes", state.rows.len()),
-            BLUE,
+            c::CHART_BLUE,
         ),
         metric(
             "Output tax",
-            money(output_tax),
+            format_paise(output_tax),
             format!(
                 "CGST {} · SGST {} · IGST {}",
-                money(cgst),
-                money(sgst),
-                money(igst)
+                format_paise(cgst),
+                format_paise(sgst),
+                format_paise(igst)
             ),
-            PURPLE,
+            c::PRIMARY,
         ),
         metric(
             "Input tax credit",
-            money(input_tax),
+            format_paise(input_tax),
             format!(
                 "CGST {} · SGST {} · IGST {}",
-                money(in_cgst),
-                money(in_sgst),
-                money(in_igst)
+                format_paise(in_cgst),
+                format_paise(in_sgst),
+                format_paise(in_igst)
             ),
-            GREEN,
+            c::SUCCESS_TEXT,
         ),
         if net >= 0 {
             metric(
                 "Net GST payable",
-                money(net),
+                format_paise(net),
                 "Output tax − input credit",
-                if net > 0 { AMBER } else { GREEN },
+                if net > 0 { c::WARNING } else { c::SUCCESS_TEXT },
             )
         } else {
-            metric("Input credit surplus", money(-net), "Carry forward", GREEN)
+            metric(
+                "Input credit surplus",
+                format_paise(-net),
+                "Carry forward",
+                c::SUCCESS_TEXT,
+            )
         },
     ];
 
@@ -2439,31 +2509,13 @@ fn load_gst(connection: &Connection, state: &mut ReportState) -> Result<(), Stri
 
 // ───────────────────────────── money & dates ─────────────────────────────
 
-fn money(paise: i64) -> String {
-    format_inr(paise as f64 / 100.0)
-}
-
-fn is_leap(year: i32) -> bool {
-    year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
-}
-
-fn days_in_month(year: i32, month: u32) -> u32 {
-    match month {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 if is_leap(year) => 29,
-        2 => 28,
-        _ => 0,
-    }
-}
-
 fn fy_range(fy: i32) -> (String, String) {
     (format!("{fy}-04-01"), format!("{}-03-31", fy + 1))
 }
 
 fn month_range(fy: i32, month: u32) -> (String, String) {
     let year = if month >= 4 { fy } else { fy + 1 };
-    let last = days_in_month(year, month);
+    let last = crate::date::days_in_month(year, month).unwrap_or(0);
     (
         format!("{year}-{month:02}-01"),
         format!("{year}-{month:02}-{last:02}"),
@@ -2481,27 +2533,11 @@ fn quarter_range(fy: i32, quarter: usize) -> (String, String) {
 }
 
 fn display_date(iso: &str) -> String {
-    let p: Vec<&str> = iso.split('-').collect();
-    if p.len() == 3 {
-        format!("{}-{}-{}", p[2], p[1], p[0])
-    } else {
-        iso.to_owned()
-    }
+    crate::date::iso_to_dmy(iso).unwrap_or_else(|| iso.to_owned())
 }
 
 fn valid_date(value: &str) -> bool {
-    let parts: Vec<&str> = value.trim().split('-').collect();
-    if parts.len() != 3 || parts[0].len() != 4 || parts[1].len() != 2 || parts[2].len() != 2 {
-        return false;
-    }
-    let (Ok(year), Ok(month), Ok(day)) = (
-        parts[0].parse::<i32>(),
-        parts[1].parse::<u32>(),
-        parts[2].parse::<u32>(),
-    ) else {
-        return false;
-    };
-    (1..=12).contains(&month) && day >= 1 && day <= days_in_month(year, month)
+    crate::date::parse_iso(value).is_some()
 }
 
 fn valid_date_range(from: &str, to: &str) -> bool {
@@ -2516,79 +2552,6 @@ enum PickerTarget {
     To,
 }
 
-const MONTH_NAMES: [&str; 12] = [
-    "January",
-    "February",
-    "March",
-    "April",
-    "May",
-    "June",
-    "July",
-    "August",
-    "September",
-    "October",
-    "November",
-    "December",
-];
-
-fn days_from_civil(y: i32, m: u32, d: u32) -> i64 {
-    let y = i64::from(if m <= 2 { y - 1 } else { y });
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let mp = i64::from((m + 9) % 12);
-    let doy = (153 * mp + 2) / 5 + i64::from(d) - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe - 719_468
-}
-
-fn civil_from_days(z: i64) -> (i32, u32, u32) {
-    let z = z + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
-    let m = (if mp < 10 { mp + 3 } else { mp - 9 }) as u32;
-    let y = if m <= 2 { y + 1 } else { y };
-    (y as i32, m, d)
-}
-
-/// Today's date in IST (UTC+5:30) as YYYY-MM-DD.
-fn today_iso() -> String {
-    let secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
-        + 19_800;
-    let (y, m, d) = civil_from_days(secs.div_euclid(86_400));
-    format!("{y}-{m:02}-{d:02}")
-}
-
-/// 0 = Monday … 6 = Sunday
-fn weekday_monday_first(y: i32, m: u32, d: u32) -> usize {
-    (days_from_civil(y, m, d) + 3).rem_euclid(7) as usize
-}
-
-fn split_iso(iso: &str) -> Option<(i32, u32, u32)> {
-    let mut parts = iso.split('-');
-    let y = parts.next()?.parse().ok()?;
-    let m = parts.next()?.parse().ok()?;
-    let d = parts.next()?.parse().ok()?;
-    Some((y, m, d))
-}
-
-fn date_button(ui: &mut egui::Ui, text: &str, active: bool) -> egui::Response {
-    ui.add(
-        egui::Button::new(RichText::new(format!("{text}   ▼")).size(12.5).color(INK))
-            .fill(WHITE)
-            .stroke(Stroke::new(1.0_f32, if active { PURPLE } else { BORDER }))
-            .corner_radius(CornerRadius::same(8))
-            .min_size(egui::vec2(124.0, 30.0)),
-    )
-}
-
 fn open_picker(state: &mut ReportState, target: PickerTarget, anchor: egui::Rect) {
     if state.picker == Some(target) {
         state.picker = None;
@@ -2598,7 +2561,7 @@ fn open_picker(state: &mut ReportState, target: PickerTarget, anchor: egui::Rect
         PickerTarget::From => state.from_date.clone(),
         PickerTarget::To => state.to_date.clone(),
     };
-    let (y, m, _) = split_iso(&iso).unwrap_or((state.year, 4, 1));
+    let (y, m, _) = crate::date::parse_iso(&iso).unwrap_or((state.year, 4, 1));
     state.picker = Some(target);
     state.picker_anchor = Some(anchor);
     state.picker_year = y;
@@ -2615,135 +2578,20 @@ fn draw_date_picker(
         PickerTarget::From => state.from_date.clone(),
         PickerTarget::To => state.to_date.clone(),
     };
-    let today = today_iso();
-    let (mut year, mut month) = (state.picker_year, state.picker_month.clamp(1, 12));
-    let mut picked: Option<String> = None;
-    let mut close = false;
-
-    let area = egui::Area::new(Id::new("aster_reports_date_picker"))
-        .order(egui::Order::Foreground)
-        .fixed_pos(anchor.left_bottom() + egui::vec2(0.0, 6.0))
-        .show(ctx, |ui| {
-            egui::Frame::popup(ui.style())
-                .fill(WHITE)
-                .stroke(Stroke::new(1.0_f32, BORDER))
-                .corner_radius(CornerRadius::same(12))
-                .inner_margin(12.0)
-                .show(ui, |ui| {
-                    ui.set_width(252.0);
-
-                    ui.horizontal(|ui| {
-                        if ui.small_button("«").clicked() {
-                            year -= 1;
-                        }
-                        if ui.small_button("‹").clicked() {
-                            if month == 1 {
-                                month = 12;
-                                year -= 1;
-                            } else {
-                                month -= 1;
-                            }
-                        }
-                        ui.add_sized(
-                            [108.0, 22.0],
-                            Label::new(
-                                RichText::new(format!(
-                                    "{} {}",
-                                    MONTH_NAMES[(month - 1) as usize],
-                                    year
-                                ))
-                                .strong()
-                                .color(INK),
-                            ),
-                        );
-                        if ui.small_button("›").clicked() {
-                            if month == 12 {
-                                month = 1;
-                                year += 1;
-                            } else {
-                                month += 1;
-                            }
-                        }
-                        if ui.small_button("»").clicked() {
-                            year += 1;
-                        }
-                    });
-
-                    ui.add_space(6.0);
-
-                    let lead = weekday_monday_first(year, month, 1);
-                    let dim = days_in_month(year, month) as usize;
-                    let rows = (lead + dim).div_ceil(7);
-
-                    egui::Grid::new("aster_reports_date_grid")
-                        .spacing([2.0, 2.0])
-                        .show(ui, |ui| {
-                            for name in ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"] {
-                                ui.add_sized(
-                                    [34.0, 20.0],
-                                    Label::new(
-                                        RichText::new(name).size(10.5).strong().color(MUTED),
-                                    ),
-                                );
-                            }
-                            ui.end_row();
-
-                            for cell in 0..rows * 7 {
-                                if cell >= lead && cell - lead < dim {
-                                    let day = cell - lead + 1;
-                                    let iso = format!("{year}-{month:02}-{day:02}");
-                                    let is_selected = iso == selected;
-                                    let is_today = iso == today;
-                                    let button = egui::Button::new(
-                                        RichText::new(day.to_string())
-                                            .size(12.0)
-                                            .color(if is_selected { WHITE } else { INK }),
-                                    )
-                                    .fill(if is_selected { PURPLE } else { WHITE })
-                                    .stroke(if is_today && !is_selected {
-                                        Stroke::new(1.0_f32, PURPLE)
-                                    } else {
-                                        Stroke::NONE
-                                    })
-                                    .corner_radius(CornerRadius::same(8));
-
-                                    if ui.add_sized([34.0, 28.0], button).clicked() {
-                                        picked = Some(iso);
-                                    }
-                                } else {
-                                    ui.allocate_space(egui::vec2(34.0, 28.0));
-                                }
-                                if cell % 7 == 6 {
-                                    ui.end_row();
-                                }
-                            }
-                        });
-
-                    ui.add_space(8.0);
-                    ui.horizontal(|ui| {
-                        if chip(ui, "Today") {
-                            picked = Some(today.clone());
-                        }
-                        if chip(ui, "Close") {
-                            close = true;
-                        }
-                    });
-                });
-        });
-
-    state.picker_year = year.clamp(2000, 2100);
-    state.picker_month = month;
-
-    let rect = area.response.rect;
-    let clicked_outside = ctx.input(|i| {
-        i.pointer.any_pressed()
-            && i.pointer
-                .interact_pos()
-                .is_some_and(|p| !rect.contains(p) && !anchor.contains(p))
-    });
-    if close || clicked_outside || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+    let result = crate::widgets::date_picker(
+        ctx,
+        "aster_reports_date_picker",
+        anchor,
+        &selected,
+        state.picker_year,
+        state.picker_month,
+        None,
+        None,
+    );
+    state.picker_year = result.year;
+    state.picker_month = result.month;
+    if result.closed {
         state.picker = None;
     }
-
-    picked.map(|iso| (target, iso))
+    result.picked.map(|iso| (target, iso))
 }

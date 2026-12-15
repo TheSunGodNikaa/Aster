@@ -8,6 +8,7 @@ mod notifications;
 mod screens;
 mod theme;
 mod utils;
+mod widgets;
 
 fn app_icon() -> eframe::egui::IconData {
     let image = image::load_from_memory(include_bytes!("../assets/Aster-icon.png"))

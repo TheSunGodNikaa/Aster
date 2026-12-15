@@ -1,6 +1,7 @@
+use crate::theme::color as c;
 use crate::{
     app::AsterApp,
-    database::{CustomerRecord, GST_STATES, is_valid_state_code, state_name, validate_gstin_state},
+    database::{CustomerRecord, is_valid_state_code, state_name, validate_gstin_state},
 };
 use eframe::egui::{
     self, Align, Align2, Color32, CursorIcon, FontId, Id, Layout, Margin, Rect, RichText,
@@ -9,50 +10,14 @@ use eframe::egui::{
 use std::sync::Arc;
 
 // ───────────────────────────── Palette ─────────────────────────────
-const INK: Color32 = crate::theme::color::ON_SURFACE;
-const MUTED: Color32 = crate::theme::color::ON_SURFACE_VARIANT;
-const FAINT: Color32 = crate::theme::color::OUTLINE;
-const PURPLE: Color32 = crate::theme::color::PRIMARY;
-const PURPLE_DARK: Color32 = crate::theme::color::PRIMARY_DEEP;
-const TINT: Color32 = crate::theme::color::PRIMARY_CONTAINER;
-const HOVER: Color32 = crate::theme::color::SURFACE_LOW;
-const BORDER: Color32 = crate::theme::color::OUTLINE_VARIANT;
-const BORDER_STRONG: Color32 = crate::theme::color::OUTLINE;
-const PANEL: Color32 = crate::theme::color::SURFACE;
-const CANVAS: Color32 = crate::theme::color::BACKGROUND;
-const GREEN: Color32 = crate::theme::color::ON_SUCCESS_CONTAINER;
-const GREEN_BG: Color32 = crate::theme::color::SUCCESS_CONTAINER;
-const RED: Color32 = crate::theme::color::ERROR;
-const RED_BG: Color32 = crate::theme::color::ERROR_CONTAINER;
-const AMBER: Color32 = crate::theme::color::WARNING;
-const AMBER_BG: Color32 = crate::theme::color::WARNING_CONTAINER;
-
 /// Soft background / foreground pairs used for customer initials.
 const AVATARS: [(Color32, Color32); 6] = [
-    (
-        Color32::from_rgb(237, 231, 248),
-        Color32::from_rgb(91, 65, 139),
-    ),
-    (
-        Color32::from_rgb(226, 241, 235),
-        Color32::from_rgb(38, 110, 72),
-    ),
-    (
-        Color32::from_rgb(252, 238, 220),
-        Color32::from_rgb(160, 96, 16),
-    ),
-    (
-        Color32::from_rgb(226, 236, 250),
-        Color32::from_rgb(40, 90, 160),
-    ),
-    (
-        Color32::from_rgb(250, 228, 237),
-        Color32::from_rgb(170, 50, 90),
-    ),
-    (
-        Color32::from_rgb(224, 240, 244),
-        Color32::from_rgb(30, 100, 120),
-    ),
+    (c::PRIMARY_CONTAINER, c::PRIMARY),
+    (c::SUCCESS_CONTAINER, c::SUCCESS_TEXT),
+    (c::WARNING_CONTAINER, c::WARNING),
+    (c::INFO_CONTAINER, c::INFO_TEXT),
+    (c::PINK_CONTAINER, c::PINK_TEXT),
+    (c::CYAN_CONTAINER, c::CYAN_TEXT),
 ];
 
 // ───────────────────────────── Data ─────────────────────────────
@@ -208,7 +173,7 @@ impl State {
 // ───────────────────────────── Entry point ─────────────────────────────
 pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
     crate::theme::page_fade_in(ui, "customer_master", |ui| {
-        let key = Id::new(("customer-master", app.selected_year));
+        let key = Id::unique(("customer-master", app.selected_year));
         let mut s = ui
             .ctx()
             .data_mut(|d| d.get_temp::<State>(key).unwrap_or_default());
@@ -230,11 +195,11 @@ fn apply_theme(ui: &mut egui::Ui) {
     style.spacing.button_padding = vec2(14.0, 7.0);
 
     let v = &mut style.visuals;
-    v.extreme_bg_color = PANEL; // text-edit background
-    v.selection.bg_fill = Color32::from_rgb(214, 202, 236);
-    v.selection.stroke = Stroke::new(1.5_f32, PURPLE);
-    v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, BORDER_STRONG);
-    v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(184, 172, 208));
+    v.extreme_bg_color = c::SURFACE; // text-edit background
+    v.selection.bg_fill = c::PRIMARY_CONTAINER;
+    v.selection.stroke = Stroke::new(1.5_f32, c::PRIMARY);
+    v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, c::OUTLINE);
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, c::PRIMARY_SOFT);
     v.widgets.inactive.corner_radius = 8.0.into();
     v.widgets.hovered.corner_radius = 8.0.into();
     v.widgets.active.corner_radius = 8.0.into();
@@ -255,19 +220,19 @@ fn page(ui: &mut egui::Ui, s: &mut State, app: &AsterApp) {
                 RichText::new("MASTERS  /  ACCOUNTS RECEIVABLE")
                     .size(11.0)
                     .family(crate::theme::label_family())
-                    .color(PURPLE),
+                    .color(c::PRIMARY),
             );
             ui.add_space(4.0);
             ui.label(
                 RichText::new("Customer Master")
                     .size(26.0)
                     .family(crate::theme::display_family())
-                    .color(INK),
+                    .color(c::ON_SURFACE),
             );
             ui.label(
                 RichText::new("Maintain customer profiles, tax identity and credit terms.")
                     .size(12.5)
-                    .color(MUTED),
+                    .color(c::ON_SURFACE_VARIANT),
             );
         });
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -294,7 +259,7 @@ fn page(ui: &mut egui::Ui, s: &mut State, app: &AsterApp) {
             "TOTAL CUSTOMERS",
             s.rows.len().to_string(),
             "Across this financial year",
-            PURPLE,
+            c::PRIMARY,
         );
         stat_card(
             ui,
@@ -302,7 +267,7 @@ fn page(ui: &mut egui::Ui, s: &mut State, app: &AsterApp) {
             "ACTIVE ACCOUNTS",
             active.to_string(),
             "Available for transactions",
-            GREEN,
+            c::SUCCESS_TEXT,
         );
         stat_card(
             ui,
@@ -310,7 +275,7 @@ fn page(ui: &mut egui::Ui, s: &mut State, app: &AsterApp) {
             "INACTIVE ACCOUNTS",
             inactive.to_string(),
             "Archived from selection",
-            AMBER,
+            c::WARNING,
         );
     });
     ui.add_space(12.0);
@@ -354,22 +319,27 @@ fn directory(ui: &mut egui::Ui, s: &mut State, app: &AsterApp) {
                 RichText::new("Customer directory")
                     .size(16.0)
                     .family(crate::theme::heading_family())
-                    .color(INK),
+                    .color(c::ON_SURFACE),
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                pill(ui, format!("{} shown", visible_count(s)), TINT, PURPLE);
+                pill(
+                    ui,
+                    format!("{} shown", visible_count(s)),
+                    c::PRIMARY_CONTAINER,
+                    c::PRIMARY,
+                );
             });
         });
         ui.add_space(4.0);
 
         // Search box
-        let search_id = Id::new("customer-master-search");
+        let search_id = Id::unique("customer-master-search");
         let focused = ui.memory(|m| m.has_focus(search_id));
         egui::Frame::new()
-            .fill(CANVAS)
+            .fill(c::BACKGROUND)
             .stroke(Stroke::new(
                 1.0_f32,
-                if focused { PURPLE } else { BORDER_STRONG },
+                if focused { c::PRIMARY } else { c::OUTLINE },
             ))
             .corner_radius(9.0)
             .inner_margin(Margin::symmetric(10, 6))
@@ -377,13 +347,15 @@ fn directory(ui: &mut egui::Ui, s: &mut State, app: &AsterApp) {
                 ui.set_min_width(ui.available_width());
                 ui.horizontal(|ui| {
                     let (r, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
-                    paint_search_icon(ui.painter(), r.center(), MUTED);
+                    paint_search_icon(ui.painter(), r.center(), c::ON_SURFACE_VARIANT);
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if !s.search.is_empty()
                             && ui
                                 .add(
-                                    egui::Button::new(RichText::new("×").size(17.0).color(MUTED))
-                                        .frame(false),
+                                    egui::Button::new(
+                                        RichText::new("×").size(17.0).color(c::ON_SURFACE_VARIANT),
+                                    )
+                                    .frame(false),
                                 )
                                 .on_hover_cursor(CursorIcon::PointingHand)
                                 .clicked()
@@ -411,7 +383,7 @@ fn directory(ui: &mut egui::Ui, s: &mut State, app: &AsterApp) {
             let active_n = s.rows.iter().filter(|c| c.active).count();
             let all_n = s.rows.len();
             egui::Frame::new()
-                .fill(TINT)
+                .fill(c::PRIMARY_CONTAINER)
                 .corner_radius(9.0)
                 .inner_margin(3.0)
                 .show(ui, |ui| {
@@ -424,7 +396,11 @@ fn directory(ui: &mut egui::Ui, s: &mut State, app: &AsterApp) {
                     }
                 });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.label(RichText::new("Click a row to edit").size(11.0).color(FAINT));
+                ui.label(
+                    RichText::new("Click a row to edit")
+                        .size(11.0)
+                        .color(c::OUTLINE),
+                );
             });
         });
         ui.add_space(4.0);
@@ -517,7 +493,7 @@ fn list_header(ui: &mut egui::Ui) {
         Align2::LEFT_CENTER,
         "CUSTOMER",
         font.clone(),
-        MUTED,
+        c::ON_SURFACE_VARIANT,
     );
     if c.show_city {
         p.text(
@@ -525,7 +501,7 @@ fn list_header(ui: &mut egui::Ui) {
             Align2::LEFT_CENTER,
             "CITY",
             font.clone(),
-            MUTED,
+            c::ON_SURFACE_VARIANT,
         );
     }
     p.text(
@@ -533,7 +509,7 @@ fn list_header(ui: &mut egui::Ui) {
         Align2::CENTER_CENTER,
         "STATUS",
         font,
-        MUTED,
+        c::ON_SURFACE_VARIANT,
     );
 }
 
@@ -546,17 +522,17 @@ fn customer_row(ui: &mut egui::Ui, c: &CustomerRecord, selected: bool) -> egui::
     // Background + selection accent
     let inner = rect.shrink2(vec2(0.0, 1.0));
     if selected {
-        p.rect_filled(inner, 9.0, TINT);
+        p.rect_filled(inner, 9.0, c::PRIMARY_CONTAINER);
         p.rect_filled(
             Rect::from_min_size(
                 pos2(rect.left(), rect.top() + 12.0),
                 vec2(3.0, ROW_H - 24.0),
             ),
             2.0,
-            PURPLE,
+            c::PRIMARY,
         );
     } else if resp.hovered() {
-        p.rect_filled(inner, 9.0, HOVER);
+        p.rect_filled(inner, 9.0, c::SURFACE_LOW);
     }
 
     // Avatar
@@ -567,7 +543,11 @@ fn customer_row(ui: &mut egui::Ui, c: &CustomerRecord, selected: bool) -> egui::
     paint_avatar(p, av, &c.name);
 
     // Name + phone
-    let name_col = if c.active { INK } else { MUTED };
+    let name_col = if c.active {
+        c::ON_SURFACE
+    } else {
+        c::ON_SURFACE_VARIANT
+    };
     let g = text_galley(ui, &c.name, 14.0, name_col, cols.name_w);
     p.galley(
         pos2(rect.left() + cols.text_x, rect.top() + 11.0),
@@ -575,9 +555,9 @@ fn customer_row(ui: &mut egui::Ui, c: &CustomerRecord, selected: bool) -> egui::
         name_col,
     );
     let (phone, phone_col) = if c.phone.is_empty() {
-        ("No phone", FAINT)
+        ("No phone", c::OUTLINE)
     } else {
-        (c.phone.as_str(), MUTED)
+        (c.phone.as_str(), c::ON_SURFACE_VARIANT)
     };
     let g = text_galley(ui, phone, 11.5, phone_col, cols.name_w);
     p.galley(
@@ -589,9 +569,9 @@ fn customer_row(ui: &mut egui::Ui, c: &CustomerRecord, selected: bool) -> egui::
     // City + GSTIN
     if cols.show_city {
         let (city, city_col) = if c.city.is_empty() {
-            ("—", FAINT)
+            ("—", c::OUTLINE)
         } else {
-            (c.city.as_str(), INK)
+            (c.city.as_str(), c::ON_SURFACE)
         };
         let g = text_galley(ui, city, 12.5, city_col, cols.city_w);
         p.galley(
@@ -600,9 +580,9 @@ fn customer_row(ui: &mut egui::Ui, c: &CustomerRecord, selected: bool) -> egui::
             city_col,
         );
         let (gst, gst_col) = if c.gstin.is_empty() {
-            ("No GSTIN", FAINT)
+            ("No GSTIN", c::OUTLINE)
         } else {
-            (c.gstin.as_str(), MUTED)
+            (c.gstin.as_str(), c::ON_SURFACE_VARIANT)
         };
         let g = text_galley(ui, gst, 10.5, gst_col, cols.city_w);
         p.galley(
@@ -621,9 +601,9 @@ fn customer_row(ui: &mut egui::Ui, c: &CustomerRecord, selected: bool) -> egui::
         vec2(cols.status_w, 22.0),
     );
     let (bg, fg, txt) = if c.active {
-        (GREEN_BG, GREEN, "ACTIVE")
+        (c::SUCCESS_CONTAINER, c::SUCCESS_TEXT, "ACTIVE")
     } else {
-        (RED_BG, RED, "INACTIVE")
+        (c::ERROR_CONTAINER, c::ERROR, "INACTIVE")
     };
     p.rect_filled(pr, 11.0, bg);
     p.text(
@@ -657,11 +637,17 @@ fn empty_state(ui: &mut egui::Ui, s: &State) {
     ui.add_space(40.0);
     ui.vertical_centered(|ui| {
         let (r, _) = ui.allocate_exact_size(Vec2::splat(48.0), Sense::hover());
-        ui.painter().circle_filled(r.center(), 24.0, TINT);
-        paint_search_icon(ui.painter(), r.center(), PURPLE);
+        ui.painter()
+            .circle_filled(r.center(), 24.0, c::PRIMARY_CONTAINER);
+        paint_search_icon(ui.painter(), r.center(), c::PRIMARY);
         ui.add_space(6.0);
-        ui.label(RichText::new(title).size(14.0).strong().color(INK));
-        ui.label(RichText::new(sub).size(12.0).color(MUTED));
+        ui.label(
+            RichText::new(title)
+                .size(14.0)
+                .strong()
+                .color(c::ON_SURFACE),
+        );
+        ui.label(RichText::new(sub).size(12.0).color(c::ON_SURFACE_VARIANT));
     });
 }
 
@@ -689,7 +675,7 @@ fn editor(ui: &mut egui::Ui, s: &mut State, app: &AsterApp) {
                         })
                         .size(16.5)
                         .strong()
-                        .color(INK),
+                        .color(c::ON_SURFACE),
                     )
                     .truncate(),
                 );
@@ -697,21 +683,21 @@ fn editor(ui: &mut egui::Ui, s: &mut State, app: &AsterApp) {
                     Some(id) => format!("Customer record  ·  ID {id}"),
                     None => "Fill in the details below".to_owned(),
                 };
-                ui.label(RichText::new(sub).size(11.5).color(MUTED));
+                ui.label(RichText::new(sub).size(11.5).color(c::ON_SURFACE_VARIANT));
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if existing {
                     let (bg, fg, t) = if s.form.active {
-                        (GREEN_BG, GREEN, "ACTIVE")
+                        (c::SUCCESS_CONTAINER, c::SUCCESS_TEXT, "ACTIVE")
                     } else {
-                        (RED_BG, RED, "INACTIVE")
+                        (c::ERROR_CONTAINER, c::ERROR, "INACTIVE")
                     };
                     pill(ui, t.into(), bg, fg);
                     if dirty {
-                        pill(ui, "UNSAVED".into(), AMBER_BG, AMBER);
+                        pill(ui, "UNSAVED".into(), c::WARNING_CONTAINER, c::WARNING);
                     }
                 } else {
-                    pill(ui, "DRAFT".into(), TINT, PURPLE);
+                    pill(ui, "DRAFT".into(), c::PRIMARY_CONTAINER, c::PRIMARY);
                 }
             });
         });
@@ -835,9 +821,9 @@ fn editor(ui: &mut egui::Ui, s: &mut State, app: &AsterApp) {
         if !s.message.is_empty() {
             ui.add_space(4.0);
             let (bg, fg) = if s.error {
-                (RED_BG, RED)
+                (c::ERROR_CONTAINER, c::ERROR)
             } else {
-                (GREEN_BG, GREEN)
+                (c::SUCCESS_CONTAINER, c::SUCCESS_TEXT)
             };
             let mut dismiss = false;
             egui::Frame::new()
@@ -974,10 +960,15 @@ fn section(ui: &mut egui::Ui, title: &str, subtitle: &str) {
     ui.add_space(12.0);
     ui.horizontal(|ui| {
         let (r, _) = ui.allocate_exact_size(vec2(3.0, 13.0), Sense::hover());
-        ui.painter().rect_filled(r, 2.0, PURPLE);
-        ui.label(RichText::new(title).size(10.5).strong().color(INK));
+        ui.painter().rect_filled(r, 2.0, c::PRIMARY);
+        ui.label(
+            RichText::new(title)
+                .size(10.5)
+                .strong()
+                .color(c::ON_SURFACE),
+        );
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.label(RichText::new(subtitle).size(10.5).color(FAINT));
+            ui.label(RichText::new(subtitle).size(10.5).color(c::OUTLINE));
         });
     });
     ui.add_space(2.0);
@@ -996,24 +987,17 @@ struct Opts<'a> {
 fn state_picker(ui: &mut egui::Ui, form: &mut Form) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 2.0;
-        ui.label(RichText::new("State").size(11.5).strong().color(MUTED));
-        ui.label(RichText::new("*").size(11.5).color(RED));
+        ui.label(
+            RichText::new("State")
+                .size(11.5)
+                .strong()
+                .color(c::ON_SURFACE_VARIANT),
+        );
+        ui.label(RichText::new("*").size(11.5).color(c::ERROR));
     });
-    let selected = state_name(&form.state_code).unwrap_or("Select state");
-    egui::ComboBox::from_id_salt("aster_customer_state")
-        .width(ui.available_width())
-        .selected_text(selected)
-        .show_ui(ui, |ui| {
-            for (code, name) in GST_STATES {
-                if ui
-                    .selectable_label(form.state_code == *code, format!("{code}  ·  {name}"))
-                    .clicked()
-                {
-                    form.state_code = (*code).to_owned();
-                    form.state = (*name).to_owned();
-                }
-            }
-        });
+    if crate::widgets::state_picker(ui, "aster_customer_state", &mut form.state_code) {
+        form.state = state_name(&form.state_code).unwrap_or_default().to_owned();
+    }
 }
 
 fn state_code_display(ui: &mut egui::Ui, code: &str) {
@@ -1023,7 +1007,7 @@ fn state_code_display(ui: &mut egui::Ui, code: &str) {
             RichText::new("GST state code")
                 .size(11.5)
                 .strong()
-                .color(MUTED),
+                .color(c::ON_SURFACE_VARIANT),
         );
     });
     let value = if is_valid_state_code(code) {
@@ -1047,28 +1031,37 @@ fn field(ui: &mut egui::Ui, label: &str, value: &mut String, hint: &str) {
 fn field_with(ui: &mut egui::Ui, label: &str, value: &mut String, hint: &str, o: Opts) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 2.0;
-        ui.label(RichText::new(label).size(11.5).strong().color(MUTED));
+        ui.label(
+            RichText::new(label)
+                .size(11.5)
+                .strong()
+                .color(c::ON_SURFACE_VARIANT),
+        );
         if o.required {
-            ui.label(RichText::new("*").size(11.5).color(RED));
+            ui.label(RichText::new("*").size(11.5).color(c::ERROR));
         }
     });
     ui.scope(|ui| {
         if o.invalid {
             let v = ui.visuals_mut();
-            v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, RED);
-            v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, RED);
-            v.selection.stroke = Stroke::new(1.5_f32, RED);
+            v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, c::ERROR);
+            v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, c::ERROR);
+            v.selection.stroke = Stroke::new(1.5_f32, c::ERROR);
         }
         ui.add(
             egui::TextEdit::singleline(value)
                 .hint_text(hint)
                 .desired_width(f32::INFINITY)
                 .margin(Margin::symmetric(10, 7))
-                .horizontal_align(if o.right { Align::RIGHT } else { Align::LEFT }),
+                .align(if o.right {
+                    Align2::RIGHT_CENTER
+                } else {
+                    Align2::LEFT_CENTER
+                }),
         );
     });
     if let Some(n) = o.note {
-        ui.label(RichText::new(n).size(11.0).color(AMBER));
+        ui.label(RichText::new(n).size(11.0).color(c::WARNING));
     }
     ui.add_space(4.0);
 }
@@ -1085,25 +1078,25 @@ fn button(ui: &mut egui::Ui, label: &str, kind: Kind) -> egui::Response {
         // (fill, hover fill, text, stroke, hover stroke)
         let (fill, hover, fg, stroke, hover_stroke) = match kind {
             Kind::Primary => (
-                PURPLE,
-                PURPLE_DARK,
-                Color32::WHITE,
+                c::PRIMARY,
+                c::PRIMARY_DEEP,
+                c::SURFACE,
                 Stroke::NONE,
                 Stroke::NONE,
             ),
             Kind::Secondary => (
-                PANEL,
-                TINT,
-                INK,
-                Stroke::new(1.0_f32, BORDER_STRONG),
-                Stroke::new(1.0_f32, Color32::from_rgb(184, 172, 208)),
+                c::SURFACE,
+                c::PRIMARY_CONTAINER,
+                c::ON_SURFACE,
+                Stroke::new(1.0_f32, c::OUTLINE),
+                Stroke::new(1.0_f32, c::PRIMARY_SOFT),
             ),
             Kind::Danger => (
-                PANEL,
-                RED_BG,
-                RED,
-                Stroke::new(1.0_f32, Color32::from_rgb(232, 196, 196)),
-                Stroke::new(1.0_f32, RED),
+                c::SURFACE,
+                c::ERROR_CONTAINER,
+                c::ERROR,
+                Stroke::new(1.0_f32, c::ERROR_CONTAINER),
+                Stroke::new(1.0_f32, c::ERROR),
             ),
         };
         // egui buttons paint with `weak_bg_fill`, not `bg_fill`.
@@ -1126,9 +1119,9 @@ fn button(ui: &mut egui::Ui, label: &str, kind: Kind) -> egui::Response {
 
 fn chip(ui: &mut egui::Ui, text: &str, on: bool) -> egui::Response {
     let (fill, fg) = if on {
-        (PANEL, PURPLE)
+        (c::SURFACE, c::PRIMARY)
     } else {
-        (Color32::TRANSPARENT, MUTED)
+        (Color32::TRANSPARENT, c::ON_SURFACE_VARIANT)
     };
     ui.add(
         egui::Button::new(RichText::new(text).size(12.0).strong().color(fg))
@@ -1142,8 +1135,8 @@ fn chip(ui: &mut egui::Ui, text: &str, on: bool) -> egui::Response {
 // ───────────────────────────── Small pieces ─────────────────────────────
 fn card(margin: f32) -> egui::Frame {
     egui::Frame::new()
-        .fill(PANEL)
-        .stroke(Stroke::new(1.0_f32, BORDER))
+        .fill(c::SURFACE)
+        .stroke(Stroke::new(1.0_f32, c::OUTLINE_VARIANT))
         .corner_radius(12.0)
         .inner_margin(margin)
 }
@@ -1157,8 +1150,8 @@ fn stat_card(
     accent: Color32,
 ) {
     egui::Frame::new()
-        .fill(PANEL)
-        .stroke(Stroke::new(1.0_f32, BORDER))
+        .fill(c::SURFACE)
+        .stroke(Stroke::new(1.0_f32, c::OUTLINE_VARIANT))
         .corner_radius(10.0)
         .inner_margin(Margin::symmetric(14, 11))
         .show(ui, |ui| {
@@ -1168,15 +1161,24 @@ fn stat_card(
             ui.horizontal(|ui| {
                 let (r, _) = ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
                 ui.painter().circle_filled(r.center(), 4.0, accent);
-                ui.label(RichText::new(label).size(10.0).strong().color(MUTED));
+                ui.label(
+                    RichText::new(label)
+                        .size(10.0)
+                        .strong()
+                        .color(c::ON_SURFACE_VARIANT),
+                );
             });
             ui.label(
                 RichText::new(value)
                     .size(26.0)
                     .family(crate::theme::display_family())
-                    .color(INK),
+                    .color(c::ON_SURFACE),
             );
-            ui.label(RichText::new(caption).size(11.0).color(MUTED));
+            ui.label(
+                RichText::new(caption)
+                    .size(11.0)
+                    .color(c::ON_SURFACE_VARIANT),
+            );
         });
 }
 
@@ -1192,7 +1194,7 @@ fn pill(ui: &mut egui::Ui, text: String, bg: Color32, fg: Color32) {
 
 fn hairline(ui: &mut egui::Ui) {
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
-    ui.painter().rect_filled(r, 0.0, BORDER);
+    ui.painter().rect_filled(r, 0.0, c::OUTLINE_VARIANT);
 }
 
 fn avatar(ui: &mut egui::Ui, name: &str, size: f32) {
@@ -1203,13 +1205,13 @@ fn avatar(ui: &mut egui::Ui, name: &str, size: f32) {
 fn paint_avatar(p: &egui::Painter, rect: Rect, name: &str) {
     let radius = rect.width() / 2.0;
     if name.trim().is_empty() {
-        p.circle_filled(rect.center(), radius, TINT);
+        p.circle_filled(rect.center(), radius, c::PRIMARY_CONTAINER);
         p.text(
             rect.center(),
             Align2::CENTER_CENTER,
             "+",
             FontId::proportional(rect.width() * 0.55),
-            PURPLE,
+            c::PRIMARY,
         );
         return;
     }

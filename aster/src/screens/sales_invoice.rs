@@ -3,6 +3,7 @@ use eframe::egui::{
     Sense, Stroke, StrokeKind, TextFormat, Vec2, epaint::Shadow, text::LayoutJob,
 };
 
+use crate::theme::color as c;
 use crate::{
     app::AsterApp,
     database::{CustomerRecord, ProductRecord, SalesInvoiceDraft, SalesLineDraft},
@@ -12,26 +13,9 @@ use crate::{
 // Design tokens
 // ---------------------------------------------------------------------------
 
-const INK: Color32 = crate::theme::color::ON_SURFACE;
-const MUTED: Color32 = crate::theme::color::ON_SURFACE_VARIANT;
-const SOFT: Color32 = crate::theme::color::OUTLINE;
-const PURPLE: Color32 = crate::theme::color::PRIMARY;
-const PURPLE_DARK: Color32 = crate::theme::color::PRIMARY_DEEP;
-const PURPLE_SOFT: Color32 = crate::theme::color::PRIMARY_SOFT;
-const TINT: Color32 = crate::theme::color::PRIMARY_CONTAINER;
-const SURFACE: Color32 = crate::theme::color::SURFACE_LOW;
-const BORDER: Color32 = crate::theme::color::OUTLINE_VARIANT;
-const BORDER_STRONG: Color32 = crate::theme::color::OUTLINE;
-const GREEN: Color32 = crate::theme::color::ON_SUCCESS_CONTAINER;
-const GREEN_BG: Color32 = crate::theme::color::SUCCESS_CONTAINER;
-const RED: Color32 = crate::theme::color::ERROR;
-const RED_BG: Color32 = crate::theme::color::ERROR_CONTAINER;
-const AMBER: Color32 = crate::theme::color::WARNING;
-
 // Type scale. egui's `strong()` does not make text bold, so the hierarchy
 // comes from size and colour.
 const T_PAGE: f32 = 26.0;
-const T_SECTION: f32 = 16.0;
 const T_BODY: f32 = 13.5;
 const T_SMALL: f32 = 12.0;
 const T_CAPTION: f32 = 10.5;
@@ -433,59 +417,16 @@ fn post_invoice(app: &AsterApp, state: &SalesState) -> Result<(i64, String), Str
 // Formatting and dates
 // ---------------------------------------------------------------------------
 
-fn money(value: f64) -> String {
-    let formatted = format!("{:.2}", value);
-    let (integer, decimal) = formatted.split_once('.').unwrap_or((&formatted, "00"));
-    let negative = integer.starts_with('-');
-    let digits = integer.trim_start_matches('-');
-
-    let mut grouped = String::new();
-    for (i, ch) in digits.chars().enumerate() {
-        if i > 0
-            && (digits.len() - i == 3 || (digits.len() - i > 3 && (digits.len() - i - 3) % 2 == 0))
-        {
-            grouped.push(',');
-        }
-        grouped.push(ch);
-    }
-
-    format!(
-        "₹{}{}.{}",
-        if negative { "-" } else { "" },
-        grouped,
-        decimal
-    )
-}
-
 // AsterApp stores the working session date as DD/MM/YYYY, while invoice
 // records require ISO YYYY-MM-DD. Convert at the UI boundary.
 
 fn working_date_indian(date_text: &str) -> String {
-    let parts: Vec<&str> = date_text.trim().split('/').collect();
-
-    if parts.len() == 3 {
-        if let (Ok(day), Ok(month), Ok(year)) = (
-            parts[0].parse::<u32>(),
-            parts[1].parse::<u32>(),
-            parts[2].parse::<u32>(),
-        ) {
-            let leap_year = year % 400 == 0 || (year % 4 == 0 && year % 100 != 0);
-            let max_day = match month {
-                2 if leap_year => 29,
-                2 => 28,
-                4 | 6 | 9 | 11 => 30,
-                1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-                _ => 0,
-            };
-
-            if year > 0 && day > 0 && day <= max_day {
-                return format!("{day:02}/{month:02}/{year:04}");
-            }
-        }
+    if let Some(date) = crate::date::parse_dmy(date_text) {
+        return crate::date::format_dmy(date);
     }
 
     let (day, month, year) = crate::date::local_date();
-    format!("{day:02}/{month:02}/{year:04}")
+    crate::date::format_dmy((day, month, year))
 }
 
 fn indian_date_to_iso(date_text: &str) -> Result<String, String> {
@@ -513,20 +454,11 @@ fn indian_date_to_iso(date_text: &str) -> Result<String, String> {
         return Err("Enter a valid calendar date.".to_string());
     }
 
-    let leap_year = year % 400 == 0 || (year % 4 == 0 && year % 100 != 0);
-
-    let days_in_month = match month {
-        2 if leap_year => 29,
-        2 => 28,
-        4 | 6 | 9 | 11 => 30,
-        _ => 31,
-    };
-
-    if day == 0 || day > days_in_month {
+    if crate::date::parse_dmy(text).is_none() {
         return Err("Enter a valid calendar date.".to_string());
     }
 
-    Ok(format!("{year:04}-{month:02}-{day:02}"))
+    Ok(crate::date::format_iso((year as i32, month, day)))
 }
 
 // ---------------------------------------------------------------------------
@@ -599,7 +531,7 @@ fn button(
     });
     let text_width = ui
         .painter()
-        .layout_no_wrap(label.to_owned(), font.clone(), INK)
+        .layout_no_wrap(label.to_owned(), font.clone(), c::ON_SURFACE)
         .size()
         .x;
     let width = if size.x > 0.0 {
@@ -614,7 +546,7 @@ fn button(
         Sense::hover()
     };
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, size.y), sense);
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, label));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
 
     let hover = ui.ctx().animate_bool_with_time(
         response.id.with("hover"),
@@ -623,29 +555,35 @@ fn button(
     );
 
     let (mut fill, text, stroke) = match kind {
-        ButtonKind::Primary if enabled => (mix(PURPLE, PURPLE_DARK, hover), Color32::WHITE, None),
-        ButtonKind::Primary => (Color32::from_rgb(228, 225, 234), SOFT, None),
+        ButtonKind::Primary if enabled => {
+            (mix(c::PRIMARY, c::PRIMARY_DEEP, hover), c::ON_PRIMARY, None)
+        }
+        ButtonKind::Primary => (c::SURFACE_HIGHEST, c::OUTLINE, None),
         ButtonKind::Secondary => (
-            mix(Color32::WHITE, TINT, hover),
-            INK,
-            Some(mix(BORDER_STRONG, PURPLE_SOFT, hover)),
+            mix(c::SURFACE, c::PRIMARY_CONTAINER, hover),
+            c::ON_SURFACE,
+            Some(mix(c::OUTLINE, c::PRIMARY_SOFT, hover)),
         ),
-        ButtonKind::Ghost => (mix(Color32::WHITE, TINT, hover), PURPLE, None),
-        ButtonKind::Danger => (
-            mix(Color32::WHITE, RED_BG, hover),
-            mix(SOFT, RED, hover),
+        ButtonKind::Ghost => (
+            mix(c::SURFACE, c::PRIMARY_CONTAINER, hover),
+            c::PRIMARY,
             None,
         ),
-        ButtonKind::Chip(true) => (TINT, PURPLE_DARK, Some(PURPLE)),
+        ButtonKind::Danger => (
+            mix(c::SURFACE, c::ERROR_CONTAINER, hover),
+            mix(c::OUTLINE, c::ERROR, hover),
+            None,
+        ),
+        ButtonKind::Chip(true) => (c::PRIMARY_CONTAINER, c::PRIMARY_DEEP, Some(c::PRIMARY)),
         ButtonKind::Chip(false) => (
-            mix(Color32::WHITE, SURFACE, hover),
-            MUTED,
-            Some(mix(BORDER, PURPLE_SOFT, hover)),
+            mix(c::SURFACE, c::SURFACE_LOW, hover),
+            c::ON_SURFACE_VARIANT,
+            Some(mix(c::OUTLINE_VARIANT, c::PRIMARY_SOFT, hover)),
         ),
     };
 
     if response.is_pointer_button_down_on() && enabled {
-        fill = mix(fill, INK, 0.08);
+        fill = mix(fill, c::ON_SURFACE, 0.08);
     }
 
     let draw = if response.is_pointer_button_down_on() && enabled {
@@ -668,7 +606,7 @@ fn button(
         ui.painter().rect_stroke(
             draw.expand(2.0),
             CornerRadius::same(11),
-            Stroke::new(1.5_f32, PURPLE_SOFT),
+            Stroke::new(1.5_f32, c::PRIMARY_SOFT),
             StrokeKind::Outside,
         );
     }
@@ -686,8 +624,8 @@ fn button(
 /// White card (no per-card animation: the page-level fade-in handles the entrance).
 fn card(ui: &mut egui::Ui, content: impl FnOnce(&mut egui::Ui)) {
     egui::Frame::new()
-        .fill(Color32::WHITE)
-        .stroke(Stroke::new(1.0_f32, BORDER))
+        .fill(c::SURFACE)
+        .stroke(Stroke::new(1.0_f32, c::OUTLINE_VARIANT))
         .corner_radius(14.0)
         .shadow(Shadow {
             offset: [0, 2],
@@ -709,12 +647,12 @@ fn section_title(ui: &mut egui::Ui, title: &str, subtitle: &str) {
         RichText::new(title)
             .size(16.0)
             .family(crate::theme::heading_family())
-            .color(INK),
+            .color(c::ON_SURFACE),
     );
 
     if !subtitle.is_empty() {
         ui.add_space(2.0);
-        ui.label(RichText::new(subtitle).size(T_SMALL).color(SOFT));
+        ui.label(RichText::new(subtitle).size(T_SMALL).color(c::OUTLINE));
     }
 
     ui.add_space(14.0);
@@ -725,23 +663,23 @@ fn field_label(ui: &mut egui::Ui, text: &str) {
         RichText::new(text)
             .size(11.0)
             .family(crate::theme::label_family())
-            .color(SOFT),
+            .color(c::OUTLINE),
     );
     ui.add_space(4.0);
 }
 
 fn apply_field_style(ui: &mut egui::Ui) {
     let v = ui.visuals_mut();
-    v.extreme_bg_color = Color32::WHITE;
-    v.selection.bg_fill = Color32::from_rgb(218, 208, 241);
-    v.selection.stroke = Stroke::new(1.5_f32, PURPLE);
+    v.extreme_bg_color = c::SURFACE;
+    v.selection.bg_fill = c::PRIMARY_CONTAINER;
+    v.selection.stroke = Stroke::new(1.5_f32, c::PRIMARY);
 
     v.widgets.inactive.corner_radius = CornerRadius::same(8);
     v.widgets.hovered.corner_radius = CornerRadius::same(8);
     v.widgets.active.corner_radius = CornerRadius::same(8);
 
-    v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, BORDER_STRONG);
-    v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, PURPLE_SOFT);
+    v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, c::OUTLINE);
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, c::PRIMARY_SOFT);
 }
 
 // ---------------------------------------------------------------------------
@@ -797,7 +735,7 @@ fn search_input(
             .id(id)
             .hint_text(hint)
             .font(FontId::proportional(14.0))
-            .text_color(INK)
+            .text_color(c::ON_SURFACE)
             .margin(Margin::symmetric(12, 10))
             .desired_width(f32::INFINITY),
     );
@@ -832,12 +770,12 @@ fn search_input(
 fn highlighted_title(title: &str, query: &str) -> LayoutJob {
     let normal = TextFormat {
         font_id: FontId::proportional(T_BODY),
-        color: INK,
+        color: c::ON_SURFACE,
         ..Default::default()
     };
     let matched = TextFormat {
-        color: PURPLE,
-        background: TINT,
+        color: c::PRIMARY,
+        background: c::PRIMARY_CONTAINER,
         ..normal.clone()
     };
 
@@ -904,8 +842,8 @@ fn suggestions(
             ui.set_opacity(t);
 
             egui::Frame::new()
-                .fill(Color32::WHITE)
-                .stroke(Stroke::new(1.0_f32, BORDER_STRONG))
+                .fill(c::SURFACE)
+                .stroke(Stroke::new(1.0_f32, c::OUTLINE))
                 .corner_radius(12.0)
                 .shadow(Shadow {
                     offset: [0, 8],
@@ -919,14 +857,18 @@ fn suggestions(
                     ui.set_width(width);
 
                     if !picker.error.is_empty() {
-                        ui.label(RichText::new(&picker.error).size(T_SMALL).color(RED));
+                        ui.label(RichText::new(&picker.error).size(T_SMALL).color(c::ERROR));
                         return;
                     }
 
                     if items.is_empty() {
                         ui.add_space(10.0);
                         ui.vertical_centered(|ui| {
-                            ui.label(RichText::new(empty_text).size(T_SMALL).color(MUTED));
+                            ui.label(
+                                RichText::new(empty_text)
+                                    .size(T_SMALL)
+                                    .color(c::ON_SURFACE_VARIANT),
+                            );
                         });
                         ui.add_space(10.0);
                         return;
@@ -960,7 +902,7 @@ fn suggestions(
                                 painter.rect_filled(
                                     rect,
                                     CornerRadius::same(8),
-                                    mix(Color32::WHITE, SURFACE, glow),
+                                    mix(c::SURFACE, c::SURFACE_LOW, glow),
                                 );
                                 if active {
                                     painter.rect_filled(
@@ -969,7 +911,7 @@ fn suggestions(
                                             Vec2::new(3.0, rect.height() - 20.0),
                                         ),
                                         CornerRadius::same(2),
-                                        PURPLE,
+                                        c::PRIMARY,
                                     );
                                 }
 
@@ -979,7 +921,11 @@ fn suggestions(
                                 job.wrap.max_rows = 1;
                                 job.wrap.break_anywhere = true;
                                 let galley = painter.layout_job(job);
-                                painter.galley(rect.min + Vec2::new(12.0, 7.0), galley, INK);
+                                painter.galley(
+                                    rect.min + Vec2::new(12.0, 7.0),
+                                    galley,
+                                    c::ON_SURFACE,
+                                );
 
                                 paint_text(
                                     painter,
@@ -987,7 +933,7 @@ fn suggestions(
                                     Align2::LEFT_TOP,
                                     &item.subtitle,
                                     11.0,
-                                    SOFT,
+                                    c::OUTLINE,
                                     text_width,
                                 );
                                 paint_text(
@@ -996,7 +942,7 @@ fn suggestions(
                                     Align2::RIGHT_CENTER,
                                     &item.trailing,
                                     11.0,
-                                    if active { PURPLE } else { SOFT },
+                                    if active { c::PRIMARY } else { c::OUTLINE },
                                     130.0,
                                 );
 
@@ -1021,7 +967,7 @@ fn suggestions(
                     } else {
                         "Arrow keys to move, Enter to select, Esc to close".to_owned()
                     };
-                    ui.label(RichText::new(footer).size(T_CAPTION).color(SOFT));
+                    ui.label(RichText::new(footer).size(T_CAPTION).color(c::OUTLINE));
                 });
         });
 
@@ -1108,13 +1054,13 @@ fn show_header(ui: &mut egui::Ui, app: &mut AsterApp, state: &mut SalesState) {
                 RichText::new("TRANSACTIONS  /  SALES")
                     .size(11.0)
                     .family(crate::theme::label_family())
-                    .color(PURPLE),
+                    .color(c::PRIMARY),
             );
             ui.label(
                 RichText::new("New sales invoice")
                     .size(T_PAGE)
                     .family(crate::theme::display_family())
-                    .color(INK),
+                    .color(c::ON_SURFACE),
             );
         });
 
@@ -1125,16 +1071,6 @@ fn show_header(ui: &mut egui::Ui, app: &mut AsterApp, state: &mut SalesState) {
             }
         });
     });
-}
-
-fn pill(ui: &mut egui::Ui, text: &str, bg: Color32, fg: Color32) {
-    egui::Frame::new()
-        .fill(bg)
-        .corner_radius(20.0)
-        .inner_margin(Margin::symmetric(11, 5))
-        .show(ui, |ui| {
-            ui.label(RichText::new(text).size(11.0).color(fg));
-        });
 }
 
 fn show_customer(ui: &mut egui::Ui, app: &AsterApp, state: &mut SalesState) {
@@ -1170,12 +1106,16 @@ fn show_customer(ui: &mut egui::Ui, app: &AsterApp, state: &mut SalesState) {
                     egui::TextEdit::singleline(&mut state.invoice_date)
                         .hint_text("DD/MM/YYYY")
                         .font(FontId::proportional(14.0))
-                        .text_color(INK)
+                        .text_color(c::ON_SURFACE)
                         .margin(Margin::symmetric(12, 10))
                         .desired_width(f32::INFINITY),
                 );
                 if indian_date_to_iso(&state.invoice_date).is_err() {
-                    ui.label(RichText::new("Use DD/MM/YYYY").size(T_CAPTION).color(RED));
+                    ui.label(
+                        RichText::new("Use DD/MM/YYYY")
+                            .size(T_CAPTION)
+                            .color(c::ERROR),
+                    );
                 }
             },
         );
@@ -1183,7 +1123,7 @@ fn show_customer(ui: &mut egui::Ui, app: &AsterApp, state: &mut SalesState) {
 }
 
 fn customer_search(ui: &mut egui::Ui, app: &AsterApp, state: &mut SalesState) {
-    let id = Id::new("sales_customer_search");
+    let id = Id::unique("sales_customer_search");
     let input = search_input(
         ui,
         id,
@@ -1234,7 +1174,7 @@ fn customer_search(ui: &mut egui::Ui, app: &AsterApp, state: &mut SalesState) {
 
 fn selected_customer(ui: &mut egui::Ui, state: &mut SalesState, customer: &CustomerRecord) {
     egui::Frame::new()
-        .fill(TINT)
+        .fill(c::PRIMARY_CONTAINER)
         .corner_radius(10.0)
         .inner_margin(Margin::same(12))
         .show(ui, |ui| {
@@ -1242,7 +1182,8 @@ fn selected_customer(ui: &mut egui::Ui, state: &mut SalesState, customer: &Custo
 
             ui.horizontal(|ui| {
                 let (avatar, _) = ui.allocate_exact_size(Vec2::splat(38.0), Sense::hover());
-                ui.painter().circle_filled(avatar.center(), 19.0, PURPLE);
+                ui.painter()
+                    .circle_filled(avatar.center(), 19.0, c::PRIMARY);
                 let initial: String = customer
                     .name
                     .chars()
@@ -1254,7 +1195,7 @@ fn selected_customer(ui: &mut egui::Ui, state: &mut SalesState, customer: &Custo
                     Align2::CENTER_CENTER,
                     initial,
                     FontId::proportional(16.0),
-                    Color32::WHITE,
+                    c::ON_PRIMARY,
                 );
 
                 ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
@@ -1272,7 +1213,11 @@ fn selected_customer(ui: &mut egui::Ui, state: &mut SalesState, customer: &Custo
                     }
 
                     ui.with_layout(egui::Layout::top_down(Align::Min), |ui| {
-                        ui.label(RichText::new(&customer.name).size(15.0).color(INK));
+                        ui.label(
+                            RichText::new(&customer.name)
+                                .size(15.0)
+                                .color(c::ON_SURFACE),
+                        );
 
                         let contact = [customer.phone.as_str(), customer.gstin.as_str()]
                             .into_iter()
@@ -1280,7 +1225,11 @@ fn selected_customer(ui: &mut egui::Ui, state: &mut SalesState, customer: &Custo
                             .collect::<Vec<_>>()
                             .join("  ·  ");
                         if !contact.is_empty() {
-                            ui.label(RichText::new(contact).size(T_SMALL).color(MUTED));
+                            ui.label(
+                                RichText::new(contact)
+                                    .size(T_SMALL)
+                                    .color(c::ON_SURFACE_VARIANT),
+                            );
                         }
 
                         let address = [
@@ -1294,7 +1243,7 @@ fn selected_customer(ui: &mut egui::Ui, state: &mut SalesState, customer: &Custo
                         .collect::<Vec<_>>()
                         .join(", ");
                         if !address.is_empty() {
-                            ui.label(RichText::new(address).size(11.0).color(SOFT));
+                            ui.label(RichText::new(address).size(11.0).color(c::OUTLINE));
                         }
                     });
                 });
@@ -1303,7 +1252,7 @@ fn selected_customer(ui: &mut egui::Ui, state: &mut SalesState, customer: &Custo
 }
 
 fn product_search(ui: &mut egui::Ui, app: &mut AsterApp, state: &mut SalesState) {
-    let id = Id::new("sales_product_search");
+    let id = Id::unique("sales_product_search");
     let input = search_input(
         ui,
         id,
@@ -1424,9 +1373,8 @@ fn number_field(
             .id(id)
             .hint_text(hint)
             .font(FontId::proportional(T_BODY))
-            .text_color(INK)
-            .horizontal_align(Align::Max)
-            .vertical_align(Align::Center)
+            .text_color(c::ON_SURFACE)
+            .align(Align2::RIGHT_CENTER)
             .margin(Margin::symmetric(8, 6))
             .desired_width(rect.width()),
     );
@@ -1467,18 +1415,22 @@ fn show_items(ui: &mut egui::Ui, app: &mut AsterApp, state: &mut SalesState) {
 
     if state.lines.is_empty() {
         egui::Frame::new()
-            .fill(SURFACE)
+            .fill(c::SURFACE_LOW)
             .corner_radius(10.0)
             .inner_margin(Margin::same(30))
             .show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
                 ui.vertical_centered(|ui| {
-                    ui.label(RichText::new("No items added yet").size(15.0).color(INK));
+                    ui.label(
+                        RichText::new("No items added yet")
+                            .size(15.0)
+                            .color(c::ON_SURFACE),
+                    );
                     ui.add_space(4.0);
                     ui.label(
                         RichText::new("Pick a product above, enter its rate, then press Enter.")
                             .size(T_SMALL)
-                            .color(MUTED),
+                            .color(c::ON_SURFACE_VARIANT),
                     );
                 });
             });
@@ -1491,7 +1443,7 @@ fn show_items(ui: &mut egui::Ui, app: &mut AsterApp, state: &mut SalesState) {
     if wide {
         let (header, _) = ui.allocate_exact_size(Vec2::new(width, 30.0), Sense::hover());
         ui.painter()
-            .rect_filled(header, CornerRadius::same(8), SURFACE);
+            .rect_filled(header, CornerRadius::same(8), c::SURFACE_LOW);
         let c = columns(header);
 
         for (rect, text, right) in [
@@ -1515,7 +1467,7 @@ fn show_items(ui: &mut egui::Ui, app: &mut AsterApp, state: &mut SalesState) {
                 align,
                 text,
                 T_CAPTION,
-                SOFT,
+                c::OUTLINE,
                 rect.width(),
             );
         }
@@ -1535,8 +1487,11 @@ fn show_items(ui: &mut egui::Ui, app: &mut AsterApp, state: &mut SalesState) {
             let t = progress(ui.ctx(), at, exit_secs(ui.ctx()));
             let (rect, _) =
                 ui.allocate_exact_size(Vec2::new(width, full_height * (1.0 - t)), Sense::hover());
-            ui.painter()
-                .rect_filled(rect, CornerRadius::same(8), mix(RED_BG, Color32::WHITE, t));
+            ui.painter().rect_filled(
+                rect,
+                CornerRadius::same(8),
+                mix(c::ERROR_CONTAINER, c::SURFACE, t),
+            );
             continue;
         }
 
@@ -1555,17 +1510,21 @@ fn show_items(ui: &mut egui::Ui, app: &mut AsterApp, state: &mut SalesState) {
 
         let hovered = ui.rect_contains_pointer(outer);
         let glow = ui.ctx().animate_bool_with_time(
-            Id::new(("sales_row_hover", line.product_id)),
+            Id::unique(("sales_row_hover", line.product_id)),
             hovered,
             0.12,
         );
-        let background = mix(mix(Color32::WHITE, SURFACE, glow), TINT, flash);
+        let background = mix(
+            mix(c::SURFACE, c::SURFACE_LOW, glow),
+            c::PRIMARY_CONTAINER,
+            flash,
+        );
         ui.painter()
             .rect_filled(outer, CornerRadius::same(8), background);
         ui.painter().hline(
             outer.x_range(),
             outer.bottom(),
-            Stroke::new(1.0_f32, BORDER),
+            Stroke::new(1.0_f32, c::OUTLINE_VARIANT),
         );
 
         let details = [
@@ -1582,13 +1541,13 @@ fn show_items(ui: &mut egui::Ui, app: &mut AsterApp, state: &mut SalesState) {
         .collect::<Vec<_>>()
         .join("  ·  ");
 
-        let qty_outline = (!line.quantity_ok()).then_some(RED);
-        let free_outline = (!line.free_ok()).then_some(RED);
-        let disc_outline = (!valid_percent(&line.discount_percent)).then_some(RED);
+        let qty_outline = (!line.quantity_ok()).then_some(c::ERROR);
+        let free_outline = (!line.free_ok()).then_some(c::ERROR);
+        let disc_outline = (!valid_percent(&line.discount_percent)).then_some(c::ERROR);
         let rate_outline = if line.rate.trim().is_empty() {
-            Some(AMBER)
+            Some(c::WARNING)
         } else {
-            (!valid_money(&line.rate)).then_some(RED)
+            (!valid_money(&line.rate)).then_some(c::ERROR)
         };
 
         // Work out where each part goes for the wide or the compact row.
@@ -1621,7 +1580,7 @@ fn show_items(ui: &mut egui::Ui, app: &mut AsterApp, state: &mut SalesState) {
                     Align2::LEFT_BOTTOM,
                     text,
                     T_CAPTION,
-                    SOFT,
+                    c::OUTLINE,
                     rect.width(),
                 );
             }
@@ -1651,7 +1610,7 @@ fn show_items(ui: &mut egui::Ui, app: &mut AsterApp, state: &mut SalesState) {
                 Align2::LEFT_CENTER,
                 &number.to_string(),
                 11.0,
-                SOFT,
+                c::OUTLINE,
                 rect.width(),
             );
         }
@@ -1662,7 +1621,7 @@ fn show_items(ui: &mut egui::Ui, app: &mut AsterApp, state: &mut SalesState) {
             Align2::LEFT_CENTER,
             &line.name,
             14.0,
-            INK,
+            c::ON_SURFACE,
             name_rect.width(),
         );
         let secondary = if wide {
@@ -1676,7 +1635,7 @@ fn show_items(ui: &mut egui::Ui, app: &mut AsterApp, state: &mut SalesState) {
             Align2::LEFT_CENTER,
             &secondary,
             11.0,
-            SOFT,
+            c::OUTLINE,
             name_rect.width(),
         );
 
@@ -1687,7 +1646,7 @@ fn show_items(ui: &mut egui::Ui, app: &mut AsterApp, state: &mut SalesState) {
                 Align2::RIGHT_CENTER,
                 &format!("{}%", line.gst_percent),
                 T_SMALL,
-                MUTED,
+                c::ON_SURFACE_VARIANT,
                 rect.width(),
             );
         }
@@ -1701,7 +1660,7 @@ fn show_items(ui: &mut egui::Ui, app: &mut AsterApp, state: &mut SalesState) {
         let quantity = number_field(
             &mut cells,
             fields[0],
-            Id::new(("sales_qty", pid)),
+            Id::unique(("sales_qty", pid)),
             &mut line.quantity,
             "0",
             qty_outline,
@@ -1709,7 +1668,7 @@ fn show_items(ui: &mut egui::Ui, app: &mut AsterApp, state: &mut SalesState) {
         number_field(
             &mut cells,
             fields[1],
-            Id::new(("sales_free_qty", pid)),
+            Id::unique(("sales_free_qty", pid)),
             &mut line.free_quantity,
             "0",
             free_outline,
@@ -1717,7 +1676,7 @@ fn show_items(ui: &mut egui::Ui, app: &mut AsterApp, state: &mut SalesState) {
         let rate = number_field(
             &mut cells,
             fields[2],
-            Id::new(("sales_rate", pid)),
+            Id::unique(("sales_rate", pid)),
             &mut line.rate,
             "Required",
             rate_outline,
@@ -1725,7 +1684,7 @@ fn show_items(ui: &mut egui::Ui, app: &mut AsterApp, state: &mut SalesState) {
         number_field(
             &mut cells,
             fields[3],
-            Id::new(("sales_disc", pid)),
+            Id::unique(("sales_disc", pid)),
             &mut line.discount_percent,
             "0",
             disc_outline,
@@ -1749,9 +1708,9 @@ fn show_items(ui: &mut egui::Ui, app: &mut AsterApp, state: &mut SalesState) {
             ui.painter(),
             amount_rect.right_center(),
             Align2::RIGHT_CENTER,
-            &money(line.total()),
+            &crate::utils::currency::format_inr(line.total()),
             14.5,
-            INK,
+            c::ON_SURFACE,
             amount_rect.width(),
         );
 
@@ -1771,7 +1730,7 @@ fn show_items(ui: &mut egui::Ui, app: &mut AsterApp, state: &mut SalesState) {
                 Align2::LEFT_CENTER,
                 problem,
                 11.0,
-                RED,
+                c::ERROR,
                 outer.width(),
             );
         }
@@ -1808,7 +1767,7 @@ fn show_items(ui: &mut egui::Ui, app: &mut AsterApp, state: &mut SalesState) {
             ui.label(
                 RichText::new(format!("{} removed.", line.name))
                     .size(T_SMALL)
-                    .color(MUTED),
+                    .color(c::ON_SURFACE_VARIANT),
             );
             if button(ui, "Undo", ButtonKind::Ghost, Vec2::new(0.0, 28.0), true).clicked() {
                 if let Some((pos, mut removed_line)) = state.removed.take() {
@@ -1830,7 +1789,11 @@ fn show_items(ui: &mut egui::Ui, app: &mut AsterApp, state: &mut SalesState) {
 
 fn amount_row(ui: &mut egui::Ui, label: &str, value: String, color: Color32) {
     ui.horizontal(|ui| {
-        ui.label(RichText::new(label).size(T_SMALL).color(MUTED));
+        ui.label(
+            RichText::new(label)
+                .size(T_SMALL)
+                .color(c::ON_SURFACE_VARIANT),
+        );
         ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
             ui.label(RichText::new(value).size(T_BODY).color(color));
         });
@@ -1841,21 +1804,31 @@ fn amount_row(ui: &mut egui::Ui, label: &str, value: String, color: Color32) {
 fn show_summary(ui: &mut egui::Ui, state: &mut SalesState) {
     section_title(ui, "Summary", "");
 
-    amount_row(ui, "Subtotal", money(state.subtotal()), INK);
-    amount_row(ui, "Item discounts", money(state.line_discount()), INK);
+    amount_row(
+        ui,
+        "Subtotal",
+        crate::utils::currency::format_inr(state.subtotal()),
+        c::ON_SURFACE,
+    );
+    amount_row(
+        ui,
+        "Item discounts",
+        crate::utils::currency::format_inr(state.line_discount()),
+        c::ON_SURFACE,
+    );
 
     ui.horizontal(|ui| {
         ui.label(
             RichText::new("Additional discount %")
                 .size(T_SMALL)
-                .color(MUTED),
+                .color(c::ON_SURFACE_VARIANT),
         );
         ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut state.overall_discount)
                     .hint_text("0")
-                    .text_color(INK)
-                    .horizontal_align(Align::Max)
+                    .text_color(c::ON_SURFACE)
+                    .align(Align2::RIGHT_CENTER)
                     .margin(Margin::symmetric(8, 6))
                     .desired_width(64.0),
             );
@@ -1865,7 +1838,7 @@ fn show_summary(ui: &mut egui::Ui, state: &mut SalesState) {
         ui.label(
             RichText::new("Enter a value from 0 to 100")
                 .size(T_CAPTION)
-                .color(RED),
+                .color(c::ERROR),
         );
     }
     ui.add_space(3.0);
@@ -1873,16 +1846,26 @@ fn show_summary(ui: &mut egui::Ui, state: &mut SalesState) {
     amount_row(
         ui,
         "Additional discount",
-        money(state.overall_discount_value()),
-        INK,
+        crate::utils::currency::format_inr(state.overall_discount_value()),
+        c::ON_SURFACE,
     );
     ui.separator();
-    amount_row(ui, "Taxable amount", money(state.taxable()), INK);
-    amount_row(ui, "GST", money(state.tax()), INK);
+    amount_row(
+        ui,
+        "Taxable amount",
+        crate::utils::currency::format_inr(state.taxable()),
+        c::ON_SURFACE,
+    );
+    amount_row(
+        ui,
+        "GST",
+        crate::utils::currency::format_inr(state.tax()),
+        c::ON_SURFACE,
+    );
     ui.label(
         RichText::new("Same state: CGST + SGST  ·  Other states: IGST")
             .size(T_CAPTION)
-            .color(SOFT),
+            .color(c::OUTLINE),
     );
 }
 
@@ -1917,7 +1900,7 @@ fn show_payment(ui: &mut egui::Ui, state: &mut SalesState) {
             egui::TextEdit::singleline(&mut state.amount_received)
                 .hint_text("0.00")
                 .font(FontId::proportional(16.0))
-                .text_color(INK)
+                .text_color(c::ON_SURFACE)
                 .margin(Margin::symmetric(12, 8))
                 .desired_width(width - 24.0),
         );
@@ -1940,7 +1923,7 @@ fn show_payment(ui: &mut egui::Ui, state: &mut SalesState) {
         ui.label(
             RichText::new("Enter a valid amount")
                 .size(T_CAPTION)
-                .color(RED),
+                .color(c::ERROR),
         );
     }
 
@@ -1949,11 +1932,20 @@ fn show_payment(ui: &mut egui::Ui, state: &mut SalesState) {
     amount_row(
         ui,
         "Balance due",
-        money(balance),
-        if balance > 0.0 { AMBER } else { GREEN },
+        crate::utils::currency::format_inr(balance),
+        if balance > 0.0 {
+            c::WARNING
+        } else {
+            c::SUCCESS_TEXT
+        },
     );
     if state.change() > 0.0 {
-        amount_row(ui, "Change to return", money(state.change()), GREEN);
+        amount_row(
+            ui,
+            "Change to return",
+            crate::utils::currency::format_inr(state.change()),
+            c::SUCCESS_TEXT,
+        );
     }
 }
 
@@ -1962,25 +1954,25 @@ fn show_dock(ui: &mut egui::Ui, app: &mut AsterApp, state: &mut SalesState) {
     let now = ui.input(|i| i.time);
 
     egui::Frame::new()
-        .fill(TINT)
+        .fill(c::PRIMARY_CONTAINER)
         .corner_radius(14.0)
         .inner_margin(Margin::same(16))
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
 
-            ui.label(RichText::new("TOTAL PAYABLE").size(T_CAPTION).color(PURPLE));
+            ui.label(RichText::new("TOTAL PAYABLE").size(T_CAPTION).color(c::PRIMARY));
 
             // Count smoothly towards the new total.
             let target = state.total();
             let shown =
                 ui.ctx()
-                    .animate_value_with_time(Id::new("sales_total_anim"), target as f32, 0.25);
+                    .animate_value_with_time(Id::unique("sales_total_anim"), target as f32, 0.25);
             let value = if (shown - target as f32).abs() < 0.01 {
                 target
             } else {
                 shown as f64
             };
-            ui.label(RichText::new(money(value)).size(T_TOTAL).color(PURPLE_DARK));
+            ui.label(RichText::new(crate::utils::currency::format_inr(value)).size(T_TOTAL).color(c::PRIMARY_DEEP));
             ui.add_space(8.0);
 
             let problems = state.problems();
@@ -2063,13 +2055,13 @@ fn show_dock(ui: &mut egui::Ui, app: &mut AsterApp, state: &mut SalesState) {
                     ui.spinner();
                     ui.label(RichText::new("Creating the Excel workbook and PDF in the background…")
                         .size(11.0)
-                        .color(PURPLE));
+                        .color(c::PRIMARY));
                 });
             } else if app.invoice_export.can_retry() {
                 ui.label(
                     RichText::new("Document export needs attention. Retry it before posting another invoice.")
                         .size(11.0)
-                        .color(RED),
+                        .color(c::ERROR),
                 );
                 if ui.button("Retry document export").clicked() {
                     app.invoice_export.retry();
@@ -2082,16 +2074,16 @@ fn show_dock(ui: &mut egui::Ui, app: &mut AsterApp, state: &mut SalesState) {
                 ui.label(
                     RichText::new("Database is unavailable.")
                         .size(11.0)
-                        .color(RED),
+                        .color(c::ERROR),
                 );
             } else if ready {
-                ui.label(RichText::new("Ready to post").size(11.0).color(GREEN));
+                ui.label(RichText::new("Ready to post").size(11.0).color(c::SUCCESS_TEXT));
             } else {
                 for problem in problems.iter().take(3) {
                     ui.label(
                         RichText::new(format!("•  {problem}"))
                             .size(11.0)
-                            .color(MUTED),
+                            .color(c::ON_SURFACE_VARIANT),
                     );
                 }
             }
@@ -2100,7 +2092,7 @@ fn show_dock(ui: &mut egui::Ui, app: &mut AsterApp, state: &mut SalesState) {
                 ui.label(
                     RichText::new(format!("Last posted: {}", state.last_posted))
                         .size(11.0)
-                        .color(SOFT),
+                        .color(c::OUTLINE),
                 );
             }
 
@@ -2145,7 +2137,7 @@ fn main_column(ui: &mut egui::Ui, app: &mut AsterApp, state: &mut SalesState) {
         ui.add(
             egui::TextEdit::multiline(&mut state.notes)
                 .hint_text("Add a note…")
-                .text_color(INK)
+                .text_color(c::ON_SURFACE)
                 .margin(Margin::symmetric(12, 10))
                 .desired_rows(2)
                 .desired_width(f32::INFINITY),
@@ -2155,7 +2147,7 @@ fn main_column(ui: &mut egui::Ui, app: &mut AsterApp, state: &mut SalesState) {
 
 pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
     crate::theme::page_fade_in(ui, "sales_invoice", |ui| {
-        let id = Id::new(PAGE_ID);
+        let id = Id::unique(PAGE_ID);
 
         let mut state = ui
             .ctx()

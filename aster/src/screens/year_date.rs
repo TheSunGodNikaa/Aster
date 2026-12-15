@@ -3,21 +3,11 @@ use eframe::egui::{
     Stroke, Vec2,
 };
 
+use crate::theme::color as c;
 use crate::{
     app::{AsterApp, Stage},
     date::local_date,
 };
-
-const INK: Color32 = crate::theme::color::ON_SURFACE;
-const MUTED: Color32 = crate::theme::color::ON_SURFACE_VARIANT;
-const SOFT: Color32 = crate::theme::color::OUTLINE;
-const PURPLE: Color32 = crate::theme::color::PRIMARY;
-const PURPLE_DEEP: Color32 = crate::theme::color::PRIMARY_DEEP;
-const PURPLE_TINT: Color32 = crate::theme::color::PRIMARY_CONTAINER;
-const BORDER: Color32 = crate::theme::color::OUTLINE_VARIANT;
-const PANE_FILL: Color32 = crate::theme::color::SURFACE_LOW;
-const DANGER: Color32 = crate::theme::color::ERROR;
-const DISABLED: Color32 = Color32::from_rgb(205, 200, 216);
 
 const CARD_SIZE: Vec2 = Vec2::new(800.0, 500.0);
 const LEFT_PANE_WIDTH: f32 = 300.0;
@@ -53,24 +43,6 @@ const WEEKDAYS_LONG: [&str; 7] = [
 // ---------------------------------------------------------------- date maths
 
 type Ymd = (i32, i32, i32);
-
-fn is_leap(year: i32) -> bool {
-    (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
-}
-
-fn days_in_month(year: i32, month: i32) -> i32 {
-    match month {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        _ => {
-            if is_leap(year) {
-                29
-            } else {
-                28
-            }
-        }
-    }
-}
 
 fn days_from_civil(date: Ymd) -> i64 {
     let (year, month, day) = date;
@@ -114,22 +86,12 @@ fn in_fy(date: Ymd, fy: i32) -> bool {
 }
 
 fn parse_ymd(text: &str) -> Option<Ymd> {
-    let cleaned = text.trim().replace(['-', '.'], "/");
-    let mut parts = cleaned.split('/');
-    let day = parts.next()?.trim().parse::<i32>().ok()?;
-    let month = parts.next()?.trim().parse::<i32>().ok()?;
-    let year = parts.next()?.trim().parse::<i32>().ok()?;
-    if parts.next().is_some() || !(1900..=2200).contains(&year) || !(1..=12).contains(&month) {
-        return None;
-    }
-    if day < 1 || day > days_in_month(year, month) {
-        return None;
-    }
-    Some((year, month, day))
+    let (year, month, day) = crate::date::parse_dmy_flexible(text)?;
+    Some((year, month as i32, day as i32))
 }
 
 fn format_ymd(date: Ymd) -> String {
-    format!("{:02}/{:02}/{}", date.2, date.1, date.0)
+    crate::date::format_dmy((date.0, date.1 as u32, date.2 as u32))
 }
 
 fn long_date(date: Ymd) -> String {
@@ -206,7 +168,7 @@ impl AsterApp {
         let today = today();
         ctx.data_mut(|d| {
             d.insert_temp(
-                Id::new("aster_anim_time"),
+                Id::unique("aster_anim_time"),
                 if self.reduced_motion {
                     0.0_f32
                 } else {
@@ -215,7 +177,7 @@ impl AsterApp {
             )
         });
 
-        let state_id = Id::new("aster_calendar_state");
+        let state_id = Id::unique("aster_calendar_state");
         let mut cal: CalState = ctx.data(|d| d.get_temp(state_id)).unwrap_or(CalState {
             fy: i32::MIN,
             view_y: 0,
@@ -273,11 +235,7 @@ impl AsterApp {
         }
 
         egui::CentralPanel::default()
-            .frame(
-                egui::Frame::new()
-                    .fill(Color32::from_rgb(248, 247, 251))
-                    .inner_margin(0.0),
-            )
+            .frame(egui::Frame::new().fill(c::SURFACE_SUBTLE).inner_margin(0.0))
             .show(ui, |ui| {
                 super::paint_wallpaper(ui, self);
 
@@ -312,14 +270,17 @@ impl AsterApp {
                         ne: 0,
                         se: 0,
                     },
-                    PANE_FILL,
+                    c::SURFACE_LOW,
                 );
-                ui.painter()
-                    .vline(left.right(), left.y_range(), Stroke::new(1.0_f32, BORDER));
+                ui.painter().vline(
+                    left.right(),
+                    left.y_range(),
+                    Stroke::new(1.0_f32, c::OUTLINE_VARIANT),
+                );
                 ui.painter().rect_stroke(
                     card,
                     18.0,
-                    Stroke::new(1.0_f32, BORDER),
+                    Stroke::new(1.0_f32, c::OUTLINE_VARIANT),
                     egui::StrokeKind::Inside,
                 );
 
@@ -353,11 +314,11 @@ impl AsterApp {
                     Pos2::new(footer.left(), footer.top() - 58.0),
                     Pos2::new(footer.right(), footer.top() - 10.0),
                 );
-                ui.painter().rect_filled(summary, 12.0, PANE_FILL);
+                ui.painter().rect_filled(summary, 12.0, c::SURFACE_LOW);
                 ui.painter().rect_stroke(
                     summary,
                     12.0,
-                    Stroke::new(1.0_f32, BORDER),
+                    Stroke::new(1.0_f32, c::OUTLINE_VARIANT),
                     egui::StrokeKind::Inside,
                 );
                 // calendar glyph
@@ -368,13 +329,13 @@ impl AsterApp {
                 ui.painter().rect_stroke(
                     glyph,
                     4.0,
-                    Stroke::new(1.5_f32, PURPLE),
+                    Stroke::new(1.5_f32, c::PRIMARY),
                     egui::StrokeKind::Inside,
                 );
                 ui.painter().hline(
                     glyph.x_range(),
                     glyph.top() + 6.0,
-                    Stroke::new(1.5_f32, PURPLE),
+                    Stroke::new(1.5_f32, c::PRIMARY),
                 );
                 match selected {
                     Some(date) => {
@@ -383,14 +344,14 @@ impl AsterApp {
                             egui::Align2::LEFT_CENTER,
                             long_date(date),
                             FontId::proportional(15.0),
-                            INK,
+                            c::ON_SURFACE,
                         );
                         ui.painter().text(
                             Pos2::new(summary.left() + 52.0, summary.center().y + 10.0),
                             egui::Align2::LEFT_CENTER,
                             format!("Financial year {} – {}", fy, fy + 1),
                             FontId::proportional(12.0),
-                            MUTED,
+                            c::ON_SURFACE_VARIANT,
                         );
                     }
                     None => {
@@ -399,7 +360,7 @@ impl AsterApp {
                             egui::Align2::LEFT_CENTER,
                             "Pick a date inside the financial year",
                             FontId::proportional(13.5),
-                            MUTED,
+                            c::ON_SURFACE_VARIANT,
                         );
                     }
                 }
@@ -409,11 +370,11 @@ impl AsterApp {
                     let galley = ui.painter().layout(
                         self.message.clone(),
                         FontId::proportional(12.5),
-                        DANGER,
+                        c::ERROR,
                         footer.width() - 200.0,
                     );
                     let pos = Pos2::new(footer.left(), footer.center().y - galley.size().y / 2.0);
-                    ui.painter().galley(pos, galley, DANGER);
+                    ui.painter().galley(pos, galley, c::ERROR);
                 }
                 let button = Rect::from_min_size(
                     Pos2::new(footer.right() - 184.0, footer.top()),
@@ -472,22 +433,27 @@ impl AsterApp {
                 RichText::new("ASTER")
                     .size(20.0)
                     .family(crate::theme::heading_family())
-                    .color(PURPLE),
+                    .color(c::PRIMARY),
             );
-            ui.label(RichText::new("BILLING").size(10.5).strong().color(SOFT));
+            ui.label(
+                RichText::new("BILLING")
+                    .size(10.5)
+                    .strong()
+                    .color(c::OUTLINE),
+            );
         });
         ui.add_space(18.0);
         ui.label(
             RichText::new("Set your working period")
                 .size(22.0)
                 .strong()
-                .color(INK),
+                .color(c::ON_SURFACE),
         );
         ui.add_space(3.0);
         ui.label(
             RichText::new("Choose the financial year and the date you are billing for.")
                 .size(13.0)
-                .color(MUTED),
+                .color(c::ON_SURFACE_VARIANT),
         );
         ui.add_space(18.0);
 
@@ -496,7 +462,7 @@ impl AsterApp {
             RichText::new("FINANCIAL YEAR")
                 .size(10.5)
                 .strong()
-                .color(SOFT),
+                .color(c::OUTLINE),
         );
         ui.add_space(6.0);
         let mut years = self.financial_years.clone();
@@ -544,7 +510,7 @@ impl AsterApp {
 
         if let Some(year) = delete_requested {
             ui.ctx().data_mut(|d| {
-                d.insert_temp(Id::new("aster_pending_delete_fy"), year);
+                d.insert_temp(Id::unique("aster_pending_delete_fy"), year);
             });
         }
 
@@ -556,14 +522,14 @@ impl AsterApp {
         }
         let pending_delete: Option<i32> = ui
             .ctx()
-            .data(|d| d.get_temp(Id::new("aster_pending_delete_fy")));
+            .data(|d| d.get_temp(Id::unique("aster_pending_delete_fy")));
 
         if let Some(year) = pending_delete {
             let mut confirm = false;
             let mut cancel = false;
 
             egui::Window::new("Delete financial year?")
-                .id(Id::new("aster_delete_fy_dialog"))
+                .id(Id::unique("aster_delete_fy_dialog"))
                 .collapsible(false)
                 .resizable(false)
                 .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
@@ -573,7 +539,7 @@ impl AsterApp {
                     ui.label(
                         RichText::new(format!("Financial year {}–{}", year, year + 1))
                             .strong()
-                            .color(INK),
+                            .color(c::ON_SURFACE),
                     );
 
                     ui.add_space(6.0);
@@ -584,7 +550,7 @@ impl AsterApp {
                             "A backup will be created and its original data folder archived.",
                         )
                         .size(12.0)
-                        .color(MUTED),
+                        .color(c::ON_SURFACE_VARIANT),
                     );
 
                     ui.add_space(14.0);
@@ -595,8 +561,8 @@ impl AsterApp {
                         }
 
                         let delete =
-                            egui::Button::new(RichText::new("Delete year").color(Color32::WHITE))
-                                .fill(DANGER);
+                            egui::Button::new(RichText::new("Delete year").color(c::SURFACE))
+                                .fill(c::ERROR);
 
                         if ui.add(delete).clicked() {
                             confirm = true;
@@ -606,7 +572,7 @@ impl AsterApp {
 
             if cancel {
                 ui.ctx().data_mut(|d| {
-                    d.remove::<i32>(Id::new("aster_pending_delete_fy"));
+                    d.remove::<i32>(Id::unique("aster_pending_delete_fy"));
                 });
             }
 
@@ -638,13 +604,13 @@ impl AsterApp {
                 }
 
                 ui.ctx().data_mut(|d| {
-                    d.remove::<i32>(Id::new("aster_pending_delete_fy"));
+                    d.remove::<i32>(Id::unique("aster_pending_delete_fy"));
                 });
             }
         }
 
         ui.add_space(4.0);
-        if link_button(ui, "+ Add next financial year", PURPLE).clicked() {
+        if link_button(ui, "+ Add next financial year", c::PRIMARY).clicked() {
             if let Some(db) = &self.db {
                 let next_year = self
                     .financial_years
@@ -670,7 +636,7 @@ impl AsterApp {
             RichText::new("WORKING DATE")
                 .size(10.5)
                 .strong()
-                .color(SOFT),
+                .color(c::OUTLINE),
         );
         ui.add_space(6.0);
 
@@ -707,7 +673,7 @@ impl AsterApp {
                 ui.painter().rect_stroke(
                     response.rect,
                     ui.visuals().widgets.inactive.corner_radius,
-                    Stroke::new(1.4_f32, DANGER),
+                    Stroke::new(1.4_f32, c::ERROR),
                     egui::StrokeKind::Outside,
                 );
             }
@@ -737,13 +703,13 @@ impl AsterApp {
         ui.add_space(5.0);
         match problem {
             Some(text) => {
-                ui.label(RichText::new(text).size(12.0).color(DANGER));
+                ui.label(RichText::new(text).size(12.0).color(c::ERROR));
             }
             None => {
                 ui.label(
                     RichText::new("Financial year runs from 1 April to 31 March.")
                         .size(12.0)
-                        .color(SOFT),
+                        .color(c::OUTLINE),
                 );
             }
         }
@@ -787,7 +753,7 @@ impl AsterApp {
             format!("{} {}", MONTHS[(cal.view_m - 1) as usize], cal.view_y)
         };
         let title_response = ui
-            .interact(title_rect, Id::new("aster_cal_title"), Sense::click())
+            .interact(title_rect, Id::unique("aster_cal_title"), Sense::click())
             .on_hover_text(if cal.months_mode {
                 "Back to days"
             } else {
@@ -798,7 +764,7 @@ impl AsterApp {
         let title_galley = ui.painter().layout_no_wrap(
             title,
             crate::theme::display(26.0),
-            mix(INK, PURPLE, title_hover),
+            mix(c::ON_SURFACE, c::PRIMARY, title_hover),
         );
         let title_width = title_galley.size().x;
         ui.painter().galley(
@@ -807,12 +773,12 @@ impl AsterApp {
                 header.center().y - title_galley.size().y / 2.0,
             ),
             title_galley,
-            INK,
+            c::ON_SURFACE,
         );
         // dropdown chevron
         let chevron_center = Pos2::new(header.left() + title_width + 14.0, header.center().y + 1.0);
         let chevron_dir = if cal.months_mode { -1.0 } else { 1.0 };
-        let chevron_stroke = Stroke::new(1.6_f32, mix(SOFT, PURPLE, title_hover));
+        let chevron_stroke = Stroke::new(1.6_f32, mix(c::OUTLINE, c::PRIMARY, title_hover));
         ui.painter().line_segment(
             [
                 chevron_center + Vec2::new(-4.0, -2.0 * chevron_dir),
@@ -879,23 +845,23 @@ impl AsterApp {
                         area.min + Vec2::new(col * (cell_w + gap), row * (cell_h + gap)),
                         Vec2::new(cell_w, cell_h),
                     );
-                    let id = Id::new(("aster_cal_month", year, month));
+                    let id = Id::unique(("aster_cal_month", year, month));
                     let response = ui.interact(rect, id, Sense::click());
                     let hover = ctx.animate_bool_with_time(id, response.hovered(), anim(&ctx));
                     let is_view = (year, month) == (cal.view_y, cal.view_m);
                     let has_date = selected.map_or(false, |d| (d.0, d.1) == (year, month));
                     let is_today_month = (today.0, today.1) == (year, month);
                     let fill = if is_view {
-                        PURPLE
+                        c::PRIMARY
                     } else {
-                        mix(PANE_FILL, PURPLE_TINT, hover)
+                        mix(c::SURFACE_LOW, c::PRIMARY_CONTAINER, hover)
                     };
                     ui.painter().rect_filled(rect, 12.0, fill);
                     if is_today_month && !is_view {
                         ui.painter().rect_stroke(
                             rect,
                             12.0,
-                            Stroke::new(1.4_f32, PURPLE),
+                            Stroke::new(1.4_f32, c::PRIMARY),
                             egui::StrokeKind::Inside,
                         );
                     }
@@ -904,7 +870,7 @@ impl AsterApp {
                         egui::Align2::CENTER_CENTER,
                         MONTHS_SHORT[(month - 1) as usize],
                         FontId::proportional(16.0),
-                        if is_view { Color32::WHITE } else { INK },
+                        if is_view { c::SURFACE } else { c::ON_SURFACE },
                     );
                     ui.painter().text(
                         rect.center() + Vec2::new(0.0, 14.0),
@@ -912,16 +878,16 @@ impl AsterApp {
                         year.to_string(),
                         FontId::proportional(11.0),
                         if is_view {
-                            Color32::from_rgb(222, 212, 240)
+                            c::PRIMARY_CONTAINER
                         } else {
-                            SOFT
+                            c::OUTLINE
                         },
                     );
                     if has_date && !is_view {
                         ui.painter().circle_filled(
                             rect.right_top() + Vec2::new(-12.0, 12.0),
                             3.0,
-                            PURPLE,
+                            c::PRIMARY,
                         );
                     }
                     if response.hovered() {
@@ -950,11 +916,7 @@ impl AsterApp {
                     egui::Align2::CENTER_CENTER,
                     *name,
                     FontId::proportional(11.5),
-                    if i == 6 {
-                        Color32::from_rgb(200, 110, 118)
-                    } else {
-                        SOFT
-                    },
+                    if i == 6 { c::ERROR } else { c::OUTLINE },
                 );
             }
 
@@ -977,7 +939,7 @@ impl AsterApp {
                 );
                 let cell = rect.shrink2(Vec2::new(3.0, 2.0));
                 let enabled = in_fy(date, fy);
-                let id = Id::new(("aster_day", date.0, date.1, date.2));
+                let id = Id::unique(("aster_day", date.0, date.1, date.2));
                 let response = ui.interact(
                     rect,
                     id,
@@ -1001,42 +963,42 @@ impl AsterApp {
                     ui.painter().rect_filled(
                         cell,
                         10.0,
-                        PURPLE_TINT.gamma_multiply(hover * (1.0 - sel_t)),
+                        c::PRIMARY_CONTAINER.gamma_multiply(hover * (1.0 - sel_t)),
                     );
                 }
                 if sel_t > 0.0 {
                     ui.painter()
-                        .rect_filled(cell, 10.0, PURPLE.gamma_multiply(sel_t));
+                        .rect_filled(cell, 10.0, c::PRIMARY.gamma_multiply(sel_t));
                 }
                 if is_today && !is_selected {
                     ui.painter().rect_stroke(
                         cell,
                         10.0,
-                        Stroke::new(1.4_f32, PURPLE),
+                        Stroke::new(1.4_f32, c::PRIMARY),
                         egui::StrokeKind::Inside,
                     );
                 }
                 let base = if !enabled {
-                    DISABLED
+                    c::OUTLINE_MEDIUM
                 } else if !in_view_month {
-                    Color32::from_rgb(176, 170, 190)
+                    c::OUTLINE_MEDIUM
                 } else if weekday_mon0(date) == 6 {
-                    Color32::from_rgb(176, 70, 80)
+                    c::ERROR
                 } else {
-                    INK
+                    c::ON_SURFACE
                 };
                 ui.painter().text(
                     cell.center(),
                     egui::Align2::CENTER_CENTER,
                     date.2.to_string(),
                     FontId::proportional(14.5),
-                    mix(base, Color32::WHITE, sel_t),
+                    mix(base, c::SURFACE, sel_t),
                 );
                 if is_today && is_selected {
                     ui.painter().circle_filled(
                         Pos2::new(cell.center().x, cell.bottom() - 6.0),
                         1.8,
-                        Color32::WHITE,
+                        c::SURFACE,
                     );
                 }
                 if response.hovered() && enabled {
@@ -1082,8 +1044,8 @@ fn fy_row(
         rect,
         10.0,
         mix(
-            mix(PANE_FILL, Color32::from_rgb(240, 236, 247), hover),
-            Color32::WHITE,
+            mix(c::SURFACE_LOW, c::SURFACE_CONTAINER, hover),
+            c::SURFACE,
             sel,
         ),
     );
@@ -1091,7 +1053,7 @@ fn fy_row(
         ui.painter().rect_stroke(
             rect,
             10.0,
-            Stroke::new(1.4_f32, PURPLE.gamma_multiply(sel)),
+            Stroke::new(1.4_f32, c::PRIMARY.gamma_multiply(sel)),
             egui::StrokeKind::Inside,
         );
     }
@@ -1099,31 +1061,33 @@ fn fy_row(
     ui.painter().circle_stroke(
         dot,
         7.0,
-        Stroke::new(1.4_f32, mix(Color32::from_rgb(196, 190, 210), PURPLE, sel)),
+        Stroke::new(1.4_f32, mix(c::OUTLINE_MEDIUM, c::PRIMARY, sel)),
     );
     if sel > 0.0 {
-        ui.painter().circle_filled(dot, 3.6 * sel, PURPLE);
+        ui.painter().circle_filled(dot, 3.6 * sel, c::PRIMARY);
     }
     ui.painter().text(
         Pos2::new(rect.left() + 38.0, rect.center().y),
         egui::Align2::LEFT_CENTER,
         format!("{year} – {}", year + 1),
         FontId::proportional(14.0),
-        mix(INK, PURPLE_DEEP, sel),
+        mix(c::ON_SURFACE, c::PRIMARY_DEEP, sel),
     );
     if current {
-        let galley =
-            ui.painter()
-                .layout_no_wrap("Current".to_owned(), FontId::proportional(11.0), PURPLE);
+        let galley = ui.painter().layout_no_wrap(
+            "Current".to_owned(),
+            FontId::proportional(11.0),
+            c::PRIMARY,
+        );
         let pill = Rect::from_min_size(
             Pos2::new(rect.right() - galley.size().x - 24.0, rect.center().y - 9.0),
             Vec2::new(galley.size().x + 14.0, 18.0),
         );
-        ui.painter().rect_filled(pill, 9.0, PURPLE_TINT);
+        ui.painter().rect_filled(pill, 9.0, c::PRIMARY_CONTAINER);
         ui.painter().galley(
             Pos2::new(pill.left() + 7.0, pill.center().y - galley.size().y / 2.0),
             galley,
-            PURPLE,
+            c::PRIMARY,
         );
     }
     if response.hovered() {
@@ -1135,9 +1099,9 @@ fn fy_row(
 fn fy_delete_button(ui: &mut egui::Ui) -> egui::Response {
     ui.add_sized(
         [28.0, 30.0],
-        egui::Button::new(RichText::new("×").size(20.0).color(DANGER))
-            .fill(Color32::from_rgb(252, 235, 237))
-            .stroke(Stroke::new(1.0_f32, BORDER))
+        egui::Button::new(RichText::new("×").size(20.0).color(c::ERROR))
+            .fill(c::ERROR_CONTAINER)
+            .stroke(Stroke::new(1.0_f32, c::OUTLINE_VARIANT))
             .corner_radius(8.0),
     )
     .on_hover_text("Delete financial year")
@@ -1177,22 +1141,12 @@ fn small_button(ui: &mut egui::Ui, label: &str, width: f32, height: f32) -> egui
     } else {
         rect
     };
-    ui.painter().rect_filled(
-        rect,
-        8.0,
-        mix(Color32::WHITE, Color32::from_rgb(243, 240, 249), hover),
-    );
+    ui.painter()
+        .rect_filled(rect, 8.0, mix(c::SURFACE, c::SURFACE_CONTAINER, hover));
     ui.painter().rect_stroke(
         rect,
         8.0,
-        Stroke::new(
-            1.0_f32,
-            mix(
-                Color32::from_rgb(222, 218, 232),
-                Color32::from_rgb(207, 195, 226),
-                hover,
-            ),
-        ),
+        Stroke::new(1.0_f32, mix(c::OUTLINE_VARIANT, c::OUTLINE_MEDIUM, hover)),
         egui::StrokeKind::Inside,
     );
     ui.painter().text(
@@ -1200,7 +1154,7 @@ fn small_button(ui: &mut egui::Ui, label: &str, width: f32, height: f32) -> egui
         egui::Align2::CENTER_CENTER,
         label,
         FontId::proportional(13.0),
-        mix(INK, PURPLE, hover),
+        mix(c::ON_SURFACE, c::PRIMARY, hover),
     );
     if response.hovered() {
         ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -1218,7 +1172,7 @@ fn chevron_button(
     let ctx = ui.ctx().clone();
     let response = ui.interact(
         rect,
-        Id::new(("aster_cal_chevron", salt)),
+        Id::unique(("aster_cal_chevron", salt)),
         if enabled {
             Sense::click()
         } else {
@@ -1226,16 +1180,13 @@ fn chevron_button(
         },
     );
     let hover = ctx.animate_bool_with_time(response.id, enabled && response.hovered(), anim(&ctx));
-    ui.painter().rect_filled(
-        rect,
-        9.0,
-        Color32::from_rgb(241, 237, 248).gamma_multiply(hover),
-    );
+    ui.painter()
+        .rect_filled(rect, 9.0, c::PRIMARY_CONTAINER.gamma_multiply(hover));
     let center = rect.center();
     let color = if enabled {
-        mix(Color32::from_rgb(100, 91, 116), PURPLE, hover)
+        mix(c::OUTLINE_MEDIUM, c::PRIMARY, hover)
     } else {
-        DISABLED
+        c::OUTLINE_MEDIUM
     };
     let stroke = Stroke::new(1.8_f32, color);
     ui.painter().line_segment(
@@ -1262,7 +1213,7 @@ fn primary_button_at(ui: &mut egui::Ui, rect: Rect, label: &str, enabled: bool) 
     let ctx = ui.ctx().clone();
     let response = ui.interact(
         rect,
-        Id::new(("aster_primary_button", label)),
+        Id::unique(("aster_primary_button", label)),
         if enabled {
             Sense::click()
         } else {
@@ -1276,9 +1227,9 @@ fn primary_button_at(ui: &mut egui::Ui, rect: Rect, label: &str, enabled: bool) 
         rect
     };
     let fill = if enabled {
-        mix(PURPLE, PURPLE_DEEP, hover)
+        mix(c::PRIMARY, c::PRIMARY_DEEP, hover)
     } else {
-        Color32::from_rgb(208, 201, 222)
+        c::OUTLINE_MEDIUM
     };
     ui.painter().rect_filled(rect, 10.0, fill);
     ui.painter().text(
@@ -1286,11 +1237,11 @@ fn primary_button_at(ui: &mut egui::Ui, rect: Rect, label: &str, enabled: bool) 
         egui::Align2::CENTER_CENTER,
         label,
         FontId::proportional(14.0),
-        Color32::WHITE,
+        c::SURFACE,
     );
     // arrow
     let arrow = Pos2::new(rect.right() - 22.0 + 3.0 * hover, rect.center().y);
-    let stroke = Stroke::new(1.8_f32, Color32::WHITE);
+    let stroke = Stroke::new(1.8_f32, c::SURFACE);
     ui.painter().line_segment(
         [arrow + Vec2::new(-5.0, 0.0), arrow + Vec2::new(4.0, 0.0)],
         stroke,

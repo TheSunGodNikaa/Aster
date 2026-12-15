@@ -5,22 +5,11 @@ use eframe::egui::{
     Vec2,
 };
 
+use crate::theme::color as c;
 use crate::{
     app::{AsterApp, Stage},
     screens,
 };
-
-const INK: Color32 = crate::theme::color::ON_SURFACE;
-const MUTED: Color32 = crate::theme::color::ON_SURFACE_VARIANT;
-const SOFT: Color32 = crate::theme::color::OUTLINE;
-const PURPLE: Color32 = crate::theme::color::PRIMARY;
-const PURPLE_DEEP: Color32 = crate::theme::color::PRIMARY_DEEP;
-const PURPLE_TINT: Color32 = crate::theme::color::PRIMARY_CONTAINER;
-const BORDER: Color32 = crate::theme::color::OUTLINE_VARIANT;
-const DANGER: Color32 = crate::theme::color::ERROR;
-const DANGER_TINT: Color32 = crate::theme::color::ERROR_CONTAINER;
-const SUCCESS: Color32 = crate::theme::color::SUCCESS;
-const AMBER: Color32 = crate::theme::color::WARNING;
 
 const LOGIN_CARD: Vec2 = Vec2::new(440.0, 492.0);
 const SETUP_CARD: Vec2 = Vec2::new(440.0, 600.0);
@@ -177,7 +166,7 @@ impl AsterApp {
         let ctx = ui.ctx().clone();
         ctx.data_mut(|d| {
             d.insert_temp(
-                Id::new("aster_anim_time"),
+                Id::unique("aster_anim_time"),
                 if self.reduced_motion {
                     0.0_f32
                 } else {
@@ -185,7 +174,7 @@ impl AsterApp {
                 },
             )
         });
-        let state_id = Id::new("aster_login_ui");
+        let state_id = Id::unique("aster_login_ui");
         let mut ls: LoginUi = ctx.data(|d| d.get_temp(state_id)).unwrap_or_default();
         if !ls.loaded {
             ls.users = load_known_users();
@@ -203,7 +192,7 @@ impl AsterApp {
         // Look up a saved Windows credential when the user name is settled
         // (picked, tabbed away from, or an exact known name) - not per keystroke.
         let typed = self.username.trim().to_owned();
-        let editing = ctx.memory(|m| m.has_focus(Id::new("aster_login_user")));
+        let editing = ctx.memory(|m| m.has_focus(Id::unique("aster_login_user")));
         let known = ls.users.iter().any(|u| u.eq_ignore_ascii_case(&typed));
         if typed != ls.filled_for && (!editing || known) {
             ls.filled_for = typed.clone();
@@ -239,11 +228,7 @@ impl AsterApp {
         let mut create_account = false;
 
         egui::CentralPanel::default()
-            .frame(
-                egui::Frame::new()
-                    .fill(Color32::from_rgb(248, 247, 251))
-                    .inner_margin(0.0),
-            )
+            .frame(egui::Frame::new().fill(c::SURFACE_SUBTLE).inner_margin(0.0))
             .show(ui, |ui| {
                 screens::paint_wallpaper(ui, self);
                 crate::theme::page_fade_in(ui, "login", |ui| {
@@ -263,21 +248,25 @@ impl AsterApp {
                         RichText::new("Welcome back")
                             .size(26.0)
                             .family(crate::theme::display_family())
-                            .color(INK),
+                            .color(c::ON_SURFACE),
                     );
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 8.0;
-                        ui.label(RichText::new("Signing in to").size(13.5).color(MUTED));
+                        ui.label(
+                            RichText::new("Signing in to")
+                                .size(13.5)
+                                .color(c::ON_SURFACE_VARIANT),
+                        );
                         year_pill(ui, self.selected_year);
-                        ui.label(RichText::new(&self.date_text).size(13.0).color(SOFT));
+                        ui.label(RichText::new(&self.date_text).size(13.0).color(c::OUTLINE));
                     });
                     ui.add_space(22.0);
 
                     // ---- user name
                     field_label(ui, "User name");
-                    let user_id = Id::new("aster_login_user");
-                    let pass_id = Id::new("aster_login_pass");
+                    let user_id = Id::unique("aster_login_user");
+                    let pass_id = Id::unique("aster_login_pass");
                     if !ls.focused_once {
                         ls.focused_once = true;
                         let target = if self.username.trim().is_empty() {
@@ -373,13 +362,13 @@ impl AsterApp {
                     if list_visible {
                         let popup_pos = user_response.rect.left_bottom() + Vec2::new(0.0, 6.0);
                         let width = user_response.rect.width();
-                        let area = egui::Area::new(Id::new("aster_user_suggestions"))
+                        let area = egui::Area::new(Id::unique("aster_user_suggestions"))
                             .order(egui::Order::Foreground)
                             .fixed_pos(popup_pos)
                             .show(ui.ctx(), |ui| {
                                 egui::Frame::new()
-                                    .fill(Color32::WHITE)
-                                    .stroke(Stroke::new(1.0_f32, BORDER))
+                                    .fill(c::SURFACE)
+                                    .stroke(Stroke::new(1.0_f32, c::OUTLINE_VARIANT))
                                     .corner_radius(12.0)
                                     .shadow(egui::Shadow {
                                         offset: [0, 6],
@@ -395,7 +384,7 @@ impl AsterApp {
                                             RichText::new("SUGGESTED USERS")
                                                 .size(10.0)
                                                 .strong()
-                                                .color(SOFT),
+                                                .color(c::OUTLINE),
                                         );
                                         ui.add_space(2.0);
                                         for (index, name) in suggestions.iter().enumerate() {
@@ -451,17 +440,17 @@ impl AsterApp {
                                 ui.label(
                                     RichText::new("Remember my password on this PC")
                                         .size(13.0)
-                                        .color(INK),
+                                        .color(c::ON_SURFACE),
                                 );
                                 let (note, note_color) = if ls.cred_note.is_empty() {
                                     (
                                         "Saved securely in Windows Credential Manager".to_owned(),
-                                        SOFT,
+                                        c::OUTLINE,
                                     )
                                 } else if ls.cred_note.starts_with("Could not") {
-                                    (ls.cred_note.clone(), DANGER)
+                                    (ls.cred_note.clone(), c::ERROR)
                                 } else {
-                                    (ls.cred_note.clone(), SUCCESS)
+                                    (ls.cred_note.clone(), c::SUCCESS)
                                 };
                                 ui.label(RichText::new(note).size(11.5).color(note_color));
                             });
@@ -550,7 +539,7 @@ impl AsterApp {
             ls.filled_for.clear();
             ctx.data_mut(|d| {
                 d.insert_temp(state_id, ls);
-                d.remove::<LoginUi>(Id::new("aster_setup_ui"));
+                d.remove::<LoginUi>(Id::unique("aster_setup_ui"));
             });
             self.set_stage(Stage::FirstRunSetup, &ctx);
             return;
@@ -616,7 +605,7 @@ impl AsterApp {
                 } else {
                     self.message = "User name or password is incorrect.".into();
                 }
-                ctx.memory_mut(|m| m.request_focus(Id::new("aster_login_pass")));
+                ctx.memory_mut(|m| m.request_focus(Id::unique("aster_login_pass")));
             }
             Some(Err(error)) => self.message = error,
             None => self.message = "Database is unavailable.".into(),
@@ -629,7 +618,7 @@ impl AsterApp {
         let ctx = ui.ctx().clone();
         ctx.data_mut(|d| {
             d.insert_temp(
-                Id::new("aster_anim_time"),
+                Id::unique("aster_anim_time"),
                 if self.reduced_motion {
                     0.0_f32
                 } else {
@@ -638,7 +627,7 @@ impl AsterApp {
             )
         });
         let now = ctx.input(|i| i.time);
-        let state_id = Id::new("aster_setup_ui");
+        let state_id = Id::unique("aster_setup_ui");
         let mut ls: LoginUi = ctx.data(|d| d.get_temp(state_id)).unwrap_or_default();
         if !ls.setup_ready {
             ls.setup_ready = true;
@@ -654,11 +643,7 @@ impl AsterApp {
         let mut back = false;
 
         egui::CentralPanel::default()
-            .frame(
-                egui::Frame::new()
-                    .fill(Color32::from_rgb(248, 247, 251))
-                    .inner_margin(0.0),
-            )
+            .frame(egui::Frame::new().fill(c::SURFACE_SUBTLE).inner_margin(0.0))
             .show(ui, |ui| {
                 screens::paint_wallpaper(ui, self);
                 let card = Rect::from_center_size(ui.max_rect().center(), SETUP_CARD);
@@ -689,10 +674,14 @@ impl AsterApp {
                     RichText::new(title)
                         .size(26.0)
                         .family(crate::theme::display_family())
-                        .color(INK),
+                        .color(c::ON_SURFACE),
                 );
                 ui.add_space(6.0);
-                ui.label(RichText::new(subtitle).size(13.5).color(MUTED));
+                ui.label(
+                    RichText::new(subtitle)
+                        .size(13.5)
+                        .color(c::ON_SURFACE_VARIANT),
+                );
                 ui.add_space(22.0);
 
                 if step_auth {
@@ -713,7 +702,7 @@ impl AsterApp {
                     let pw = password_input(
                         ui,
                         &mut ls.auth_pass,
-                        Id::new("aster_auth_pass"),
+                        Id::unique("aster_auth_pass"),
                         "Administrator password",
                         &mut ls.show_password,
                     );
@@ -728,7 +717,7 @@ impl AsterApp {
                         ui.label(
                             RichText::new(format!("Approved by {}", ls.auth_user))
                                 .size(12.5)
-                                .color(SUCCESS),
+                                .color(c::SUCCESS),
                         );
                         ui.add_space(10.0);
                     }
@@ -753,7 +742,7 @@ impl AsterApp {
                     let pw_response = password_input(
                         ui,
                         &mut self.password,
-                        Id::new("aster_setup_pass"),
+                        Id::unique("aster_setup_pass"),
                         "At least 10 characters",
                         &mut ls.show_password,
                     );
@@ -790,9 +779,9 @@ impl AsterApp {
                             })
                             .size(12.0)
                             .color(if matches {
-                                SUCCESS
+                                c::SUCCESS
                             } else {
-                                AMBER
+                                c::WARNING_TEXT
                             }),
                         );
                     }
@@ -908,7 +897,7 @@ impl AsterApp {
                         self.message.clear();
                         ctx.data_mut(|d| {
                             d.remove::<LoginUi>(state_id);
-                            d.remove::<LoginUi>(Id::new("aster_login_ui"));
+                            d.remove::<LoginUi>(Id::unique("aster_login_ui"));
                         });
                         self.set_stage(Stage::Login, &ctx);
                         return;
@@ -942,7 +931,7 @@ fn paint_card(ui: &egui::Ui, card: Rect) {
     ui.painter().rect_stroke(
         card,
         18.0,
-        Stroke::new(1.0_f32, BORDER),
+        Stroke::new(1.0_f32, c::OUTLINE_VARIANT),
         egui::StrokeKind::Inside,
     );
 }
@@ -957,26 +946,35 @@ fn brand(ui: &mut egui::Ui, logo: Option<&egui::TextureHandle>) {
             RichText::new("ASTER")
                 .size(20.0)
                 .family(crate::theme::heading_family())
-                .color(PURPLE),
+                .color(c::PRIMARY),
         );
-        ui.label(RichText::new("BILLING").size(10.5).strong().color(SOFT));
+        ui.label(
+            RichText::new("BILLING")
+                .size(10.5)
+                .strong()
+                .color(c::OUTLINE),
+        );
     });
 }
 
 /// "Need another account? Create account" line, centred in `rect`.
 fn create_account_link(ui: &mut egui::Ui, rect: Rect) -> egui::Response {
     let ctx = ui.ctx().clone();
-    let response = ui.interact(rect, Id::new("aster_login_create_account"), Sense::click());
+    let response = ui.interact(
+        rect,
+        Id::unique("aster_login_create_account"),
+        Sense::click(),
+    );
     let hover = ctx.animate_bool_with_time(response.id, response.hovered(), anim(&ctx));
     let lead = ui.painter().layout_no_wrap(
         "Need another account?  ".to_owned(),
         FontId::proportional(12.5),
-        MUTED,
+        c::ON_SURFACE_VARIANT,
     );
     let action = ui.painter().layout_no_wrap(
         "Create account".to_owned(),
         FontId::proportional(12.5),
-        mix(PURPLE, PURPLE_DEEP, hover),
+        mix(c::PRIMARY, c::PRIMARY_DEEP, hover),
     );
     let total = lead.size().x + action.size().x;
     let left = rect.center().x - total / 2.0;
@@ -984,15 +982,21 @@ fn create_account_link(ui: &mut egui::Ui, rect: Rect) -> egui::Response {
     let action_left = left + lead.size().x;
     let action_w = action.size().x;
     let action_h = action.size().y;
-    ui.painter()
-        .galley(Pos2::new(left, y - lead.size().y / 2.0), lead, MUTED);
-    ui.painter()
-        .galley(Pos2::new(action_left, y - action_h / 2.0), action, PURPLE);
+    ui.painter().galley(
+        Pos2::new(left, y - lead.size().y / 2.0),
+        lead,
+        c::ON_SURFACE_VARIANT,
+    );
+    ui.painter().galley(
+        Pos2::new(action_left, y - action_h / 2.0),
+        action,
+        c::PRIMARY,
+    );
     if hover > 0.0 {
         ui.painter().hline(
             action_left..=(action_left + action_w * hover),
             y + action_h / 2.0,
-            Stroke::new(1.2_f32, PURPLE),
+            Stroke::new(1.2_f32, c::PRIMARY),
         );
     }
     if response.hovered() {
@@ -1003,7 +1007,7 @@ fn create_account_link(ui: &mut egui::Ui, rect: Rect) -> egui::Response {
 
 fn year_pill(ui: &mut egui::Ui, year: i32) {
     egui::Frame::new()
-        .fill(PURPLE_TINT)
+        .fill(c::PRIMARY_CONTAINER)
         .corner_radius(20.0)
         .inner_margin(Margin::symmetric(10, 3))
         .show(ui, |ui| {
@@ -1011,7 +1015,7 @@ fn year_pill(ui: &mut egui::Ui, year: i32) {
                 RichText::new(format!("FY {} – {}", year, year + 1))
                     .size(12.0)
                     .strong()
-                    .color(PURPLE),
+                    .color(c::PRIMARY),
             );
         });
 }
@@ -1021,7 +1025,7 @@ fn field_label(ui: &mut egui::Ui, label: &str) {
         RichText::new(label)
             .size(11.0)
             .family(crate::theme::label_family())
-            .color(MUTED),
+            .color(c::ON_SURFACE_VARIANT),
     );
     ui.add_space(4.0);
 }
@@ -1030,8 +1034,8 @@ fn error_banner(ui: &mut egui::Ui, message: &str, t: f32) {
     ui.scope(|ui| {
         ui.set_opacity(t);
         egui::Frame::new()
-            .fill(DANGER_TINT)
-            .stroke(Stroke::new(1.0_f32, Color32::from_rgb(240, 208, 208)))
+            .fill(c::ERROR_CONTAINER)
+            .stroke(Stroke::new(1.0_f32, c::ERROR_CONTAINER))
             .corner_radius(10.0)
             .inner_margin(Margin::symmetric(12, 9))
             .show(ui, |ui| {
@@ -1039,15 +1043,15 @@ fn error_banner(ui: &mut egui::Ui, message: &str, t: f32) {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
                     let (dot, _) = ui.allocate_exact_size(Vec2::splat(12.0), Sense::hover());
-                    ui.painter().circle_filled(dot.center(), 5.0, DANGER);
+                    ui.painter().circle_filled(dot.center(), 5.0, c::ERROR);
                     ui.painter().text(
                         dot.center(),
                         egui::Align2::CENTER_CENTER,
                         "!",
                         FontId::proportional(9.0),
-                        Color32::WHITE,
+                        c::SURFACE,
                     );
-                    ui.label(RichText::new(message).size(12.5).color(DANGER));
+                    ui.label(RichText::new(message).size(12.5).color(c::ERROR));
                 });
             });
     });
@@ -1065,20 +1069,17 @@ fn check_box(ui: &mut egui::Ui, value: &mut bool) -> egui::Response {
     ui.painter().rect_filled(
         box_rect,
         6.0,
-        mix(mix(Color32::WHITE, PURPLE_TINT, hover), PURPLE, t),
+        mix(mix(c::SURFACE, c::PRIMARY_CONTAINER, hover), c::PRIMARY, t),
     );
     ui.painter().rect_stroke(
         box_rect,
         6.0,
-        Stroke::new(
-            1.4_f32,
-            mix(Color32::from_rgb(206, 200, 220), PURPLE, t.max(hover)),
-        ),
+        Stroke::new(1.4_f32, mix(c::OUTLINE_MEDIUM, c::PRIMARY, t.max(hover))),
         egui::StrokeKind::Inside,
     );
     if t > 0.0 {
         let c = box_rect.center();
-        let stroke = Stroke::new(1.8_f32, Color32::WHITE.gamma_multiply(t));
+        let stroke = Stroke::new(1.8_f32, c::SURFACE.gamma_multiply(t));
         ui.painter()
             .line_segment([c + Vec2::new(-3.6, 0.2), c + Vec2::new(-1.0, 3.0)], stroke);
         ui.painter()
@@ -1095,13 +1096,10 @@ fn eye_button(ui: &mut egui::Ui, visible: bool) -> egui::Response {
     let t = ui
         .ctx()
         .animate_bool_with_time(response.id, response.hovered(), anim(ui.ctx()));
-    ui.painter().rect_filled(
-        rect,
-        9.0,
-        Color32::from_rgb(243, 240, 249).gamma_multiply(t),
-    );
+    ui.painter()
+        .rect_filled(rect, 9.0, c::SURFACE_CONTAINER.gamma_multiply(t));
     let c = rect.center();
-    let color = mix(SOFT, PURPLE, if visible { 1.0 } else { t });
+    let color = mix(c::OUTLINE, c::PRIMARY, if visible { 1.0 } else { t });
     let stroke = Stroke::new(1.5_f32, color);
     ui.painter().add(egui::Shape::closed_line(
         vec![
@@ -1180,26 +1178,25 @@ fn strength_bar(ui: &mut egui::Ui, password: &str) {
         score += 1;
     }
     let (label, color) = if password.is_empty() {
-        ("At least 10 characters", SOFT)
+        ("At least 10 characters", c::OUTLINE)
     } else {
         match score {
-            0..=1 => ("Weak", DANGER),
-            2 => ("Fair", AMBER),
-            3 => ("Good", Color32::from_rgb(98, 150, 60)),
-            _ => ("Strong", SUCCESS),
+            0..=1 => ("Weak", c::ERROR),
+            2 => ("Fair", c::WARNING_TEXT),
+            3 => ("Good", c::SUCCESS_TEXT),
+            _ => ("Strong", c::SUCCESS),
         }
     };
     ui.add_space(6.0);
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 5.0), Sense::hover());
-    ui.painter()
-        .rect_filled(rect, 2.5, Color32::from_rgb(234, 231, 240));
+    ui.painter().rect_filled(rect, 2.5, c::SURFACE_LOW);
     let fraction = if password.is_empty() {
         0.0
     } else {
         score as f32 / 5.0
     };
     let filled = ctx.animate_value_with_time(
-        Id::new("aster_setup_strength"),
+        Id::unique("aster_setup_strength"),
         fraction * rect.width(),
         anim(&ctx) * 1.8,
     );
@@ -1222,16 +1219,17 @@ fn suggestion_row(ui: &mut egui::Ui, name: &str, query: &str, highlighted: bool)
         ctx.animate_bool_with_time(response.id, response.hovered() || highlighted, anim(&ctx));
     if hover > 0.0 {
         ui.painter()
-            .rect_filled(rect, 8.0, PURPLE_TINT.gamma_multiply(hover));
+            .rect_filled(rect, 8.0, c::PRIMARY_CONTAINER.gamma_multiply(hover));
     }
     let avatar = Pos2::new(rect.left() + 20.0, rect.center().y);
-    ui.painter().circle_filled(avatar, 13.0, PURPLE_TINT);
+    ui.painter()
+        .circle_filled(avatar, 13.0, c::PRIMARY_CONTAINER);
     ui.painter().text(
         avatar,
         egui::Align2::CENTER_CENTER,
         initial_of(name),
         FontId::proportional(12.0),
-        PURPLE,
+        c::PRIMARY,
     );
 
     // Bold the matching part of the name.
@@ -1246,9 +1244,9 @@ fn suggestion_row(ui: &mut egui::Ui, name: &str, query: &str, highlighted: bool)
             let (head, mid, tail) = (&name[..start], &name[start..end], &name[end..]);
             let mut job = egui::text::LayoutJob::default();
             for (text, color, strong) in [
-                (head, MUTED, false),
-                (mid, PURPLE, true),
-                (tail, MUTED, false),
+                (head, c::ON_SURFACE_VARIANT, false),
+                (mid, c::PRIMARY, true),
+                (tail, c::ON_SURFACE_VARIANT, false),
             ] {
                 if text.is_empty() {
                     continue;
@@ -1260,7 +1258,7 @@ fn suggestion_row(ui: &mut egui::Ui, name: &str, query: &str, highlighted: bool)
                         font_id: font.clone(),
                         color,
                         underline: if strong {
-                            Stroke::new(1.2_f32, PURPLE)
+                            Stroke::new(1.2_f32, c::PRIMARY)
                         } else {
                             Stroke::NONE
                         },
@@ -1272,12 +1270,17 @@ fn suggestion_row(ui: &mut egui::Ui, name: &str, query: &str, highlighted: bool)
             ui.painter().galley(
                 Pos2::new(text_pos.x, text_pos.y - galley.size().y / 2.0),
                 galley,
-                MUTED,
+                c::ON_SURFACE_VARIANT,
             );
         }
         _ => {
-            ui.painter()
-                .text(text_pos, egui::Align2::LEFT_CENTER, name, font, INK);
+            ui.painter().text(
+                text_pos,
+                egui::Align2::LEFT_CENTER,
+                name,
+                font,
+                c::ON_SURFACE,
+            );
         }
     }
     if response.hovered() {
@@ -1290,7 +1293,7 @@ fn primary_button_at(ui: &mut egui::Ui, rect: Rect, label: &str) -> egui::Respon
     let ctx = ui.ctx().clone();
     let response = ui.interact(
         rect,
-        Id::new(("aster_login_primary", label)),
+        Id::unique(("aster_login_primary", label)),
         Sense::click(),
     );
     let hover = ctx.animate_bool_with_time(response.id, response.hovered(), anim(&ctx));
@@ -1300,16 +1303,16 @@ fn primary_button_at(ui: &mut egui::Ui, rect: Rect, label: &str) -> egui::Respon
         rect
     };
     ui.painter()
-        .rect_filled(rect, 11.0, mix(PURPLE, PURPLE_DEEP, hover));
+        .rect_filled(rect, 11.0, mix(c::PRIMARY, c::PRIMARY_DEEP, hover));
     ui.painter().text(
         rect.center() - Vec2::new(8.0, 0.0),
         egui::Align2::CENTER_CENTER,
         label,
         FontId::proportional(14.5),
-        Color32::WHITE,
+        c::SURFACE,
     );
     let arrow = Pos2::new(rect.center().x + 38.0 + 3.0 * hover, rect.center().y);
-    let stroke = Stroke::new(1.8_f32, Color32::WHITE);
+    let stroke = Stroke::new(1.8_f32, c::SURFACE);
     ui.painter().line_segment(
         [arrow + Vec2::new(-5.0, 0.0), arrow + Vec2::new(4.0, 0.0)],
         stroke,
@@ -1330,28 +1333,18 @@ fn primary_button_at(ui: &mut egui::Ui, rect: Rect, label: &str) -> egui::Respon
 
 fn back_button_at(ui: &mut egui::Ui, rect: Rect) -> egui::Response {
     let ctx = ui.ctx().clone();
-    let response = ui.interact(rect, Id::new("aster_login_back"), Sense::click());
+    let response = ui.interact(rect, Id::unique("aster_login_back"), Sense::click());
     let hover = ctx.animate_bool_with_time(response.id, response.hovered(), anim(&ctx));
-    ui.painter().rect_filled(
-        rect,
-        11.0,
-        mix(Color32::WHITE, Color32::from_rgb(243, 240, 249), hover),
-    );
+    ui.painter()
+        .rect_filled(rect, 11.0, mix(c::SURFACE, c::SURFACE_CONTAINER, hover));
     ui.painter().rect_stroke(
         rect,
         11.0,
-        Stroke::new(
-            1.0_f32,
-            mix(
-                Color32::from_rgb(222, 218, 232),
-                Color32::from_rgb(207, 195, 226),
-                hover,
-            ),
-        ),
+        Stroke::new(1.0_f32, mix(c::OUTLINE_VARIANT, c::OUTLINE_MEDIUM, hover)),
         egui::StrokeKind::Inside,
     );
     let c = Pos2::new(rect.left() + 26.0 - 2.0 * hover, rect.center().y);
-    let stroke = Stroke::new(1.7_f32, mix(MUTED, PURPLE, hover));
+    let stroke = Stroke::new(1.7_f32, mix(c::ON_SURFACE_VARIANT, c::PRIMARY, hover));
     ui.painter()
         .line_segment([c + Vec2::new(3.0, -5.0), c + Vec2::new(-2.0, 0.0)], stroke);
     ui.painter()
@@ -1361,7 +1354,7 @@ fn back_button_at(ui: &mut egui::Ui, rect: Rect) -> egui::Response {
         egui::Align2::LEFT_CENTER,
         "Back",
         FontId::proportional(14.0),
-        mix(INK, PURPLE, hover),
+        mix(c::ON_SURFACE, c::PRIMARY, hover),
     );
     if response.hovered() {
         ctx.set_cursor_icon(egui::CursorIcon::PointingHand);

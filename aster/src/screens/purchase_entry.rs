@@ -1,3 +1,4 @@
+use crate::theme::color as c;
 use crate::{
     app::AsterApp,
     database::{
@@ -11,19 +12,6 @@ use eframe::egui::{
 };
 
 // ------------------------------------------------------------------ palette
-
-const INK: Color32 = crate::theme::color::ON_SURFACE;
-const MUTED: Color32 = crate::theme::color::ON_SURFACE_VARIANT;
-const FAINT: Color32 = crate::theme::color::OUTLINE;
-const PURPLE: Color32 = crate::theme::color::PRIMARY;
-const PURPLE_DEEP: Color32 = crate::theme::color::PRIMARY_DEEP;
-const BORDER: Color32 = crate::theme::color::OUTLINE_VARIANT;
-const BORDER_STRONG: Color32 = crate::theme::color::OUTLINE;
-const GREEN: Color32 = crate::theme::color::ON_SUCCESS_CONTAINER;
-const RED: Color32 = crate::theme::color::ERROR;
-const AMBER: Color32 = crate::theme::color::WARNING;
-const CANVAS: Color32 = crate::theme::color::BACKGROUND;
-const TINT: Color32 = crate::theme::color::PRIMARY_CONTAINER;
 
 const RECENT_W: f32 = 336.0;
 const WIDE_BREAKPOINT: f32 = 1120.0;
@@ -294,11 +282,11 @@ impl State {
 }
 
 fn prod_id(uid: u64) -> Id {
-    Id::new(("pe_prod", uid))
+    Id::unique(("pe_prod", uid))
 }
 
 fn field_id(uid: u64, k: usize) -> Id {
-    Id::new(("pe_field", uid, k))
+    Id::unique(("pe_field", uid, k))
 }
 
 // ------------------------------------------------------------------ helpers
@@ -318,7 +306,7 @@ fn ease_out(t: f32) -> f32 {
 /// Eases a displayed money value towards its target so totals count up and
 /// down smoothly instead of jumping.
 fn tween_money(ctx: &egui::Context, key: &str, target: i64, now: f64) -> i64 {
-    let id = Id::new(("pe_tween", key));
+    let id = Id::unique(("pe_tween", key));
     let (mut from, mut to, mut start): (i64, i64, f64) = ctx
         .data(|d| d.get_temp(id))
         .unwrap_or((target, target, now));
@@ -366,33 +354,6 @@ fn paint_text(ui: &egui::Ui, rect: Rect, text: &str, size: f32, color: Color32, 
 }
 
 /// Indian digit grouping: ₹12,34,567.89
-fn money(paise: i64) -> String {
-    let negative = paise < 0;
-    let p = paise.unsigned_abs();
-    let rupees = (p / 100).to_string();
-    let frac = p % 100;
-    let grouped = if rupees.len() <= 3 {
-        rupees
-    } else {
-        let (head, tail) = rupees.split_at(rupees.len() - 3);
-        let mut parts: Vec<String> = Vec::new();
-        let chars: Vec<char> = head.chars().collect();
-        let mut end = chars.len();
-        while end > 0 {
-            let start = end.saturating_sub(2);
-            parts.push(chars[start..end].iter().collect());
-            end = start;
-        }
-        parts.reverse();
-        format!("{},{}", parts.join(","), tail)
-    };
-    format!(
-        "{}₹{}.{:02}",
-        if negative { "-" } else { "" },
-        grouped,
-        frac
-    )
-}
 
 fn qty_text(milli: i64) -> String {
     if milli % 1000 == 0 {
@@ -407,7 +368,7 @@ fn link(ui: &mut egui::Ui, rect: Rect, text: &str, id: Id) -> bool {
     let ctx = ui.ctx().clone();
     let response = ui.interact(rect, id, Sense::click());
     let hot = ctx.animate_bool_with_time(id.with("hot"), response.hovered(), anim(&ctx));
-    let color = mix(PURPLE, PURPLE_DEEP, hot);
+    let color = mix(c::PRIMARY, c::PRIMARY_DEEP, hot);
     let galley = ui
         .painter()
         .layout_no_wrap(text.to_owned(), FontId::proportional(11.5), color);
@@ -435,16 +396,6 @@ fn link(ui: &mut egui::Ui, rect: Rect, text: &str, id: Id) -> bool {
 
 // -------------------------------------------------------------------- dates
 
-fn days_in_month(year: i32, month: u32) -> u32 {
-    match month {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 if year % 400 == 0 || (year % 4 == 0 && year % 100 != 0) => 29,
-        2 => 28,
-        _ => 30,
-    }
-}
-
 fn month_abbr(month: u32) -> &'static str {
     [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
@@ -456,41 +407,15 @@ fn month_abbr(month: u32) -> &'static str {
 
 /// DD/MM/YYYY or YYYY-MM-DD → (year, month, day).
 fn parse_date(value: &str) -> Option<(i32, u32, u32)> {
-    let v = value.trim();
-    let (year, month, day) = if v.contains('/') {
-        let mut p = v.split('/');
-        let d = p.next()?.trim().parse::<u32>().ok()?;
-        let m = p.next()?.trim().parse::<u32>().ok()?;
-        let y = p.next()?.trim().parse::<i32>().ok()?;
-        if p.next().is_some() {
-            return None;
-        }
-        (y, m, d)
-    } else {
-        let mut p = v.split('-');
-        let y = p.next()?.parse::<i32>().ok()?;
-        let m = p.next()?.parse::<u32>().ok()?;
-        let d = p.next()?.parse::<u32>().ok()?;
-        if p.next().is_some() {
-            return None;
-        }
-        (y, m, d)
-    };
-    if !(1900..=2200).contains(&year)
-        || !(1..=12).contains(&month)
-        || !(1..=days_in_month(year, month)).contains(&day)
-    {
-        return None;
-    }
-    Some((year, month, day))
+    crate::date::parse_dmy_or_iso(value).filter(|(year, _, _)| (1900..=2200).contains(year))
 }
 
 fn working_date_dmy(date_text: &str) -> String {
     if let Some((y, m, d)) = parse_date(date_text) {
-        return format!("{d:02}/{m:02}/{y:04}");
+        return crate::date::format_dmy((y, m, d));
     }
     let (y, m, d) = crate::date::local_date();
-    format!("{d:02}/{m:02}/{y:04}")
+    crate::date::format_dmy((y, m, d))
 }
 
 /// MM/YY, MM/YYYY, YYYY-MM or YYYY-MM-DD → (year, month).
@@ -522,7 +447,7 @@ fn parse_expiry(value: &str) -> Option<(i32, u32)> {
     }
     if let Some(d) = p.next() {
         let d = d.parse::<u32>().ok()?;
-        if !(1..=days_in_month(y, m)).contains(&d) {
+        if !(1..=crate::date::days_in_month(y, m).unwrap_or(0)).contains(&d) {
             return None;
         }
     }
@@ -530,7 +455,11 @@ fn parse_expiry(value: &str) -> Option<(i32, u32)> {
 }
 
 fn expiry_iso(ym: (i32, u32)) -> String {
-    format!("{:04}-{:02}-{:02}", ym.0, ym.1, days_in_month(ym.0, ym.1))
+    crate::date::format_iso((
+        ym.0,
+        ym.1,
+        crate::date::days_in_month(ym.0, ym.1).unwrap_or(0),
+    ))
 }
 
 fn months_between(from: (i32, u32), to: (i32, u32)) -> i32 {
@@ -810,7 +739,7 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
     crate::theme::page_fade_in(ui, "purchase_entry", |ui| {
         let ctx = ui.ctx().clone();
         let now = ui.input(|i| i.time);
-        let key = Id::new(("purchase-entry", app.selected_year));
+        let key = Id::unique(("purchase-entry", app.selected_year));
         let mut s = ctx.data_mut(|d| d.get_temp::<State>(key).unwrap_or_default());
 
         if !s.loaded {
@@ -849,14 +778,14 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
                         RichText::new("TRANSACTIONS  ·  INVENTORY INWARD")
                             .size(11.0)
                             .family(crate::theme::label_family())
-                            .color(PURPLE),
+                            .color(c::PRIMARY),
                     );
                     ui.add_space(4.0);
                     ui.label(
                         RichText::new("Purchase Entry")
                             .size(26.0)
                             .family(crate::theme::display_family())
-                            .color(INK),
+                            .color(c::ON_SURFACE),
                     );
                     ui.label(
                         RichText::new(format!(
@@ -866,7 +795,7 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
                             working_date_dmy(&app.date_text)
                         ))
                         .size(12.5)
-                        .color(MUTED),
+                        .color(c::ON_SURFACE_VARIANT),
                     );
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -926,12 +855,13 @@ fn apply_style(ui: &mut egui::Ui) {
     style.spacing.item_spacing = Vec2::new(9.0, 7.0);
     style.spacing.button_padding = Vec2::new(13.0, 7.0);
     style.spacing.interact_size.y = 32.0;
-    style.visuals.extreme_bg_color = Color32::WHITE;
-    style.visuals.selection.bg_fill = mix(Color32::WHITE, PURPLE, 0.22);
-    style.visuals.selection.stroke = Stroke::new(1.0_f32, PURPLE);
-    style.visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, BORDER_STRONG);
-    style.visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, mix(BORDER_STRONG, PURPLE, 0.6));
-    style.visuals.widgets.active.bg_stroke = Stroke::new(1.0_f32, PURPLE);
+    style.visuals.extreme_bg_color = c::SURFACE;
+    style.visuals.selection.bg_fill = mix(c::SURFACE, c::PRIMARY, 0.22);
+    style.visuals.selection.stroke = Stroke::new(1.0_f32, c::PRIMARY);
+    style.visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, c::OUTLINE);
+    style.visuals.widgets.hovered.bg_stroke =
+        Stroke::new(1.0_f32, mix(c::OUTLINE, c::PRIMARY, 0.6));
+    style.visuals.widgets.active.bg_stroke = Stroke::new(1.0_f32, c::PRIMARY);
     for w in [
         &mut style.visuals.widgets.inactive,
         &mut style.visuals.widgets.hovered,
@@ -950,8 +880,8 @@ fn card<R>(
     content: impl FnOnce(&mut egui::Ui) -> R,
 ) -> R {
     egui::Frame::new()
-        .fill(Color32::WHITE)
-        .stroke(Stroke::new(1.0_f32, BORDER))
+        .fill(c::SURFACE)
+        .stroke(Stroke::new(1.0_f32, c::OUTLINE_VARIANT))
         .corner_radius(14.0)
         .shadow(egui::epaint::Shadow {
             offset: [0, 2],
@@ -973,9 +903,14 @@ fn card<R>(
 fn label(ui: &mut egui::Ui, text: &str, required: bool) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 3.0;
-        ui.label(RichText::new(text).size(10.0).strong().color(MUTED));
+        ui.label(
+            RichText::new(text)
+                .size(10.0)
+                .strong()
+                .color(c::ON_SURFACE_VARIANT),
+        );
         if required {
-            ui.label(RichText::new("*").size(10.0).strong().color(RED));
+            ui.label(RichText::new("*").size(10.0).strong().color(c::ERROR));
         }
     });
 }
@@ -987,7 +922,7 @@ fn outline_error(ui: &egui::Ui, rect: Rect, show: bool, id: Id) {
         ui.painter().rect_stroke(
             rect.expand(1.0),
             8.0,
-            Stroke::new(1.5_f32, RED.gamma_multiply(t)),
+            Stroke::new(1.5_f32, c::ERROR.gamma_multiply(t)),
             egui::StrokeKind::Outside,
         );
     }
@@ -1006,12 +941,12 @@ fn invoice_card(ui: &mut egui::Ui, s: &mut State, app: &AsterApp, w: f32, _now: 
             RichText::new("Invoice details")
                 .size(16.0)
                 .family(crate::theme::heading_family())
-                .color(INK),
+                .color(c::ON_SURFACE),
         );
         ui.label(
             RichText::new("Supplier and bill information")
                 .size(12.0)
-                .color(FAINT),
+                .color(c::OUTLINE),
         );
         ui.add_space(12.0);
 
@@ -1024,7 +959,7 @@ fn invoice_card(ui: &mut egui::Ui, s: &mut State, app: &AsterApp, w: f32, _now: 
                 label(ui, "SUPPLIER", true);
                 let missing = submitted && s.supplier_id == 0;
                 let rect = supplier_combo(ui, &s.suppliers, &mut s.supplier_id, widths[0]);
-                outline_error(ui, rect, missing, Id::new("pe_err_supplier"));
+                outline_error(ui, rect, missing, Id::unique("pe_err_supplier"));
             });
 
             // invoice number
@@ -1033,7 +968,7 @@ fn invoice_card(ui: &mut egui::Ui, s: &mut State, app: &AsterApp, w: f32, _now: 
                 label(ui, "SUPPLIER INVOICE NO.", true);
                 let r = ui.add(
                     egui::TextEdit::singleline(&mut s.supplier_invoice_no)
-                        .id(Id::new("pe_inv_no"))
+                        .id(Id::unique("pe_inv_no"))
                         .hint_text("As printed on invoice")
                         .margin(Margin::symmetric(10, 7))
                         .desired_width(widths[1]),
@@ -1042,7 +977,7 @@ fn invoice_card(ui: &mut egui::Ui, s: &mut State, app: &AsterApp, w: f32, _now: 
                     ui,
                     r.rect,
                     submitted && s.supplier_invoice_no.trim().is_empty(),
-                    Id::new("pe_err_invno"),
+                    Id::unique("pe_err_invno"),
                 );
             });
 
@@ -1050,7 +985,7 @@ fn invoice_card(ui: &mut egui::Ui, s: &mut State, app: &AsterApp, w: f32, _now: 
             ui.vertical(|ui| {
                 ui.set_width(widths[2]);
                 label(ui, "INVOICE DATE", true);
-                let date_id = Id::new("pe_inv_date");
+                let date_id = Id::unique("pe_inv_date");
                 let r = ui.add(
                     egui::TextEdit::singleline(&mut s.invoice_date)
                         .id(date_id)
@@ -1065,7 +1000,7 @@ fn invoice_card(ui: &mut egui::Ui, s: &mut State, app: &AsterApp, w: f32, _now: 
                     ui,
                     r.rect,
                     submitted && parse_date(&s.invoice_date).is_none(),
-                    Id::new("pe_err_date"),
+                    Id::unique("pe_err_date"),
                 );
             });
 
@@ -1095,7 +1030,7 @@ fn invoice_note(s: &State, app: &AsterApp) -> (String, Color32) {
     if s.suppliers.is_empty() {
         return (
             "No active suppliers found. Create or reactivate a supplier first.".into(),
-            RED,
+            c::ERROR,
         );
     }
     let supplier = s.suppliers.iter().find(|x| x.id == s.supplier_id);
@@ -1111,7 +1046,7 @@ fn invoice_note(s: &State, app: &AsterApp) -> (String, Color32) {
                     "Invoice {no} from {} was already posted. Check before posting again.",
                     sup.name
                 ),
-                AMBER,
+                c::WARNING,
             );
         }
     }
@@ -1119,15 +1054,20 @@ fn invoice_note(s: &State, app: &AsterApp) -> (String, Color32) {
         (parse_date(&s.invoice_date), parse_date(&app.date_text))
     {
         if (y, m, d) > (wy, wm, wd) {
-            return ("Invoice date is later than the working date.".into(), AMBER);
+            return (
+                "Invoice date is later than the working date.".into(),
+                c::WARNING,
+            );
         }
     }
     match supplier {
-        Some(sup) if !sup.gstin.trim().is_empty() => (format!("GSTIN {}", sup.gstin), MUTED),
-        Some(_) => ("This supplier has no GSTIN on file.".into(), AMBER),
+        Some(sup) if !sup.gstin.trim().is_empty() => {
+            (format!("GSTIN {}", sup.gstin), c::ON_SURFACE_VARIANT)
+        }
+        Some(_) => ("This supplier has no GSTIN on file.".into(), c::WARNING),
         None => (
             "Posting adds stock batches and tax records to this financial year in one step.".into(),
-            FAINT,
+            c::OUTLINE,
         ),
     }
 }
@@ -1143,8 +1083,8 @@ fn supplier_combo(
         .find(|x| x.id == *value)
         .map(|x| x.name.clone())
         .unwrap_or_else(|| "Select supplier".into());
-    let filter_id = Id::new("pe_supplier_filter");
-    let open_id = Id::new("pe_supplier_open");
+    let filter_id = Id::unique("pe_supplier_filter");
+    let open_id = Id::unique("pe_supplier_open");
     let was_open: bool = ui.data(|d| d.get_temp(open_id)).unwrap_or(false);
     let result = egui::ComboBox::from_id_salt("purchase-supplier")
         .selected_text(selected)
@@ -1208,14 +1148,14 @@ fn items_card(ui: &mut egui::Ui, s: &mut State, app: &AsterApp, w: f32, now: f64
                     RichText::new("Items & taxation")
                         .size(16.0)
                         .family(crate::theme::heading_family())
-                        .color(INK),
+                        .color(c::ON_SURFACE),
                 );
                 ui.label(
                     RichText::new(
                         "Search a medicine, or create it on the spot, then enter batch, expiry, quantity and rates.",
                     )
                     .size(12.0)
-                    .color(MUTED),
+                    .color(c::ON_SURFACE_VARIANT),
                 );
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -1237,7 +1177,7 @@ fn items_card(ui: &mut egui::Ui, s: &mut State, app: &AsterApp, w: f32, now: f64
                 ui.label(
                     RichText::new(format!("{n} item{}", if n == 1 { "" } else { "s" }))
                         .size(11.5)
-                        .color(MUTED),
+                        .color(c::ON_SURFACE_VARIANT),
                 );
             });
         });
@@ -1308,7 +1248,7 @@ fn items_card(ui: &mut egui::Ui, s: &mut State, app: &AsterApp, w: f32, now: f64
                     "No active products found. Use “New product” on a line to create one here.",
                 )
                 .size(12.0)
-                .color(AMBER),
+                .color(c::WARNING),
             );
         }
 
@@ -1361,7 +1301,7 @@ fn render_new_product_dialog(ctx: &egui::Context, s: &mut State, now: f64) {
 
     // dimmed backdrop that also blocks clicks on the page behind the dialog
     let screen = ctx.content_rect();
-    egui::Area::new(Id::new("pe_new_product_backdrop"))
+    egui::Area::new(Id::unique("pe_new_product_backdrop"))
         .order(egui::Order::Middle)
         .fixed_pos(screen.min)
         .show(ctx, |ui| {
@@ -1376,7 +1316,7 @@ fn render_new_product_dialog(ctx: &egui::Context, s: &mut State, now: f64) {
     let can_save = !s.manufacturers.is_empty() && !s.units.is_empty();
 
     egui::Window::new("Create product for this purchase")
-        .id(Id::new("pe_new_product_dialog"))
+        .id(Id::unique("pe_new_product_dialog"))
         .order(egui::Order::Foreground)
         .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
         .collapsible(false)
@@ -1385,10 +1325,7 @@ fn render_new_product_dialog(ctx: &egui::Context, s: &mut State, now: f64) {
         .default_width(560.0)
         .min_width(560.0)
         .max_width(560.0)
-        .frame(
-            egui::Frame::window(&ctx.style_of(egui::Theme::Light))
-                .multiply_with_opacity(opacity),
-        )
+        .frame(crate::widgets::dialog_frame(ctx, opacity))
         .open(&mut open)
         .show(ctx, |ui| {
             ui.scope(|ui| {
@@ -1403,20 +1340,20 @@ fn render_new_product_dialog(ctx: &egui::Context, s: &mut State, now: f64) {
                         RichText::new("Create product for this purchase")
                             .size(15.0)
                             .strong()
-                            .color(INK),
+                            .color(c::ON_SURFACE),
                     );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         let (rect, response) =
                             ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
                         if response.hovered() {
-                            ui.painter().rect_filled(rect, 7.0, TINT);
+                            ui.painter().rect_filled(rect, 7.0, c::PRIMARY_CONTAINER);
                             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                         }
                         ui.put(
                             Rect::from_center_size(rect.center(), Vec2::splat(15.0)),
                             egui_lucide::Lucide::X
                                 .size(15.0)
-                                .color(MUTED)
+                                .color(c::ON_SURFACE_VARIANT)
                                 .stroke_width(2.25)
                                 .image(),
                         );
@@ -1430,7 +1367,7 @@ fn render_new_product_dialog(ctx: &egui::Context, s: &mut State, now: f64) {
                 ui.label(
                     RichText::new("Register the medicine once, then receive its batch below.")
                         .size(12.0)
-                        .color(MUTED),
+                        .color(c::ON_SURFACE_VARIANT),
                 );
                 ui.add_space(6.0);
 
@@ -1567,7 +1504,7 @@ fn render_new_product_dialog(ctx: &egui::Context, s: &mut State, now: f64) {
                                             "Created and stocked only when this purchase is posted.",
                                         )
                                         .size(11.0)
-                                        .color(GREEN),
+                                        .color(c::SUCCESS_TEXT),
                                     );
                                 });
                                 ui.end_row();
@@ -1580,11 +1517,11 @@ fn render_new_product_dialog(ctx: &egui::Context, s: &mut State, now: f64) {
                             "A manufacturer and unit are required. Add the missing master data first, then reopen this form.",
                         )
                         .size(11.5)
-                        .color(AMBER),
+                        .color(c::WARNING),
                     );
                 }
                 if !form.error.is_empty() {
-                    ui.label(RichText::new(&form.error).size(11.5).color(RED));
+                    ui.label(RichText::new(&form.error).size(11.5).color(c::ERROR));
                 }
 
                 ui.add_space(6.0);
@@ -1724,13 +1661,13 @@ fn line_card(
         ui.set_opacity(ease_out(t));
         ui.add_space((1.0 - ease_out(t)) * 12.0);
         let frame = egui::Frame::new()
-            .fill(CANVAS)
+            .fill(c::BACKGROUND)
             .stroke(Stroke::new(
                 1.0_f32,
                 if show_err {
-                    RED.gamma_multiply(0.55)
+                    c::ERROR.gamma_multiply(0.55)
                 } else {
-                    BORDER
+                    c::OUTLINE_VARIANT
                 },
             ))
             .corner_radius(12.0)
@@ -1745,13 +1682,13 @@ fn line_card(
                 ui.horizontal_top(|ui| {
                     ui.spacing_mut().item_spacing.x = 10.0;
                     let (badge, _) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::hover());
-                    ui.painter().rect_filled(badge, 7.0, TINT);
+                    ui.painter().rect_filled(badge, 7.0, c::PRIMARY_CONTAINER);
                     ui.painter().text(
                         badge.center(),
                         egui::Align2::CENTER_CENTER,
                         format!("{:02}", index + 1),
                         FontId::proportional(11.0),
-                        PURPLE,
+                        c::PRIMARY,
                     );
                     let mid_w = (inner_right - ui.cursor().left() - 38.0).max(200.0);
                     ui.vertical(|ui| {
@@ -1771,18 +1708,18 @@ fn line_card(
 
                 // remove button, drawn at a fixed spot so it never moves the layout
                 let rm = Rect::from_min_size(Pos2::new(inner_right - 28.0, top), Vec2::splat(28.0));
-                let rr = ui.interact(rm, Id::new(("pe_rm", line.uid)), Sense::click());
+                let rr = ui.interact(rm, Id::unique(("pe_rm", line.uid)), Sense::click());
                 let hot = ctx.animate_bool_with_time(rr.id, rr.hovered(), anim(&ctx));
                 ui.painter().rect_filled(
                     rm,
                     8.0,
-                    mix(Color32::TRANSPARENT, Color32::from_rgb(250, 232, 232), hot),
+                    mix(Color32::TRANSPARENT, c::ERROR_CONTAINER, hot),
                 );
                 paint_icon(
                     ui.painter(),
                     Icon::Cross,
                     rm.center(),
-                    mix(FAINT, RED, hot),
+                    mix(c::OUTLINE, c::ERROR, hot),
                     0.0,
                 );
                 if rr.hovered() {
@@ -1808,7 +1745,7 @@ fn line_card(
                         } else {
                             "Pricing"
                         };
-                        ui.label(RichText::new(group).size(12.5).color(PURPLE));
+                        ui.label(RichText::new(group).size(12.5).color(c::PRIMARY));
                         ui.add_space(2.0);
                     }
                     ui.horizontal_top(|ui| {
@@ -1875,7 +1812,7 @@ fn line_card(
                         ui.label(
                             RichText::new(format!("Line {}: {message}", index + 1))
                                 .size(11.5)
-                                .color(RED),
+                                .color(c::ERROR),
                         );
                     }
                 }
@@ -1884,7 +1821,7 @@ fn line_card(
             .rect;
 
         let hover = ctx.animate_bool_with_time(
-            Id::new(("pe_line_hover", line.uid)),
+            Id::unique(("pe_line_hover", line.uid)),
             ui.rect_contains_pointer(card_rect),
             anim(&ctx),
         );
@@ -1892,7 +1829,7 @@ fn line_card(
             ui.painter().rect_stroke(
                 card_rect,
                 12.0,
-                Stroke::new(1.0_f32, PURPLE.gamma_multiply(hover * 0.55)),
+                Stroke::new(1.0_f32, c::PRIMARY.gamma_multiply(hover * 0.55)),
                 egui::StrokeKind::Inside,
             );
         }
@@ -1913,7 +1850,12 @@ fn line_field(
 ) -> egui::Response {
     ui.vertical(|ui| {
         ui.set_width(width);
-        ui.label(RichText::new(title).size(9.5).strong().color(MUTED));
+        ui.label(
+            RichText::new(title)
+                .size(9.5)
+                .strong()
+                .color(c::ON_SURFACE_VARIANT),
+        );
         let before = value.clone();
         let response = ui.add(
             egui::TextEdit::singleline(value)
@@ -1954,15 +1896,15 @@ fn product_search(
 ) {
     let ctx = ui.ctx().clone();
     let pid = prod_id(line.uid);
-    let open_id = Id::new(("pe_pop_open", line.uid));
-    let rect_id = Id::new(("pe_pop_rect", line.uid));
-    let hl_id = Id::new(("pe_pop_hl", line.uid));
+    let open_id = Id::unique(("pe_pop_open", line.uid));
+    let rect_id = Id::unique(("pe_pop_rect", line.uid));
+    let hl_id = Id::unique(("pe_pop_hl", line.uid));
 
     ui.label(
         RichText::new("PRODUCT / MEDICINE *")
             .size(9.5)
             .strong()
-            .color(MUTED),
+            .color(c::ON_SURFACE_VARIANT),
     );
 
     if *focus == Some(pid) {
@@ -2053,12 +1995,12 @@ fn product_search(
     let mut picked: Option<&ProductRecord> = None;
     let mut create_requested = false;
     if show {
-        let area = egui::Area::new(Id::new(("pe_pop", line.uid)))
+        let area = egui::Area::new(Id::unique(("pe_pop", line.uid)))
             .order(egui::Order::Foreground)
             .fixed_pos(response.rect.left_bottom() + Vec2::new(0.0, 4.0))
             .show(&ctx, |ui| {
                 egui::Frame::popup(ui.style())
-                    .fill(Color32::WHITE)
+                    .fill(c::SURFACE)
                     .inner_margin(Margin::same(4))
                     .show(ui, |ui| {
                         let w = (width - 8.0).max(260.0);
@@ -2069,7 +2011,7 @@ fn product_search(
                             ui.label(
                                 RichText::new("No matching active products.")
                                     .size(12.0)
-                                    .color(AMBER),
+                                    .color(c::WARNING),
                             );
                             ui.add_space(4.0);
                         }
@@ -2078,7 +2020,7 @@ fn product_search(
                                 ui.allocate_exact_size(Vec2::new(w, 42.0), Sense::click());
                             let hot = rr.hovered() || n == highlight;
                             if hot {
-                                ui.painter().rect_filled(r, 7.0, TINT);
+                                ui.painter().rect_filled(r, 7.0, c::PRIMARY_CONTAINER);
                             }
                             paint_text(
                                 ui,
@@ -2088,7 +2030,7 @@ fn product_search(
                                 ),
                                 &p.name,
                                 13.0,
-                                INK,
+                                c::ON_SURFACE,
                                 true,
                             );
                             let meta = [
@@ -2113,7 +2055,7 @@ fn product_search(
                                 ),
                                 &meta,
                                 11.0,
-                                MUTED,
+                                c::ON_SURFACE_VARIANT,
                                 false,
                             );
                             if rr.hovered() {
@@ -2131,11 +2073,11 @@ fn product_search(
                         // ---- create-new row, always last
                         ui.add_space(2.0);
                         let (sep, _) = ui.allocate_exact_size(Vec2::new(w, 1.0), Sense::hover());
-                        ui.painter().rect_filled(sep, 0.0, BORDER);
+                        ui.painter().rect_filled(sep, 0.0, c::OUTLINE_VARIANT);
                         let (r, rr) = ui.allocate_exact_size(Vec2::new(w, 38.0), Sense::click());
                         let hot = rr.hovered() || highlight == create_index;
                         if hot {
-                            ui.painter().rect_filled(r, 7.0, TINT);
+                            ui.painter().rect_filled(r, 7.0, c::PRIMARY_CONTAINER);
                         }
                         let text = if raw_query.is_empty() {
                             "+  Create a new product".to_owned()
@@ -2150,7 +2092,7 @@ fn product_search(
                             ),
                             &text,
                             12.5,
-                            PURPLE,
+                            c::PRIMARY,
                             true,
                         );
                         if rr.hovered() {
@@ -2202,7 +2144,7 @@ fn product_meta(
     let text_rect =
         Rect::from_min_max(rect.min, Pos2::new(rect.right() - link_w - 8.0, rect.max.y));
     let link_rect = Rect::from_min_max(Pos2::new(rect.right() - link_w, rect.min.y), rect.max);
-    let link_id = Id::new(("pe_meta_link", line.uid));
+    let link_id = Id::unique(("pe_meta_link", line.uid));
 
     match resolve(line, products) {
         Some(r) if r.is_new => {
@@ -2219,7 +2161,7 @@ fn product_meta(
                     r.gst_percent
                 ),
                 11.0,
-                GREEN,
+                c::SUCCESS_TEXT,
                 false,
             );
             if link(ui, link_rect, "Edit details", link_id) {
@@ -2236,13 +2178,23 @@ fn product_meta(
             if !r.maker.trim().is_empty() {
                 parts.push(r.maker.to_owned());
             }
-            paint_text(ui, text_rect, &parts.join("   ·   "), 11.0, MUTED, false);
+            paint_text(
+                ui,
+                text_rect,
+                &parts.join("   ·   "),
+                11.0,
+                c::ON_SURFACE_VARIANT,
+                false,
+            );
         }
         None => {
             let (text, color) = if error {
-                ("Choose a medicine from the suggestions, or create it.", RED)
+                (
+                    "Choose a medicine from the suggestions, or create it.",
+                    c::ERROR,
+                )
             } else {
-                ("No medicine selected yet.", FAINT)
+                ("No medicine selected yet.", c::OUTLINE)
             };
             paint_text(ui, text_rect, text, 11.0, color, false);
             if link(ui, link_rect, "+ New product", link_id) {
@@ -2260,8 +2212,8 @@ fn line_summary(
     invoice_ym: (i32, u32),
 ) {
     egui::Frame::new()
-        .fill(Color32::WHITE)
-        .stroke(Stroke::new(1.0_f32, BORDER))
+        .fill(c::SURFACE)
+        .stroke(Stroke::new(1.0_f32, c::OUTLINE_VARIANT))
         .corner_radius(8.0)
         .inner_margin(Margin::symmetric(12, 8))
         .show(ui, |ui| {
@@ -2273,15 +2225,30 @@ fn line_summary(
             let c = calc.unwrap_or_default();
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = Vec2::new(18.0, 4.0);
-                kv(ui, "Taxable", &money(c.taxable), INK);
-                kv(ui, &format!("GST {gst:.0}%"), &money(c.tax), PURPLE);
-                kv(ui, "Line total", &money(c.taxable + c.tax), PURPLE_DEEP);
+                kv(
+                    ui,
+                    "Taxable",
+                    &crate::utils::currency::format_paise(c.taxable),
+                    c::ON_SURFACE,
+                );
+                kv(
+                    ui,
+                    &format!("GST {gst:.0}%"),
+                    &crate::utils::currency::format_paise(c.tax),
+                    c::PRIMARY,
+                );
+                kv(
+                    ui,
+                    "Line total",
+                    &crate::utils::currency::format_paise(c.taxable + c.tax),
+                    c::PRIMARY_DEEP,
+                );
                 if c.net_unit > 0.0 {
                     kv(
                         ui,
                         "Net cost / unit",
-                        &money(c.net_unit.round() as i64),
-                        INK,
+                        &crate::utils::currency::format_paise(c.net_unit.round() as i64),
+                        c::ON_SURFACE,
                     );
                 }
                 if let Some(m) = c.margin {
@@ -2289,7 +2256,7 @@ fn line_summary(
                         ui,
                         "Margin",
                         &format!("{m:.1}%"),
-                        if m < 0.0 { RED } else { GREEN },
+                        if m < 0.0 { c::ERROR } else { c::SUCCESS_TEXT },
                     );
                 }
             });
@@ -2305,27 +2272,30 @@ fn line_summary(
                     if months == 1 { "" } else { "s" }
                 );
                 if months < 0 {
-                    notes.push((format!("Expired in {} {}", month_abbr(ym.1), ym.0), RED));
+                    notes.push((
+                        format!("Expired in {} {}", month_abbr(ym.1), ym.0),
+                        c::ERROR,
+                    ));
                 } else if months < 6 {
-                    notes.push((format!("Short expiry: {text}"), AMBER));
+                    notes.push((format!("Short expiry: {text}"), c::WARNING));
                 } else {
-                    notes.push((text, MUTED));
+                    notes.push((text, c::ON_SURFACE_VARIANT));
                 }
             }
             if duplicate {
                 notes.push((
                     "Same product and batch appears on another line.".into(),
-                    AMBER,
+                    c::WARNING,
                 ));
             }
             let rate = parse_money(&line.rate).unwrap_or(0);
             let mrp = parse_money(&line.mrp).unwrap_or(0);
             let sale = parse_money(&line.sale_rate).unwrap_or(0);
             if mrp > 0 && rate > mrp {
-                notes.push(("Purchase rate is higher than MRP.".into(), AMBER));
+                notes.push(("Purchase rate is higher than MRP.".into(), c::WARNING));
             }
             if sale > 0 && c.net_unit > 0.0 && (sale as f64) < c.net_unit {
-                notes.push(("Sale rate is below cost.".into(), AMBER));
+                notes.push(("Sale rate is below cost.".into(), c::WARNING));
             }
             if !notes.is_empty() {
                 ui.add_space(4.0);
@@ -2340,7 +2310,7 @@ fn line_summary(
 }
 
 fn kv(ui: &mut egui::Ui, key: &str, value: &str, color: Color32) {
-    ui.label(RichText::new(key).size(11.0).color(FAINT));
+    ui.label(RichText::new(key).size(11.0).color(c::OUTLINE));
     ui.label(RichText::new(value).size(14.5).color(color));
 }
 
@@ -2354,8 +2324,8 @@ fn footer_card(ui: &mut egui::Ui, s: &mut State, app: &mut AsterApp, w: f32, now
     let shown_total = tween_money(&ctx, "total", t.taxable + t.tax, now);
 
     egui::Frame::new()
-        .fill(Color32::WHITE)
-        .stroke(Stroke::new(1.0_f32, BORDER))
+        .fill(c::SURFACE)
+        .stroke(Stroke::new(1.0_f32, c::OUTLINE_VARIANT))
         .corner_radius(12.0)
         .inner_margin(Margin::symmetric(16, 12))
         .show(ui, |ui| {
@@ -2367,19 +2337,19 @@ fn footer_card(ui: &mut egui::Ui, s: &mut State, app: &mut AsterApp, w: f32, now
                 ui.spacing_mut().item_spacing.x = 26.0;
                 stat(ui, "ITEMS", &t.lines.to_string());
                 stat(ui, "TOTAL QTY", &qty_text(t.qty_milli));
-                stat(ui, "TAXABLE VALUE", &money(shown_taxable));
-                stat(ui, "TOTAL GST", &money(shown_tax));
+                stat(ui, "TAXABLE VALUE", &crate::utils::currency::format_paise(shown_taxable));
+                stat(ui, "TOTAL GST", &crate::utils::currency::format_paise(shown_tax));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.vertical(|ui| {
                         ui.label(
                             RichText::new("INVOICE TOTAL (ESTIMATE)")
                                 .size(10.0)
                                 .strong()
-                                .color(MUTED),
+                                .color(c::ON_SURFACE_VARIANT),
                         );
                         ui.label(
-                            RichText::new(money(shown_total))
-                                .size(26.0).family(crate::theme::display_family()).color(PURPLE_DEEP),
+                            RichText::new(crate::utils::currency::format_paise(shown_total))
+                                .size(26.0).family(crate::theme::display_family()).color(c::PRIMARY_DEEP),
                         );
                     });
                 });
@@ -2388,14 +2358,14 @@ fn footer_card(ui: &mut egui::Ui, s: &mut State, app: &mut AsterApp, w: f32, now
             ui.horizontal(|ui| {
                 // status / message, fading in when it changes
                 let msg_t = ctx.animate_bool_with_time(
-                    Id::new("pe_msg"),
+                    Id::unique("pe_msg"),
                     !s.message.is_empty(),
                     anim(&ctx),
                 );
                 let width = (ui.available_width() - 430.0).max(120.0);
                 let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 38.0), Sense::hover());
                 if !s.message.is_empty() {
-                    let color = if s.error { RED } else { GREEN };
+                    let color = if s.error { c::ERROR } else { c::SUCCESS_TEXT };
                     paint_text(
                         ui,
                         rect,
@@ -2410,7 +2380,7 @@ fn footer_card(ui: &mut egui::Ui, s: &mut State, app: &mut AsterApp, w: f32, now
                         rect,
                         "Same state: CGST + SGST  ·  Other states: IGST. Tax is split automatically when posted.",
                         11.0,
-                        FAINT,
+                        c::OUTLINE,
                         false,
                     );
                 }
@@ -2453,8 +2423,8 @@ fn footer_card(ui: &mut egui::Ui, s: &mut State, app: &mut AsterApp, w: f32, now
 
 fn stat(ui: &mut egui::Ui, title: &str, value: &str) {
     ui.vertical(|ui| {
-        ui.label(RichText::new(title).size(10.0).color(FAINT));
-        ui.label(RichText::new(value).size(16.0).color(INK));
+        ui.label(RichText::new(title).size(10.0).color(c::OUTLINE));
+        ui.label(RichText::new(value).size(16.0).color(c::ON_SURFACE));
     });
 }
 
@@ -2467,11 +2437,15 @@ fn recent_panel(ui: &mut egui::Ui, s: &State, w: f32, h: f32) {
             let sum: i64 = s.recent.iter().map(|r| r.total_paise).sum();
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
-                    ui.label(RichText::new("Recent purchases").size(17.0).color(INK));
+                    ui.label(
+                        RichText::new("Recent purchases")
+                            .size(17.0)
+                            .color(c::ON_SURFACE),
+                    );
                     ui.label(
                         RichText::new("Latest invoices in this financial year")
                             .size(12.0)
-                            .color(MUTED),
+                            .color(c::ON_SURFACE_VARIANT),
                     );
                 });
             });
@@ -2479,7 +2453,7 @@ fn recent_panel(ui: &mut egui::Ui, s: &State, w: f32, h: f32) {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 20.0;
                 stat(ui, "LISTED", &s.recent.len().to_string());
-                stat(ui, "VALUE", &money(sum));
+                stat(ui, "VALUE", &crate::utils::currency::format_paise(sum));
             });
             ui.add_space(8.0);
             ui.separator();
@@ -2491,14 +2465,14 @@ fn recent_panel(ui: &mut egui::Ui, s: &State, w: f32, h: f32) {
                     egui::Align2::CENTER_CENTER,
                     "No posted purchases yet",
                     FontId::proportional(14.0),
-                    INK,
+                    c::ON_SURFACE,
                 );
                 ui.painter().text(
                     rect.center() + Vec2::new(0.0, 12.0),
                     egui::Align2::CENTER_CENTER,
                     "Posted invoices will appear here.",
                     FontId::proportional(12.0),
-                    MUTED,
+                    c::ON_SURFACE_VARIANT,
                 );
                 return;
             }
@@ -2530,7 +2504,7 @@ fn recent_row(ui: &mut egui::Ui, r: &PurchaseSummary) {
         ui.painter().rect_filled(
             rect.shrink2(Vec2::new(-4.0, 3.0)),
             8.0,
-            TINT.gamma_multiply(hot),
+            c::PRIMARY_CONTAINER.gamma_multiply(hot),
         );
     }
     ui.painter().line_segment(
@@ -2538,22 +2512,36 @@ fn recent_row(ui: &mut egui::Ui, r: &PurchaseSummary) {
             Pos2::new(rect.left(), rect.bottom() - 0.5),
             Pos2::new(rect.right(), rect.bottom() - 0.5),
         ],
-        Stroke::new(1.0_f32, BORDER.gamma_multiply(1.0 - hot)),
+        Stroke::new(1.0_f32, c::OUTLINE_VARIANT.gamma_multiply(1.0 - hot)),
     );
-    let total = money(r.total_paise);
+    let total = crate::utils::currency::format_paise(r.total_paise);
     let total_w = 104.0;
     let left_w = rect.width() - total_w - 8.0;
     let line = |y: f32, h: f32| {
         Rect::from_min_size(Pos2::new(rect.left(), rect.top() + y), Vec2::new(left_w, h))
     };
-    paint_text(ui, line(8.0, 17.0), &r.purchase_no, 13.0, INK, true);
-    paint_text(ui, line(26.0, 16.0), &r.supplier_name, 12.0, MUTED, false);
+    paint_text(
+        ui,
+        line(8.0, 17.0),
+        &r.purchase_no,
+        13.0,
+        c::ON_SURFACE,
+        true,
+    );
+    paint_text(
+        ui,
+        line(26.0, 16.0),
+        &r.supplier_name,
+        12.0,
+        c::ON_SURFACE_VARIANT,
+        false,
+    );
     paint_text(
         ui,
         line(43.0, 15.0),
         &format!("{}  ·  {}", r.invoice_date, r.supplier_invoice_no),
         11.0,
-        FAINT,
+        c::OUTLINE,
         false,
     );
     paint_text(
@@ -2564,14 +2552,14 @@ fn recent_row(ui: &mut egui::Ui, r: &PurchaseSummary) {
         ),
         &total,
         13.0,
-        PURPLE_DEEP,
+        c::PRIMARY_DEEP,
         true,
     );
     let posted = r.status.eq_ignore_ascii_case("posted");
     let (fg, bg) = if posted {
-        (GREEN, Color32::from_rgb(232, 245, 238))
+        (c::SUCCESS_TEXT, c::SUCCESS_CONTAINER)
     } else {
-        (AMBER, Color32::from_rgb(253, 242, 222))
+        (c::WARNING, c::WARNING_CONTAINER)
     };
     let galley =
         ui.painter()
@@ -2679,7 +2667,7 @@ fn button(
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
     let response = ui.interact(
         rect,
-        Id::new(("pe_btn", salt)),
+        Id::unique(("pe_btn", salt)),
         if enabled {
             Sense::click()
         } else {
@@ -2695,26 +2683,26 @@ fn button(
     let (fill, stroke, fg) = match style {
         Style::Primary => (
             if enabled {
-                mix(PURPLE, PURPLE_DEEP, t)
+                mix(c::PRIMARY, c::PRIMARY_DEEP, t)
             } else {
-                Color32::from_rgb(208, 201, 222)
+                c::PRIMARY_SOFT
             },
             Color32::TRANSPARENT,
-            Color32::WHITE,
+            c::ON_PRIMARY,
         ),
         Style::Ghost => (
-            mix(Color32::WHITE, TINT, t),
-            mix(BORDER_STRONG, PURPLE, t * 0.6),
-            if enabled { mix(INK, PURPLE, t) } else { FAINT },
+            mix(c::SURFACE, c::PRIMARY_CONTAINER, t),
+            mix(c::OUTLINE, c::PRIMARY, t * 0.6),
+            if enabled {
+                mix(c::ON_SURFACE, c::PRIMARY, t)
+            } else {
+                c::OUTLINE
+            },
         ),
         Style::Danger => (
-            mix(
-                Color32::from_rgb(252, 240, 240),
-                Color32::from_rgb(248, 226, 226),
-                t,
-            ),
-            RED.gamma_multiply(0.5),
-            RED,
+            mix(c::ERROR_CONTAINER, c::ERROR_CONTAINER, t),
+            c::ERROR.gamma_multiply(0.5),
+            c::ERROR,
         ),
     };
     ui.painter().rect_filled(r, 9.0, fill);
@@ -2755,7 +2743,7 @@ fn button(
         ui.painter().rect_stroke(
             r.expand(2.0),
             11.0,
-            Stroke::new(1.5_f32, mix(Color32::WHITE, PURPLE, 0.5)),
+            Stroke::new(1.5_f32, mix(c::SURFACE, c::PRIMARY, 0.5)),
             egui::StrokeKind::Outside,
         );
     }
@@ -2771,20 +2759,19 @@ fn segmented<T: Copy + PartialEq>(ui: &mut egui::Ui, value: &mut T, options: &[(
         Vec2::new(seg_w * options.len() as f32 + 6.0, 34.0),
         Sense::hover(),
     );
-    ui.painter()
-        .rect_filled(rect, 10.0, Color32::from_rgb(240, 238, 245));
+    ui.painter().rect_filled(rect, 10.0, c::SURFACE_HIGH);
     let ctx = ui.ctx().clone();
     let index = options.iter().position(|o| o.0 == *value).unwrap_or(0) as f32;
-    let x = ctx.animate_value_with_time(Id::new("pe_seg"), index, anim(&ctx) * 1.6);
+    let x = ctx.animate_value_with_time(Id::unique("pe_seg"), index, anim(&ctx) * 1.6);
     let highlight = Rect::from_min_size(
         Pos2::new(rect.left() + 3.0 + x * seg_w, rect.top() + 3.0),
         Vec2::new(seg_w, 28.0),
     );
-    ui.painter().rect_filled(highlight, 8.0, Color32::WHITE);
+    ui.painter().rect_filled(highlight, 8.0, c::SURFACE);
     ui.painter().rect_stroke(
         highlight,
         8.0,
-        Stroke::new(1.0_f32, BORDER),
+        Stroke::new(1.0_f32, c::OUTLINE_VARIANT),
         egui::StrokeKind::Inside,
     );
     for (i, (option, text)) in options.iter().enumerate() {
@@ -2792,13 +2779,17 @@ fn segmented<T: Copy + PartialEq>(ui: &mut egui::Ui, value: &mut T, options: &[(
             Pos2::new(rect.left() + 3.0 + i as f32 * seg_w, rect.top() + 3.0),
             Vec2::new(seg_w, 28.0),
         );
-        let response = ui.interact(seg, Id::new(("pe_seg_item", i)), Sense::click());
+        let response = ui.interact(seg, Id::unique(("pe_seg_item", i)), Sense::click());
         ui.painter().text(
             seg.center(),
             egui::Align2::CENTER_CENTER,
             text,
             FontId::proportional(12.5),
-            if *option == *value { PURPLE } else { MUTED },
+            if *option == *value {
+                c::PRIMARY
+            } else {
+                c::ON_SURFACE_VARIANT
+            },
         );
         if response.hovered() {
             ctx.set_cursor_icon(egui::CursorIcon::PointingHand);

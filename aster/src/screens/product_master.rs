@@ -2,25 +2,13 @@ use eframe::egui::{
     self, Align, Color32, FontId, Id, Key, Margin, Pos2, Rect, RichText, Sense, Stroke, Vec2,
 };
 
+use crate::theme::color as c;
 use crate::{
     app::AsterApp,
     database::{ManufacturerOption, ProductRecord, UnitOption},
 };
 
 // ------------------------------------------------------------------ palette
-
-const INK: Color32 = crate::theme::color::ON_SURFACE;
-const MUTED: Color32 = crate::theme::color::ON_SURFACE_VARIANT;
-const SOFT: Color32 = crate::theme::color::OUTLINE;
-const PURPLE: Color32 = crate::theme::color::PRIMARY;
-const PURPLE_DEEP: Color32 = crate::theme::color::PRIMARY_DEEP;
-const PURPLE_TINT: Color32 = crate::theme::color::PRIMARY_CONTAINER;
-const BORDER: Color32 = crate::theme::color::OUTLINE_VARIANT;
-const PANE: Color32 = crate::theme::color::SURFACE_LOW;
-const DANGER: Color32 = crate::theme::color::ERROR;
-const AMBER: Color32 = crate::theme::color::WARNING;
-const GREEN: Color32 = crate::theme::color::ON_SUCCESS_CONTAINER;
-const GREEN_TINT: Color32 = crate::theme::color::SUCCESS_CONTAINER;
 
 const ROW_H: f32 = 54.0;
 const HEADER_H: f32 = 42.0;
@@ -420,15 +408,9 @@ fn paint_pill(ui: &egui::Ui, left: f32, y: f32, text: &str, fg: Color32, bg: Col
 
 fn schedule_colors(schedule: &str) -> (Color32, Color32) {
     match schedule {
-        "X" | "NDPS" => (
-            Color32::from_rgb(160, 40, 50),
-            Color32::from_rgb(252, 232, 232),
-        ),
-        "H" | "H1" => (
-            Color32::from_rgb(160, 100, 20),
-            Color32::from_rgb(253, 242, 222),
-        ),
-        _ => (PURPLE, PURPLE_TINT),
+        "X" | "NDPS" => (c::ERROR, c::ERROR_CONTAINER),
+        "H" | "H1" => (c::WARNING_TEXT, c::WARNING_CONTAINER),
+        _ => (c::PRIMARY, c::PRIMARY_CONTAINER),
     }
 }
 
@@ -438,10 +420,10 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
     crate::theme::page_fade_in(ui, "product_master", |ui| {
         let ctx = ui.ctx().clone();
         let year = app.selected_year;
-        let view_id = Id::new("aster_pm_view");
-        let form_id = Id::new("aster_product_master_form");
-        let cache_id = Id::new("aster_pm_cache");
-        let search_id = Id::new("aster_pm_search");
+        let view_id = Id::unique("aster_pm_view");
+        let form_id = Id::unique("aster_product_master_form");
+        let cache_id = Id::unique("aster_pm_cache");
+        let search_id = Id::unique("aster_pm_search");
 
         let mut view: View = ctx.data(|d| d.get_temp(view_id)).unwrap_or_default();
         let mut form: ProductForm = ctx
@@ -496,14 +478,14 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
                     RichText::new("MASTERS  /  INVENTORY")
                         .size(11.0)
                         .family(crate::theme::label_family())
-                        .color(PURPLE),
+                        .color(c::PRIMARY),
                 );
                 ui.add_space(4.0);
                 ui.label(
                     RichText::new("Products / medicines")
                         .size(26.0)
                         .family(crate::theme::display_family())
-                        .color(INK),
+                        .color(c::ON_SURFACE),
                 );
                 ui.add_space(2.0);
                 ui.label(
@@ -512,7 +494,7 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
                         year + 1
                     ))
                     .size(12.5)
-                    .color(MUTED),
+                    .color(c::ON_SURFACE_VARIANT),
                 );
             });
             ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
@@ -538,21 +520,21 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
         let scheduled = cache.rows.iter().filter(|r| !r.schedule.is_empty()).count();
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 10.0;
-            stat_chip(ui, "Products", total, PURPLE, PURPLE_TINT);
-            stat_chip(ui, "Active", active, GREEN, GREEN_TINT);
+            stat_chip(ui, "Products", total, c::PRIMARY, c::PRIMARY_CONTAINER);
+            stat_chip(ui, "Active", active, c::SUCCESS_TEXT, c::SUCCESS_CONTAINER);
             stat_chip(
                 ui,
                 "Inactive",
                 total - active,
-                MUTED,
-                Color32::from_rgb(240, 238, 245),
+                c::ON_SURFACE_VARIANT,
+                c::SURFACE_LOW,
             );
             stat_chip(
                 ui,
                 "Scheduled drugs",
                 scheduled,
-                Color32::from_rgb(160, 100, 20),
-                Color32::from_rgb(253, 242, 222),
+                c::WARNING_TEXT,
+                c::WARNING_CONTAINER,
             );
         });
         ui.add_space(14.0);
@@ -600,7 +582,7 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
         // ---- table + drawer
         let total_w = ui.available_width();
         let drawer_t =
-            ctx.animate_bool_with_time(Id::new("aster_pm_drawer"), view.open, anim(&ctx) * 2.0);
+            ctx.animate_bool_with_time(Id::unique("aster_pm_drawer"), view.open, anim(&ctx) * 2.0);
         let drawer_full = DRAWER_W.min(total_w * 0.46);
         let drawer_w = drawer_full * (1.0 - (1.0 - drawer_t).powi(3));
         let gap = 16.0 * drawer_t;
@@ -639,7 +621,7 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
 }
 
 fn reset_touched(ui: &egui::Ui) {
-    set_flag(ui, Id::new("aster_pm_submitted"), false);
+    set_flag(ui, Id::unique("aster_pm_submitted"), false);
     for label in [
         "Product name",
         "HSN code",
@@ -649,7 +631,7 @@ fn reset_touched(ui: &egui::Ui) {
         "Manufacturer",
         "Unit",
     ] {
-        set_flag(ui, Id::new(("aster_pm_touched", label)), false);
+        set_flag(ui, Id::unique(("aster_pm_touched", label)), false);
     }
 }
 
@@ -715,12 +697,11 @@ fn segmented<T: Copy + PartialEq>(ui: &mut egui::Ui, value: &mut T, options: &[(
         Vec2::new(seg_w * options.len() as f32 + 6.0, 36.0),
         Sense::hover(),
     );
-    ui.painter()
-        .rect_filled(rect, 10.0, Color32::from_rgb(240, 238, 245));
+    ui.painter().rect_filled(rect, 10.0, c::SURFACE_LOW);
     let ctx = ui.ctx().clone();
     let index = options.iter().position(|o| o.0 == *value).unwrap_or(0) as f32;
     let x = ctx.animate_value_with_time(
-        Id::new(("aster_seg", options.len(), options[0].1)),
+        Id::unique(("aster_seg", options.len(), options[0].1)),
         index,
         anim(&ctx) * 1.6,
     );
@@ -728,11 +709,11 @@ fn segmented<T: Copy + PartialEq>(ui: &mut egui::Ui, value: &mut T, options: &[(
         Pos2::new(rect.left() + 3.0 + x * seg_w, rect.top() + 3.0),
         Vec2::new(seg_w, 30.0),
     );
-    ui.painter().rect_filled(highlight, 8.0, Color32::WHITE);
+    ui.painter().rect_filled(highlight, 8.0, c::SURFACE);
     ui.painter().rect_stroke(
         highlight,
         8.0,
-        Stroke::new(1.0_f32, BORDER),
+        Stroke::new(1.0_f32, c::OUTLINE_VARIANT),
         egui::StrokeKind::Inside,
     );
     for (i, (option, label)) in options.iter().enumerate() {
@@ -740,14 +721,18 @@ fn segmented<T: Copy + PartialEq>(ui: &mut egui::Ui, value: &mut T, options: &[(
             Pos2::new(rect.left() + 3.0 + i as f32 * seg_w, rect.top() + 3.0),
             Vec2::new(seg_w, 30.0),
         );
-        let response = ui.interact(seg, Id::new(("aster_seg_item", *label)), Sense::click());
+        let response = ui.interact(seg, Id::unique(("aster_seg_item", *label)), Sense::click());
         let selected = *option == *value;
         ui.painter().text(
             seg.center(),
             egui::Align2::CENTER_CENTER,
             label,
             FontId::proportional(13.0),
-            if selected { PURPLE } else { MUTED },
+            if selected {
+                c::PRIMARY
+            } else {
+                c::ON_SURFACE_VARIANT
+            },
         );
         if response.hovered() {
             ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -860,11 +845,11 @@ fn table(
 ) {
     let ctx = ui.ctx().clone();
     let (card, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
-    ui.painter().rect_filled(card, 12.0, Color32::WHITE);
+    ui.painter().rect_filled(card, 12.0, c::SURFACE);
     ui.painter().rect_stroke(
         card,
         12.0,
-        Stroke::new(1.0_f32, BORDER),
+        Stroke::new(1.0_f32, c::OUTLINE_VARIANT),
         egui::StrokeKind::Inside,
     );
 
@@ -881,12 +866,12 @@ fn table(
             sw: 0,
             se: 0,
         },
-        PANE,
+        c::SURFACE_LOW,
     );
     ui.painter().hline(
         header.x_range(),
         header.bottom(),
-        Stroke::new(1.0_f32, BORDER),
+        Stroke::new(1.0_f32, c::OUTLINE_VARIANT),
     );
     let mut x = header.left() + 18.0;
     let last = columns.len().saturating_sub(1);
@@ -895,9 +880,9 @@ fn table(
         let cell = Rect::from_min_size(Pos2::new(x, header.top()), Vec2::new(w, HEADER_H));
         let label = column_label(*col);
         if let Some(key) = column_sort(*col) {
-            let response = ui.interact(cell, Id::new(("aster_pm_sort", label)), Sense::click());
+            let response = ui.interact(cell, Id::unique(("aster_pm_sort", label)), Sense::click());
             let active = view.sort == key;
-            let color = if active { PURPLE } else { SOFT };
+            let color = if active { c::PRIMARY } else { c::OUTLINE };
             let galley =
                 ui.painter()
                     .layout_no_wrap(label.to_owned(), FontId::proportional(11.0), color);
@@ -910,7 +895,7 @@ fn table(
             if active {
                 let c = Pos2::new(cell.left() + gw + 10.0, cell.center().y);
                 let dir = if view.descending { 1.0 } else { -1.0 };
-                let stroke = Stroke::new(1.5_f32, PURPLE);
+                let stroke = Stroke::new(1.5_f32, c::PRIMARY);
                 ui.painter().line_segment(
                     [
                         c + Vec2::new(-3.5, -1.5 * dir),
@@ -943,7 +928,7 @@ fn table(
                 egui::Align2::LEFT_CENTER,
                 label,
                 FontId::proportional(11.0),
-                SOFT,
+                c::OUTLINE,
             );
         }
         x += w;
@@ -951,14 +936,17 @@ fn table(
 
     // footer
     let footer = Rect::from_min_max(Pos2::new(card.left(), card.bottom() - FOOTER_H), card.max);
-    ui.painter()
-        .hline(footer.x_range(), footer.top(), Stroke::new(1.0_f32, BORDER));
+    ui.painter().hline(
+        footer.x_range(),
+        footer.top(),
+        Stroke::new(1.0_f32, c::OUTLINE_VARIANT),
+    );
     ui.painter().text(
         Pos2::new(footer.left() + 18.0, footer.center().y),
         egui::Align2::LEFT_CENTER,
         format!("Showing {} of {} products", shown.len(), cache.rows.len()),
         FontId::proportional(12.0),
-        MUTED,
+        c::ON_SURFACE_VARIANT,
     );
     if width > 560.0 {
         ui.painter().text(
@@ -966,7 +954,7 @@ fn table(
             egui::Align2::RIGHT_CENTER,
             "Click a row to edit  ·  Ctrl+N new product",
             FontId::proportional(12.0),
-            SOFT,
+            c::OUTLINE,
         );
     }
 
@@ -1015,27 +1003,27 @@ fn table(
                     ui.allocate_exact_size(Vec2::new(ui.available_width(), ROW_H), Sense::click());
                 let selected = view.selected == Some(row.id) && view.open;
                 let hover = ctx.animate_bool_with_time(
-                    Id::new(("aster_pm_row", row.id)),
+                    Id::unique(("aster_pm_row", row.id)),
                     response.hovered(),
                     anim(&ctx),
                 );
                 let fill = if selected {
-                    PURPLE_TINT
+                    c::PRIMARY_CONTAINER
                 } else {
-                    mix(Color32::WHITE, Color32::from_rgb(249, 247, 253), hover)
+                    mix(c::SURFACE, c::SURFACE_SUBTLE, hover)
                 };
                 ui.painter().rect_filled(rect, 0.0, fill);
                 if selected {
                     ui.painter().rect_filled(
                         Rect::from_min_size(rect.min, Vec2::new(3.0, rect.height())),
                         0.0,
-                        PURPLE,
+                        c::PRIMARY,
                     );
                 }
                 ui.painter().hline(
                     rect.x_range(),
                     rect.bottom() - 0.5,
-                    Stroke::new(1.0_f32, Color32::from_rgb(240, 238, 245)),
+                    Stroke::new(1.0_f32, c::SURFACE_LOW),
                 );
 
                 let dim = if row.active { 1.0 } else { 0.55 };
@@ -1054,7 +1042,7 @@ fn table(
                                 text_rect,
                                 &row.name,
                                 14.0,
-                                INK.gamma_multiply(dim),
+                                c::ON_SURFACE.gamma_multiply(dim),
                                 -8.0,
                                 true,
                             );
@@ -1076,7 +1064,7 @@ fn table(
                                 );
                                 sub_rect.min.x += pill_w + 8.0;
                             }
-                            paint_text(ui, sub_rect, &sub, 12.0, SOFT, 10.0, false);
+                            paint_text(ui, sub_rect, &sub, 12.0, c::OUTLINE, 10.0, false);
                         }
                         Col::Composition => {
                             let text = if row.composition.is_empty() {
@@ -1089,7 +1077,7 @@ fn table(
                                 text_rect,
                                 text,
                                 12.5,
-                                MUTED.gamma_multiply(dim),
+                                c::ON_SURFACE_VARIANT.gamma_multiply(dim),
                                 0.0,
                                 false,
                             );
@@ -1100,7 +1088,7 @@ fn table(
                                 text_rect,
                                 &row.manufacturer,
                                 13.0,
-                                MUTED.gamma_multiply(dim),
+                                c::ON_SURFACE_VARIANT.gamma_multiply(dim),
                                 0.0,
                                 false,
                             );
@@ -1111,7 +1099,7 @@ fn table(
                                 text_rect,
                                 &row.unit,
                                 13.0,
-                                MUTED.gamma_multiply(dim),
+                                c::ON_SURFACE_VARIANT.gamma_multiply(dim),
                                 0.0,
                                 false,
                             );
@@ -1122,7 +1110,7 @@ fn table(
                                 text_rect,
                                 &row.hsn,
                                 13.0,
-                                MUTED.gamma_multiply(dim),
+                                c::ON_SURFACE_VARIANT.gamma_multiply(dim),
                                 0.0,
                                 false,
                             );
@@ -1133,8 +1121,8 @@ fn table(
                                 cell.left(),
                                 cell.center().y,
                                 &format!("{}%", row.gst),
-                                PURPLE,
-                                PURPLE_TINT,
+                                c::PRIMARY,
+                                c::PRIMARY_CONTAINER,
                             );
                         }
                         Col::Reorder => {
@@ -1143,16 +1131,16 @@ fn table(
                                 text_rect,
                                 &row.reorder,
                                 13.0,
-                                MUTED.gamma_multiply(dim),
+                                c::ON_SURFACE_VARIANT.gamma_multiply(dim),
                                 0.0,
                                 false,
                             );
                         }
                         Col::Status => {
                             let (text, fg, bg) = if row.active {
-                                ("Active", GREEN, GREEN_TINT)
+                                ("Active", c::SUCCESS_TEXT, c::SUCCESS_CONTAINER)
                             } else {
-                                ("Inactive", MUTED, Color32::from_rgb(240, 238, 245))
+                                ("Inactive", c::ON_SURFACE_VARIANT, c::SURFACE_LOW)
                             };
                             paint_pill(ui, cell.left(), cell.center().y, text, fg, bg);
                         }
@@ -1167,7 +1155,7 @@ fn table(
                             );
                             let edit = ui.interact(
                                 edit_rect,
-                                Id::new(("aster_pm_edit", row.id)),
+                                Id::unique(("aster_pm_edit", row.id)),
                                 Sense::click(),
                             );
                             paint_action_icon(ui, edit_rect, ActionIcon::Edit, edit.hovered());
@@ -1179,7 +1167,7 @@ fn table(
 
                             let tog = ui.interact(
                                 toggle_rect,
-                                Id::new(("aster_pm_toggle", row.id)),
+                                Id::unique(("aster_pm_toggle", row.id)),
                                 Sense::click(),
                             );
                             paint_action_icon(
@@ -1247,14 +1235,14 @@ fn table(
 
 fn empty_state(ui: &mut egui::Ui, body: Rect, title: &str, detail: &str, error: bool) {
     let c = body.center();
-    let color = if error { DANGER } else { PURPLE };
+    let color = if error { c::ERROR } else { c::PRIMARY };
     ui.painter().circle_filled(
         c - Vec2::new(0.0, 36.0),
         28.0,
         if error {
-            Color32::from_rgb(252, 238, 238)
+            c::ERROR_CONTAINER
         } else {
-            PURPLE_TINT
+            c::PRIMARY_CONTAINER
         },
     );
     let stroke = Stroke::new(1.8_f32, color);
@@ -1274,14 +1262,14 @@ fn empty_state(ui: &mut egui::Ui, body: Rect, title: &str, detail: &str, error: 
         egui::Align2::CENTER_CENTER,
         title,
         FontId::proportional(16.0),
-        INK,
+        c::ON_SURFACE,
     );
     ui.painter().text(
         c + Vec2::new(0.0, 32.0),
         egui::Align2::CENTER_CENTER,
         detail,
         FontId::proportional(13.0),
-        MUTED,
+        c::ON_SURFACE_VARIANT,
     );
 }
 
@@ -1294,10 +1282,9 @@ enum ActionIcon {
 
 fn paint_action_icon(ui: &egui::Ui, rect: Rect, icon: ActionIcon, hovered: bool) {
     if hovered {
-        ui.painter()
-            .rect_filled(rect, 8.0, Color32::from_rgb(238, 233, 247));
+        ui.painter().rect_filled(rect, 8.0, c::PRIMARY_CONTAINER);
     }
-    let color = if hovered { PURPLE } else { SOFT };
+    let color = if hovered { c::PRIMARY } else { c::OUTLINE };
     let stroke = Stroke::new(1.5_f32, color);
     let c = rect.center();
     match icon {
@@ -1319,7 +1306,7 @@ fn paint_action_icon(ui: &egui::Ui, rect: Rect, icon: ActionIcon, hovered: bool)
                 .line_segment([c + Vec2::new(-4.5, 4.5), c + Vec2::new(4.5, -4.5)], stroke);
         }
         ActionIcon::Activate => {
-            let green = if hovered { GREEN } else { SOFT };
+            let green = if hovered { c::SUCCESS_TEXT } else { c::OUTLINE };
             let s = Stroke::new(1.5_f32, green);
             ui.painter().circle_stroke(c, 6.5, s);
             ui.painter()
@@ -1359,15 +1346,15 @@ fn drawer(
     child.set_opacity(t);
     let ui = &mut child;
     let card = Rect::from_min_size(outer.min, Vec2::new(full_width, height));
-    ui.painter().rect_filled(card, 12.0, Color32::WHITE);
+    ui.painter().rect_filled(card, 12.0, c::SURFACE);
     ui.painter().rect_stroke(
         card,
         12.0,
-        Stroke::new(1.0_f32, BORDER),
+        Stroke::new(1.0_f32, c::OUTLINE_VARIANT),
         egui::StrokeKind::Inside,
     );
 
-    let submitted_id = Id::new("aster_pm_submitted");
+    let submitted_id = Id::unique("aster_pm_submitted");
     let submitted = flag(ui, submitted_id);
     let editing = form.id.is_some();
     let dirty = form.is_dirty();
@@ -1383,7 +1370,7 @@ fn drawer(
             "New product"
         },
         FontId::proportional(17.0),
-        INK,
+        c::ON_SURFACE,
     );
     let sub = if editing {
         if form.name.trim().is_empty() {
@@ -1402,7 +1389,7 @@ fn drawer(
         ),
         &sub,
         12.5,
-        MUTED,
+        c::ON_SURFACE_VARIANT,
         0.0,
         false,
     );
@@ -1410,14 +1397,21 @@ fn drawer(
         Pos2::new(head.right() - 28.0, head.top() + 30.0),
         Vec2::splat(30.0),
     );
-    let close = ui.interact(close_rect, Id::new("aster_pm_close"), Sense::click());
+    let close = ui.interact(close_rect, Id::unique("aster_pm_close"), Sense::click());
     if close.hovered() {
         ui.painter()
-            .rect_filled(close_rect, 8.0, Color32::from_rgb(243, 240, 249));
+            .rect_filled(close_rect, 8.0, c::SURFACE_CONTAINER);
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
     let cc = close_rect.center();
-    let xs = Stroke::new(1.6_f32, if close.hovered() { PURPLE } else { SOFT });
+    let xs = Stroke::new(
+        1.6_f32,
+        if close.hovered() {
+            c::PRIMARY
+        } else {
+            c::OUTLINE
+        },
+    );
     ui.painter()
         .line_segment([cc + Vec2::new(-4.5, -4.5), cc + Vec2::new(4.5, 4.5)], xs);
     ui.painter()
@@ -1431,8 +1425,11 @@ fn drawer(
             view.selected = None;
         }
     }
-    ui.painter()
-        .hline(card.x_range(), head.bottom(), Stroke::new(1.0_f32, BORDER));
+    ui.painter().hline(
+        card.x_range(),
+        head.bottom(),
+        Stroke::new(1.0_f32, c::OUTLINE_VARIANT),
+    );
 
     // footer geometry
     let foot_h = 76.0;
@@ -1532,7 +1529,7 @@ fn drawer(
             let _ = gst;
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
-                ui.label(RichText::new("Quick pick").size(11.5).color(SOFT));
+                ui.label(RichText::new("Quick pick").size(11.5).color(c::OUTLINE));
                 for rate in ["0", "5", "18"] {
                     let selected = form
                         .gst_percent
@@ -1569,11 +1566,16 @@ fn drawer(
             section(ui, "Availability");
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
-                    ui.label(RichText::new("Active").size(13.5).strong().color(INK));
+                    ui.label(
+                        RichText::new("Active")
+                            .size(13.5)
+                            .strong()
+                            .color(c::ON_SURFACE),
+                    );
                     ui.label(
                         RichText::new("Inactive products are hidden from billing")
                             .size(12.0)
-                            .color(MUTED),
+                            .color(c::ON_SURFACE_VARIANT),
                     );
                 });
                 ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
@@ -1584,8 +1586,11 @@ fn drawer(
         });
 
     // footer
-    ui.painter()
-        .hline(card.x_range(), foot.top(), Stroke::new(1.0_f32, BORDER));
+    ui.painter().hline(
+        card.x_range(),
+        foot.top(),
+        Stroke::new(1.0_f32, c::OUTLINE_VARIANT),
+    );
     let save_rect = Rect::from_min_size(
         Pos2::new(foot.left() + 22.0, foot.top() + 14.0),
         Vec2::new(full_width - 44.0 - 108.0, 40.0),
@@ -1612,14 +1617,14 @@ fn drawer(
         ui.painter().circle_filled(
             Pos2::new(foot.left() + 28.0, foot.bottom() - 11.0),
             3.0,
-            AMBER,
+            c::WARNING_TEXT,
         );
         ui.painter().text(
             Pos2::new(foot.left() + 38.0, foot.bottom() - 11.0),
             egui::Align2::LEFT_CENTER,
             "Unsaved changes",
             FontId::proportional(11.5),
-            AMBER,
+            c::WARNING_TEXT,
         );
     }
 
@@ -1728,7 +1733,7 @@ fn section(ui: &mut egui::Ui, title: &str) {
         RichText::new(title.to_uppercase())
             .size(10.5)
             .strong()
-            .color(SOFT),
+            .color(c::OUTLINE),
     );
     ui.add_space(8.0);
 }
@@ -1736,11 +1741,16 @@ fn section(ui: &mut egui::Ui, title: &str) {
 fn label_row(ui: &mut egui::Ui, label: &str, required: bool) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 3.0;
-        ui.label(RichText::new(label).size(12.0).strong().color(MUTED));
+        ui.label(
+            RichText::new(label)
+                .size(12.0)
+                .strong()
+                .color(c::ON_SURFACE_VARIANT),
+        );
         if required {
-            ui.label(RichText::new("*").size(12.0).strong().color(DANGER));
+            ui.label(RichText::new("*").size(12.0).strong().color(c::ERROR));
         } else {
-            ui.label(RichText::new("(optional)").size(11.0).color(SOFT));
+            ui.label(RichText::new("(optional)").size(11.0).color(c::OUTLINE));
         }
     });
     ui.add_space(3.0);
@@ -1748,11 +1758,11 @@ fn label_row(ui: &mut egui::Ui, label: &str, required: bool) {
 
 fn error_line(ui: &mut egui::Ui, label: &str, error: &Option<String>, show: bool) {
     let ctx = ui.ctx().clone();
-    let message_id = Id::new(("aster_pm_msg", label));
+    let message_id = Id::unique(("aster_pm_msg", label));
     if let Some(message) = error {
         ui.data_mut(|d| d.insert_temp(message_id, message.clone()));
     }
-    let t = ctx.animate_bool_with_time(Id::new(("aster_pm_err", label)), show, anim(&ctx));
+    let t = ctx.animate_bool_with_time(Id::unique(("aster_pm_err", label)), show, anim(&ctx));
     if t > 0.0 {
         let message = error
             .clone()
@@ -1761,7 +1771,7 @@ fn error_line(ui: &mut egui::Ui, label: &str, error: &Option<String>, show: bool
         ui.vertical(|ui| {
             ui.set_opacity(t);
             ui.add_space(3.0 * t);
-            ui.label(RichText::new(message).size(12.0).color(DANGER));
+            ui.label(RichText::new(message).size(12.0).color(c::ERROR));
         });
     }
 }
@@ -1781,7 +1791,7 @@ fn field(
     } else {
         None
     };
-    let touched_id = Id::new(("aster_pm_touched", label));
+    let touched_id = Id::unique(("aster_pm_touched", label));
     let show_error = error.is_some() && (submitted || flag(ui, touched_id));
     let response = ui.add(
         egui::TextEdit::singleline(value)
@@ -1796,7 +1806,7 @@ fn field(
         ui.painter().rect_stroke(
             response.rect,
             ui.visuals().widgets.inactive.corner_radius,
-            Stroke::new(1.5_f32, DANGER),
+            Stroke::new(1.5_f32, c::ERROR),
             egui::StrokeKind::Outside,
         );
     }
@@ -1820,14 +1830,14 @@ fn picker(
     } else {
         None
     };
-    let touched_id = Id::new(("aster_pm_touched", label));
+    let touched_id = Id::unique(("aster_pm_touched", label));
     let show_error = error.is_some() && (submitted || flag(ui, touched_id));
     let selected = value
         .and_then(|id| options.iter().find(|o| o.0 == id))
         .map(|o| o.1.clone())
         .unwrap_or_else(|| placeholder.to_owned());
-    let filter_id = Id::new(("aster_pm_filter", label));
-    let open_id = Id::new(("aster_pm_open", label));
+    let filter_id = Id::unique(("aster_pm_filter", label));
+    let open_id = Id::unique(("aster_pm_open", label));
     let was_open = flag(ui, open_id);
 
     let start = ui.cursor().min;
@@ -1850,7 +1860,7 @@ fn picker(
                 .max_height(220.0)
                 .show(ui, |ui| {
                     if options.is_empty() {
-                        ui.label(RichText::new("No options available").color(SOFT));
+                        ui.label(RichText::new("No options available").color(c::OUTLINE));
                     }
                     for (id, name) in options {
                         if !needle.is_empty() && !name.to_lowercase().contains(&needle) {
@@ -1875,7 +1885,7 @@ fn picker(
         ui.painter().rect_stroke(
             rect.expand(1.0),
             6.0,
-            Stroke::new(1.5_f32, DANGER),
+            Stroke::new(1.5_f32, c::ERROR),
             egui::StrokeKind::Outside,
         );
     }
@@ -1912,16 +1922,16 @@ fn schedule_picker(ui: &mut egui::Ui, schedule: &mut String) {
                 "Sold only against a valid prescription. Keep records as required by your licence.",
             )
             .size(11.5)
-            .color(Color32::from_rgb(160, 100, 20)),
+            .color(c::WARNING_TEXT),
         );
     }
     ui.add_space(10.0);
 }
 
 fn chip(ui: &mut egui::Ui, label: &str, selected: bool) -> egui::Response {
-    let galley = ui
-        .painter()
-        .layout_no_wrap(label.to_owned(), FontId::proportional(12.0), INK);
+    let galley =
+        ui.painter()
+            .layout_no_wrap(label.to_owned(), FontId::proportional(12.0), c::ON_SURFACE);
     let (rect, response) =
         ui.allocate_exact_size(Vec2::new(galley.size().x + 20.0, 24.0), Sense::click());
     let ctx = ui.ctx().clone();
@@ -1931,12 +1941,8 @@ fn chip(ui: &mut egui::Ui, label: &str, selected: bool) -> egui::Response {
         rect,
         12.0,
         mix(
-            mix(
-                Color32::from_rgb(243, 240, 249),
-                Color32::from_rgb(234, 228, 245),
-                hover,
-            ),
-            PURPLE,
+            mix(c::SURFACE_CONTAINER, c::PRIMARY_CONTAINER, hover),
+            c::PRIMARY,
             t,
         ),
     );
@@ -1945,7 +1951,7 @@ fn chip(ui: &mut egui::Ui, label: &str, selected: bool) -> egui::Response {
         egui::Align2::CENTER_CENTER,
         label,
         FontId::proportional(12.0),
-        mix(MUTED, Color32::WHITE, t),
+        mix(c::ON_SURFACE_VARIANT, c::SURFACE, t),
     );
     if response.hovered() {
         ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -1961,10 +1967,10 @@ fn toggle_switch(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
     let ctx = ui.ctx().clone();
     let t = ctx.animate_bool_with_time(response.id, *on, anim(&ctx) * 1.3);
     ui.painter()
-        .rect_filled(rect, 12.0, mix(Color32::from_rgb(214, 210, 224), PURPLE, t));
+        .rect_filled(rect, 12.0, mix(c::OUTLINE_MEDIUM, c::PRIMARY, t));
     let knob_x = egui::lerp((rect.left() + 12.0)..=(rect.right() - 12.0), t);
     ui.painter()
-        .circle_filled(Pos2::new(knob_x, rect.center().y), 9.0, Color32::WHITE);
+        .circle_filled(Pos2::new(knob_x, rect.center().y), 9.0, c::SURFACE);
     if response.hovered() {
         ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
     }
@@ -1991,8 +1997,9 @@ fn stat_chip(ui: &mut egui::Ui, label: &str, count: usize, fg: Color32, bg: Colo
 }
 
 fn link(ui: &mut egui::Ui, label: &str) -> egui::Response {
-    let response = ui
-        .add(egui::Label::new(RichText::new(label).size(12.5).color(PURPLE)).sense(Sense::click()));
+    let response = ui.add(
+        egui::Label::new(RichText::new(label).size(12.5).color(c::PRIMARY)).sense(Sense::click()),
+    );
     if response.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
@@ -2002,8 +2009,7 @@ fn link(ui: &mut egui::Ui, label: &str) -> egui::Response {
 fn small_icon_button(ui: &mut egui::Ui, glyph: &str, tip: &str) -> egui::Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::click());
     if response.hovered() {
-        ui.painter()
-            .rect_filled(rect, 8.0, Color32::from_rgb(243, 240, 249));
+        ui.painter().rect_filled(rect, 8.0, c::SURFACE_CONTAINER);
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
     ui.painter().text(
@@ -2011,7 +2017,7 @@ fn small_icon_button(ui: &mut egui::Ui, glyph: &str, tip: &str) -> egui::Respons
         egui::Align2::CENTER_CENTER,
         glyph,
         FontId::proportional(18.0),
-        MUTED,
+        c::ON_SURFACE_VARIANT,
     );
     response.on_hover_text(tip)
 }
@@ -2038,7 +2044,7 @@ fn button_at(
     let ctx = ui.ctx().clone();
     let response = ui.interact(
         rect,
-        Id::new(("aster_pm_btn", salt)),
+        Id::unique(("aster_pm_btn", salt)),
         if enabled {
             Sense::click()
         } else {
@@ -2053,9 +2059,9 @@ fn button_at(
     };
     if primary {
         let fill = if enabled {
-            mix(PURPLE, PURPLE_DEEP, t)
+            mix(c::PRIMARY, c::PRIMARY_DEEP, t)
         } else {
-            Color32::from_rgb(208, 201, 222)
+            c::OUTLINE_MEDIUM
         };
         ui.painter().rect_filled(r, 10.0, fill);
         ui.painter().text(
@@ -2063,18 +2069,15 @@ fn button_at(
             egui::Align2::CENTER_CENTER,
             label,
             FontId::proportional(13.5),
-            Color32::WHITE,
+            c::SURFACE,
         );
     } else {
-        ui.painter().rect_filled(
-            r,
-            10.0,
-            mix(Color32::WHITE, Color32::from_rgb(243, 240, 249), t),
-        );
+        ui.painter()
+            .rect_filled(r, 10.0, mix(c::SURFACE, c::SURFACE_CONTAINER, t));
         ui.painter().rect_stroke(
             r,
             10.0,
-            Stroke::new(1.0_f32, mix(BORDER, Color32::from_rgb(207, 195, 226), t)),
+            Stroke::new(1.0_f32, mix(c::OUTLINE_VARIANT, c::OUTLINE_MEDIUM, t)),
             egui::StrokeKind::Inside,
         );
         ui.painter().text(
@@ -2082,7 +2085,11 @@ fn button_at(
             egui::Align2::CENTER_CENTER,
             label,
             FontId::proportional(13.5),
-            if enabled { mix(INK, PURPLE, t) } else { SOFT },
+            if enabled {
+                mix(c::ON_SURFACE, c::PRIMARY, t)
+            } else {
+                c::OUTLINE
+            },
         );
     }
     if enabled && response.hovered() {

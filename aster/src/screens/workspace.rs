@@ -6,20 +6,7 @@ use eframe::egui::{
 };
 
 use crate::app::{AsterApp, MAIN_MIN_SIZE};
-
-const INK: Color32 = Color32::from_rgb(43, 39, 52);
-const MUTED: Color32 = Color32::from_rgb(100, 94, 111);
-const SOFT: Color32 = Color32::from_rgb(127, 120, 139);
-const PURPLE: Color32 = Color32::from_rgb(91, 65, 139);
-const PURPLE_DEEP: Color32 = Color32::from_rgb(74, 50, 120);
-const PURPLE_TINT: Color32 = Color32::from_rgb(241, 237, 248);
-const BORDER: Color32 = Color32::from_rgb(226, 223, 232);
-const CANVAS: Color32 = Color32::from_rgb(246, 245, 249);
-const SUCCESS: Color32 = Color32::from_rgb(45, 146, 94);
-const SUCCESS_TEXT: Color32 = Color32::from_rgb(38, 110, 72);
-const SUCCESS_TINT: Color32 = Color32::from_rgb(232, 245, 238);
-const DANGER: Color32 = Color32::from_rgb(176, 58, 58);
-const AMBER: Color32 = Color32::from_rgb(200, 133, 30);
+use crate::theme::color as c;
 
 const HEADER_HEIGHT: f32 = 56.0;
 const STATUS_HEIGHT: f32 = 30.0;
@@ -143,7 +130,7 @@ fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
 
 /// Global animation duration (0 when the user prefers reduced motion).
 fn anim(ctx: &egui::Context) -> f32 {
-    ctx.data(|d| d.get_temp::<f32>(Id::new("aster_anim_time")))
+    ctx.data(|d| d.get_temp::<f32>(Id::unique("aster_anim_time")))
         .unwrap_or(0.14)
 }
 
@@ -243,9 +230,9 @@ fn notification_icon(event_type: &str) -> egui_lucide::Lucide {
 }
 
 fn show_notification_popover(ctx: &egui::Context, app: &mut AsterApp, anchor: Option<Rect>) {
-    let open_id = Id::new("aster_notification_panel_open");
-    let rect_id = Id::new("aster_notification_panel_rect");
-    let animation_id = Id::new("aster_notification_panel_animation");
+    let open_id = Id::unique("aster_notification_panel_open");
+    let rect_id = Id::unique("aster_notification_panel_rect");
+    let animation_id = Id::unique("aster_notification_panel_animation");
 
     let mut open = ctx.data(|d| d.get_temp::<bool>(open_id).unwrap_or(false));
 
@@ -313,7 +300,7 @@ fn show_notification_popover(ctx: &egui::Context, app: &mut AsterApp, anchor: Op
     let travel = if open { 8.0 } else { 4.0 };
     let y = anchor.bottom() + gutter_sm - (1.0 - progress) * travel;
 
-    let area = egui::Area::new(Id::new("aster_notification_panel_area"))
+    let area = egui::Area::new(Id::unique("aster_notification_panel_area"))
         .order(egui::Order::Foreground)
         .fixed_pos(Pos2::new(x, y))
         .show(ctx, |ui| {
@@ -385,7 +372,7 @@ fn show_notification_popover(ctx: &egui::Context, app: &mut AsterApp, anchor: Op
                                                 )
                                                 .font(crate::theme::type_scale::label_sm())
                                                 .strong()
-                                                .color(Color32::WHITE),
+                                                .color(c::SURFACE),
                                             );
                                         });
                                 }
@@ -515,7 +502,7 @@ fn show_notification_popover(ctx: &egui::Context, app: &mut AsterApp, anchor: Op
                                         if is_hovered { 1.0 } else { 0.0 }
                                     } else {
                                         ui.ctx().animate_bool_with_time(
-                                            Id::new(("aster_notification_item_hover", item.id)),
+                                            Id::unique(("aster_notification_item_hover", item.id)),
                                             is_hovered,
                                             0.15,
                                         )
@@ -725,7 +712,7 @@ fn initials_of(app: &AsterApp) -> String {
 fn reveal(ui: &mut egui::Ui, key: &'static str, index: usize, content: impl FnOnce(&mut egui::Ui)) {
     let ctx = ui.ctx().clone();
     let now = ui.input(|i| i.time);
-    let start = ui.data_mut(|d| *d.get_temp_mut_or_insert_with(Id::new(key), || now));
+    let start = ui.data_mut(|d| *d.get_temp_mut_or_insert_with(Id::unique(key), || now));
     let t = if anim(&ctx) == 0.0 {
         1.0
     } else {
@@ -751,7 +738,7 @@ impl AsterApp {
         // at the old login size causes a squish flash. Guard for up to three
         // frames, painting only the canvas until the viewport reaches the
         // configured minimum size.
-        let guard_id = Id::new("aster_main_resize_guard");
+        let guard_id = Id::unique("aster_main_resize_guard");
         let remaining = ctx.data(|d| d.get_temp::<u8>(guard_id)).unwrap_or(0);
 
         let inner_rect = ctx.input(|i| i.viewport().inner_rect);
@@ -761,7 +748,7 @@ impl AsterApp {
 
         if below_workspace_size && remaining > 0 {
             ctx.data_mut(|d| d.insert_temp(guard_id, remaining - 1));
-            ui.painter().rect_filled(ui.max_rect(), 0.0, CANVAS);
+            ui.painter().rect_filled(ui.max_rect(), 0.0, c::BACKGROUND);
             ctx.request_repaint();
             return;
         }
@@ -789,7 +776,7 @@ impl AsterApp {
 
         ctx.data_mut(|d| {
             d.insert_temp(
-                Id::new("aster_anim_time"),
+                Id::unique("aster_anim_time"),
                 if self.reduced_motion {
                     0.0_f32
                 } else {
@@ -819,23 +806,23 @@ impl AsterApp {
 
         // Restart entrance animations whenever a page is left.
         if self.workspace_page != WorkspacePage::UserPreferences {
-            ctx.data_mut(|d| d.remove::<f64>(Id::new("aster_prefs_enter")));
+            ctx.data_mut(|d| d.remove::<f64>(Id::unique("aster_prefs_enter")));
         }
         if self.workspace_page != WorkspacePage::Dashboard {
-            ctx.data_mut(|d| d.remove::<f64>(Id::new("aster_dash_enter")));
+            ctx.data_mut(|d| d.remove::<f64>(Id::unique("aster_dash_enter")));
         }
 
         // ---------------------------------------------------------------- header
         let mut notification_anchor: Option<Rect> = None;
         egui::Panel::top("main_header")
             .exact_size(HEADER_HEIGHT)
-            .frame(egui::Frame::new().fill(Color32::WHITE))
+            .frame(egui::Frame::new().fill(c::SURFACE))
             .show(ui, |ui| {
                 let full = ui.max_rect();
                 ui.painter().hline(
                     full.x_range(),
                     full.bottom() - 0.5,
-                    Stroke::new(1.0_f32, BORDER),
+                    Stroke::new(1.0_f32, c::OUTLINE_VARIANT),
                 );
 
                 ui.horizontal_centered(|ui| {
@@ -851,15 +838,20 @@ impl AsterApp {
                             ui.label(
                                 RichText::new("ASTER")
                                     .font(crate::theme::brand_font(24.0))
-                                    .color(PURPLE),
+                                    .color(c::PRIMARY),
                             );
-                            ui.label(RichText::new("Billing").size(9.0).strong().color(SOFT));
+                            ui.label(
+                                RichText::new("Billing")
+                                    .size(9.0)
+                                    .strong()
+                                    .color(c::OUTLINE),
+                            );
                         },
                     );
 
                     ui.add_space(8.0);
                     let (div, _) = ui.allocate_exact_size(Vec2::new(1.0, 26.0), Sense::hover());
-                    ui.painter().rect_filled(div, 0.0, BORDER);
+                    ui.painter().rect_filled(div, 0.0, c::OUTLINE_VARIANT);
                     ui.add_space(12.0);
 
                     let tabs_width = (ui.available_width() - 409.0).max(120.0);
@@ -881,7 +873,7 @@ impl AsterApp {
                         let bell = notification_bell(ui, self.notification_center.unread_count);
 
                         if bell.clicked() {
-                            let id = Id::new("aster_notification_panel_open");
+                            let id = Id::unique("aster_notification_panel_open");
                             let currently_open =
                                 ctx.data(|d| d.get_temp::<bool>(id).unwrap_or(false));
 
@@ -928,13 +920,14 @@ impl AsterApp {
                                         Sense::click(),
                                     );
                                     if resp.hovered() {
-                                        ui.painter()
-                                            .rect_filled(rect, 8.0, PURPLE_TINT);
-                                        ui.ctx()
-                                            .set_cursor_icon(egui::CursorIcon::PointingHand);
+                                        ui.painter().rect_filled(rect, 8.0, c::PRIMARY_CONTAINER);
+                                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                                     }
-                                    let icon_color =
-                                        if resp.hovered() { PURPLE } else { MUTED };
+                                    let icon_color = if resp.hovered() {
+                                        c::PRIMARY
+                                    } else {
+                                        c::ON_SURFACE_VARIANT
+                                    };
                                     ui.put(
                                         Rect::from_center_size(
                                             rect.left_center() + Vec2::new(20.0, 0.0),
@@ -951,14 +944,13 @@ impl AsterApp {
                                         egui::Align2::LEFT_CENTER,
                                         "Check for updates",
                                         crate::theme::label(13.0),
-                                        INK,
+                                        c::ON_SURFACE,
                                     );
                                     resp.clicked()
                                 };
                                 if update_clicked {
-                                    self.notification_center.info_toast(
-                                        "Update checking is not available yet.",
-                                    );
+                                    self.notification_center
+                                        .info_toast("Update checking is not available yet.");
                                     ui.close();
                                 }
 
@@ -968,13 +960,14 @@ impl AsterApp {
                                         Sense::click(),
                                     );
                                     if resp.hovered() {
-                                        ui.painter()
-                                            .rect_filled(rect, 8.0, PURPLE_TINT);
-                                        ui.ctx()
-                                            .set_cursor_icon(egui::CursorIcon::PointingHand);
+                                        ui.painter().rect_filled(rect, 8.0, c::PRIMARY_CONTAINER);
+                                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                                     }
-                                    let icon_color =
-                                        if resp.hovered() { PURPLE } else { MUTED };
+                                    let icon_color = if resp.hovered() {
+                                        c::PRIMARY
+                                    } else {
+                                        c::ON_SURFACE_VARIANT
+                                    };
                                     ui.put(
                                         Rect::from_center_size(
                                             rect.left_center() + Vec2::new(20.0, 0.0),
@@ -991,15 +984,13 @@ impl AsterApp {
                                         egui::Align2::LEFT_CENTER,
                                         "Help",
                                         crate::theme::label(13.0),
-                                        INK,
+                                        c::ON_SURFACE,
                                     );
                                     resp.clicked()
                                 };
                                 if help_clicked {
-                                    self.document_viewer.open(
-                                        "Help",
-                                        include_str!("../../docs/help.md"),
-                                    );
+                                    self.document_viewer
+                                        .open("Help", include_str!("../../docs/help.md"));
                                     ui.close();
                                 }
 
@@ -1019,7 +1010,7 @@ impl AsterApp {
                                     ),
                                     egui_lucide::Lucide::Info
                                         .size(17.0)
-                                        .color(SOFT)
+                                        .color(c::OUTLINE)
                                         .stroke_width(2.25)
                                         .image(),
                                 );
@@ -1028,7 +1019,7 @@ impl AsterApp {
                                     egui::Align2::LEFT_CENTER,
                                     "About ASTER",
                                     crate::theme::label(13.0),
-                                    SOFT,
+                                    c::OUTLINE,
                                 );
                             },
                         );
@@ -1049,13 +1040,13 @@ impl AsterApp {
         // ------------------------------------------------------------ status bar
         egui::Panel::bottom("status_bar")
             .exact_size(STATUS_HEIGHT)
-            .frame(egui::Frame::new().fill(Color32::WHITE))
+            .frame(egui::Frame::new().fill(c::SURFACE))
             .show(ui, |ui| {
                 let full = ui.max_rect();
                 ui.painter().hline(
                     full.x_range(),
                     full.top() + 0.5,
-                    Stroke::new(1.0_f32, BORDER),
+                    Stroke::new(1.0_f32, c::OUTLINE_VARIANT),
                 );
                 let connected = self.db.is_some();
                 ui.horizontal_centered(|ui| {
@@ -1064,7 +1055,7 @@ impl AsterApp {
                     ui.painter().circle_filled(
                         dot.center(),
                         3.5,
-                        if connected { SUCCESS } else { DANGER },
+                        if connected { c::SUCCESS } else { c::ERROR },
                     );
                     ui.add_space(4.0);
                     ui.label(
@@ -1074,7 +1065,7 @@ impl AsterApp {
                             "Database unavailable"
                         })
                         .size(12.0)
-                        .color(MUTED),
+                        .color(c::ON_SURFACE_VARIANT),
                     );
                     ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                         ui.add_space(18.0);
@@ -1086,7 +1077,7 @@ impl AsterApp {
                                 self.date_text
                             ))
                             .size(12.0)
-                            .color(MUTED),
+                            .color(c::ON_SURFACE_VARIANT),
                         );
                     });
                 });
@@ -1098,7 +1089,7 @@ impl AsterApp {
             if sidebar_target { 1.0 } else { 0.0 }
         } else {
             ctx.animate_bool_with_time(
-                egui::Id::new("aster_sidebar_animation"),
+                egui::Id::unique("aster_sidebar_animation"),
                 sidebar_target,
                 0.2,
             )
@@ -1116,8 +1107,8 @@ impl AsterApp {
             .exact_size(sidebar_width)
             .frame(
                 egui::Frame::new()
-                    .fill(Color32::WHITE)
-                    .stroke(Stroke::new(1.0_f32, BORDER)),
+                    .fill(c::SURFACE)
+                    .stroke(Stroke::new(1.0_f32, c::OUTLINE_VARIANT)),
             )
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 2.0;
@@ -1132,7 +1123,12 @@ impl AsterApp {
                 } else {
                     ui.horizontal(|ui| {
                         ui.add_space(22.0);
-                        ui.label(RichText::new("NAVIGATION").size(11.0).strong().color(SOFT));
+                        ui.label(
+                            RichText::new("NAVIGATION")
+                                .size(11.0)
+                                .strong()
+                                .color(c::OUTLINE),
+                        );
                         ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                             ui.add_space(12.0);
                             if collapse_button(ui, false).clicked() {
@@ -1177,7 +1173,7 @@ impl AsterApp {
             Margin::symmetric(24, 20)
         };
         egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(CANVAS).inner_margin(margin))
+            .frame(egui::Frame::new().fill(c::BACKGROUND).inner_margin(margin))
             .show(ui, |ui| {
                 let available = ui.available_width();
                 let width = available.min(CONTENT_MAX_WIDTH);
@@ -1264,7 +1260,7 @@ fn show_open_tabs(ui: &mut egui::Ui, app: &mut AsterApp) {
         .clamp(TAB_MIN_WIDTH, TAB_MAX_WIDTH)
         .floor();
 
-    let last_selected_id = Id::new("aster_last_selected_tab");
+    let last_selected_id = Id::unique("aster_last_selected_tab");
     let last_selected: Option<WorkspacePage> = ui.data(|d| d.get_temp(last_selected_id));
     let selection_changed = last_selected != Some(app.workspace_page);
     ui.data_mut(|d| d.insert_temp(last_selected_id, app.workspace_page));
@@ -1288,7 +1284,7 @@ fn show_open_tabs(ui: &mut egui::Ui, app: &mut AsterApp) {
                         .unwrap_or(false);
 
                     // New tabs grow in from zero width; resizing is smooth.
-                    let width_id = Id::new(("aster_tab_width", page));
+                    let width_id = Id::unique(("aster_tab_width", page));
                     let born_id = width_id.with("born");
                     let first_frame = !ui.data(|d| d.get_temp::<bool>(born_id).unwrap_or(false));
                     if first_frame {
@@ -1323,8 +1319,7 @@ fn show_open_tabs(ui: &mut egui::Ui, app: &mut AsterApp) {
                         painter.rect_filled(
                             pill,
                             8.0,
-                            Color32::from_rgb(244, 242, 249)
-                                .gamma_multiply(hover_t * (1.0 - sel_t)),
+                            c::SURFACE_CONTAINER.gamma_multiply(hover_t * (1.0 - sel_t)),
                         );
                     }
 
@@ -1344,17 +1339,17 @@ fn show_open_tabs(ui: &mut egui::Ui, app: &mut AsterApp) {
                         };
                         let outer =
                             Rect::from_min_max(Pos2::new(rect.left(), rect.top() + 14.0), rect.max);
-                        painter.rect_filled(outer, top, BORDER.gamma_multiply(sel_t));
+                        painter.rect_filled(outer, top, c::OUTLINE_VARIANT.gamma_multiply(sel_t));
                         let inner = Rect::from_min_max(
                             outer.min + Vec2::new(1.0, 1.0),
                             outer.max - Vec2::new(1.0, 0.0),
                         );
-                        painter.rect_filled(inner, inner_top, CANVAS.gamma_multiply(sel_t));
+                        painter.rect_filled(inner, inner_top, c::BACKGROUND.gamma_multiply(sel_t));
                         let accent = Rect::from_min_max(
                             Pos2::new(inner.left() + 12.0, inner.top()),
                             Pos2::new(inner.right() - 12.0, inner.top() + 2.0),
                         );
-                        painter.rect_filled(accent, 1.0, PURPLE.gamma_multiply(sel_t));
+                        painter.rect_filled(accent, 1.0, c::PRIMARY.gamma_multiply(sel_t));
                     }
 
                     // Divider between two idle neighbours
@@ -1362,12 +1357,12 @@ fn show_open_tabs(ui: &mut egui::Ui, app: &mut AsterApp) {
                         painter.vline(
                             rect.right() + TAB_GAP / 2.0,
                             (cy - 8.0)..=(cy + 8.0),
-                            Stroke::new(1.0_f32, BORDER.gamma_multiply(1.0 - hover_t)),
+                            Stroke::new(1.0_f32, c::OUTLINE_VARIANT.gamma_multiply(1.0 - hover_t)),
                         );
                     }
 
                     // Icon + title
-                    let text_color = mix(MUTED, PURPLE, sel_t);
+                    let text_color = mix(c::ON_SURFACE_VARIANT, c::PRIMARY, sel_t);
                     let show_icon = width >= 120.0;
                     let text_x = rect.left() + if show_icon { 38.0 } else { 14.0 };
                     if show_icon {
@@ -1414,15 +1409,19 @@ fn show_open_tabs(ui: &mut egui::Ui, app: &mut AsterApp) {
                                 painter.circle_filled(
                                     close_rect.center(),
                                     10.0,
-                                    Color32::from_rgb(228, 222, 238),
+                                    c::PRIMARY_CONTAINER,
                                 );
                                 ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
                             }
                             let c = close_rect.center();
                             let x = Stroke::new(
                                 1.4_f32,
-                                mix(SOFT, PURPLE, if close.hovered() { 1.0 } else { 0.0 })
-                                    .gamma_multiply(visible),
+                                mix(
+                                    c::OUTLINE,
+                                    c::PRIMARY,
+                                    if close.hovered() { 1.0 } else { 0.0 },
+                                )
+                                .gamma_multiply(visible),
                             );
                             painter.line_segment(
                                 [c + Vec2::new(-3.0, -3.0), c + Vec2::new(3.0, 3.0)],
@@ -1463,7 +1462,7 @@ fn show_open_tabs(ui: &mut egui::Ui, app: &mut AsterApp) {
         app.workspace_page = page;
     }
     if let Some(page) = close_page {
-        ui.data_mut(|d| d.remove::<bool>(Id::new(("aster_tab_width", page)).with("born")));
+        ui.data_mut(|d| d.remove::<bool>(Id::unique(("aster_tab_width", page)).with("born")));
         app.close_page(page);
     }
 }
@@ -1474,24 +1473,21 @@ fn profile_button(ui: &mut egui::Ui, app: &AsterApp) -> egui::Response {
         .ctx()
         .animate_bool_with_time(response.id, response.hovered(), anim(ui.ctx()));
     if hover_t > 0.0 {
-        ui.painter().rect_filled(
-            rect,
-            10.0,
-            Color32::from_rgb(246, 243, 251).gamma_multiply(hover_t),
-        );
+        ui.painter()
+            .rect_filled(rect, 10.0, c::SURFACE_SUBTLE.gamma_multiply(hover_t));
     }
     let avatar = Pos2::new(rect.left() + 24.0, rect.center().y);
     ui.painter().circle_filled(
         avatar,
         16.0,
-        mix(PURPLE_TINT, Color32::from_rgb(230, 222, 244), hover_t),
+        mix(c::PRIMARY_CONTAINER, c::PRIMARY_CONTAINER, hover_t),
     );
     ui.painter().text(
         avatar,
         egui::Align2::CENTER_CENTER,
         initials_of(app),
         FontId::proportional(12.5),
-        PURPLE,
+        c::PRIMARY,
     );
     let name = if app.display_name.is_empty() {
         &app.current_user
@@ -1503,14 +1499,14 @@ fn profile_button(ui: &mut egui::Ui, app: &AsterApp) -> egui::Response {
         egui::Align2::LEFT_BOTTOM,
         name,
         FontId::proportional(13.5),
-        INK,
+        c::ON_SURFACE,
     );
     ui.painter().text(
         Pos2::new(rect.left() + 48.0, rect.center().y + 1.0),
         egui::Align2::LEFT_TOP,
         format!("@{}  ·  Administrator", app.current_user),
         FontId::proportional(10.5),
-        MUTED,
+        c::ON_SURFACE_VARIANT,
     );
     response.on_hover_text("Open user preferences")
 }
@@ -1523,14 +1519,11 @@ fn collapse_button(ui: &mut egui::Ui, collapsed: bool) -> egui::Response {
         .ctx()
         .animate_bool_with_time(response.id, response.hovered(), anim(ui.ctx()));
     if t > 0.0 {
-        ui.painter().rect_filled(
-            rect,
-            7.0,
-            Color32::from_rgb(242, 239, 247).gamma_multiply(t),
-        );
+        ui.painter()
+            .rect_filled(rect, 7.0, c::SURFACE_SUBTLE.gamma_multiply(t));
     }
     let center = rect.center();
-    let stroke = Stroke::new(1.6_f32, Color32::from_rgb(100, 91, 116));
+    let stroke = Stroke::new(1.6_f32, c::OUTLINE_MEDIUM);
     let dir = if collapsed { 1.0 } else { -1.0 };
     ui.painter().line_segment(
         [
@@ -1561,14 +1554,14 @@ fn nav_group(ui: &mut egui::Ui, label: &str, collapsed: bool) {
         ui.painter().hline(
             (rect.left() + 18.0)..=(rect.right() - 18.0),
             rect.center().y,
-            Stroke::new(1.0_f32, BORDER),
+            Stroke::new(1.0_f32, c::OUTLINE_VARIANT),
         );
         ui.add_space(6.0);
     } else {
         ui.add_space(14.0);
         ui.horizontal(|ui| {
             ui.add_space(22.0);
-            ui.label(RichText::new(label).size(10.5).strong().color(SOFT));
+            ui.label(RichText::new(label).size(10.5).strong().color(c::OUTLINE));
         });
         ui.add_space(4.0);
     }
@@ -1594,12 +1587,12 @@ fn nav_item(
         ui.painter().rect_filled(
             rect,
             8.0,
-            Color32::from_rgb(248, 247, 250).gamma_multiply(hover_t * (1.0 - sel_t)),
+            c::SURFACE_SUBTLE.gamma_multiply(hover_t * (1.0 - sel_t)),
         );
     }
     if sel_t > 0.0 {
         ui.painter()
-            .rect_filled(rect, 8.0, PURPLE_TINT.gamma_multiply(sel_t));
+            .rect_filled(rect, 8.0, c::PRIMARY_CONTAINER.gamma_multiply(sel_t));
         let bar_h = 20.0 * sel_t;
         ui.painter().rect_filled(
             Rect::from_min_size(
@@ -1607,11 +1600,11 @@ fn nav_item(
                 Vec2::new(3.0, bar_h),
             ),
             2.0,
-            PURPLE,
+            c::PRIMARY,
         );
     }
 
-    let color = mix(MUTED, PURPLE, sel_t);
+    let color = mix(c::ON_SURFACE_VARIANT, c::PRIMARY, sel_t);
     let icon_center = if collapsed {
         rect.center()
     } else {
@@ -1657,10 +1650,7 @@ fn draw_icon(ui: &mut egui::Ui, center: Pos2, icon: NavIcon, color: Color32) {
     let rect = Rect::from_center_size(center, Vec2::splat(24.0));
     ui.put(
         rect,
-        icon.size(24.0)
-            .color(color)
-            .stroke_width(2.25)
-            .image(),
+        icon.size(24.0).color(color).stroke_width(2.25).image(),
     );
 }
 
@@ -1671,18 +1661,22 @@ fn page_header(ui: &mut egui::Ui, eyebrow: &str, title: &str, subtitle: &str) {
         RichText::new(eyebrow)
             .size(11.0)
             .family(crate::theme::label_family())
-            .color(PURPLE),
+            .color(c::PRIMARY),
     );
     ui.add_space(4.0);
     ui.label(
         RichText::new(title)
             .size(26.0)
             .family(crate::theme::display_family())
-            .color(INK),
+            .color(c::ON_SURFACE),
     );
     if !subtitle.is_empty() {
         ui.add_space(2.0);
-        ui.label(RichText::new(subtitle).size(12.5).color(MUTED));
+        ui.label(
+            RichText::new(subtitle)
+                .size(12.5)
+                .color(c::ON_SURFACE_VARIANT),
+        );
     }
     ui.add_space(12.0);
 }
@@ -1694,9 +1688,9 @@ fn card(ui: &mut egui::Ui, width: f32, margin: f32, content: impl FnOnce(&mut eg
         egui::Layout::top_down(Align::Min),
         |ui| {
             egui::Frame::new()
-                .fill(Color32::WHITE)
-                .stroke(Stroke::new(1.0_f32, BORDER))
-                .corner_radius(12.0)
+                .fill(c::SURFACE)
+                .stroke(Stroke::new(1.0_f32, c::OUTLINE_VARIANT))
+                .corner_radius(8.0)
                 .inner_margin(margin)
                 .show(ui, |ui| {
                     ui.set_width((width - margin * 2.0 - 2.0).max(0.0));
@@ -1704,12 +1698,6 @@ fn card(ui: &mut egui::Ui, width: f32, margin: f32, content: impl FnOnce(&mut eg
                 });
         },
     );
-}
-
-fn icon_chip(ui: &mut egui::Ui, icon: NavIcon) {
-    let (rect, _) = ui.allocate_exact_size(Vec2::splat(34.0), Sense::hover());
-    ui.painter().rect_filled(rect, 9.0, PURPLE_TINT);
-    draw_icon(ui, rect.center(), icon, PURPLE);
 }
 
 fn pill(ui: &mut egui::Ui, text: &str, fg: Color32, bg: Color32) {
@@ -1745,9 +1733,9 @@ fn button_base(
 
     if primary {
         let fill = if enabled {
-            mix(PURPLE, PURPLE_DEEP, t)
+            mix(c::PRIMARY, c::PRIMARY_DEEP, t)
         } else {
-            Color32::from_rgb(208, 201, 222)
+            c::OUTLINE_MEDIUM
         };
         ui.painter().rect_filled(r, 8.0, fill);
         ui.painter().text(
@@ -1755,15 +1743,11 @@ fn button_base(
             egui::Align2::CENTER_CENTER,
             label,
             FontId::proportional(13.0),
-            Color32::WHITE,
+            c::SURFACE,
         );
     } else {
-        let fill = mix(
-            Color32::from_rgb(250, 249, 252),
-            Color32::from_rgb(243, 240, 249),
-            t,
-        );
-        let stroke = mix(BORDER, Color32::from_rgb(207, 195, 226), t);
+        let fill = mix(c::SURFACE, c::SURFACE_CONTAINER, t);
+        let stroke = mix(c::OUTLINE_VARIANT, c::OUTLINE_MEDIUM, t);
         ui.painter().rect_filled(r, 8.0, fill);
         ui.painter().rect_stroke(
             r,
@@ -1771,7 +1755,11 @@ fn button_base(
             Stroke::new(1.0_f32, stroke),
             egui::StrokeKind::Inside,
         );
-        let text = if enabled { mix(INK, PURPLE, t) } else { SOFT };
+        let text = if enabled {
+            mix(c::ON_SURFACE, c::PRIMARY, t)
+        } else {
+            c::OUTLINE
+        };
         ui.painter().text(
             r.center(),
             egui::Align2::CENTER_CENTER,
@@ -1803,10 +1791,10 @@ fn toggle_switch(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
     let ctx = ui.ctx().clone();
     let t = ctx.animate_bool_with_time(response.id, *on, anim(&ctx) * 1.3);
     ui.painter()
-        .rect_filled(rect, 11.0, mix(Color32::from_rgb(214, 210, 224), PURPLE, t));
+        .rect_filled(rect, 11.0, mix(c::OUTLINE_MEDIUM, c::PRIMARY, t));
     let knob_x = egui::lerp((rect.left() + 11.0)..=(rect.right() - 11.0), t);
     ui.painter()
-        .circle_filled(Pos2::new(knob_x, rect.center().y), 8.0, Color32::WHITE);
+        .circle_filled(Pos2::new(knob_x, rect.center().y), 8.0, c::SURFACE);
     if response.hovered() {
         ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
     }
@@ -1930,13 +1918,10 @@ fn eye_button(ui: &mut egui::Ui, visible: bool) -> egui::Response {
     let t = ui
         .ctx()
         .animate_bool_with_time(response.id, response.hovered(), anim(ui.ctx()));
-    ui.painter().rect_filled(
-        rect,
-        8.0,
-        Color32::from_rgb(243, 240, 249).gamma_multiply(t),
-    );
+    ui.painter()
+        .rect_filled(rect, 8.0, c::SURFACE_CONTAINER.gamma_multiply(t));
     let c = rect.center();
-    let color = mix(SOFT, PURPLE, if visible { 1.0 } else { t });
+    let color = mix(c::OUTLINE, c::PRIMARY, if visible { 1.0 } else { t });
     let stroke = Stroke::new(1.5_f32, color);
     let pts = vec![
         c + Vec2::new(-7.0, 0.0),
@@ -1977,11 +1962,16 @@ fn text_field(
 
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 3.0;
-        ui.label(RichText::new(field.label).size(12.0).strong().color(MUTED));
+        ui.label(
+            RichText::new(field.label)
+                .size(12.0)
+                .strong()
+                .color(c::ON_SURFACE_VARIANT),
+        );
         if field.required {
-            ui.label(RichText::new("*").size(12.0).strong().color(DANGER));
+            ui.label(RichText::new("*").size(12.0).strong().color(c::ERROR));
         } else {
-            ui.label(RichText::new("(optional)").size(11.0).color(SOFT));
+            ui.label(RichText::new("(optional)").size(11.0).color(c::OUTLINE));
         }
     });
     ui.add_space(3.0);
@@ -1991,12 +1981,12 @@ fn text_field(
     } else {
         None
     };
-    let touched_id = Id::new(("aster_touched", field.label));
+    let touched_id = Id::unique(("aster_touched", field.label));
     let touched = flag(ui, touched_id);
     let show_error = error.is_some() && (submitted || touched);
 
     let response = if field.password {
-        let show_id = Id::new("aster_show_passwords");
+        let show_id = Id::unique("aster_show_passwords");
         let visible = flag(ui, show_id);
         let mut inner = None;
         ui.horizontal(|ui| {
@@ -2032,16 +2022,20 @@ fn text_field(
         ui.painter().rect_stroke(
             response.rect,
             ui.visuals().widgets.inactive.corner_radius,
-            Stroke::new(1.5_f32, DANGER),
+            Stroke::new(1.5_f32, c::ERROR),
             egui::StrokeKind::Outside,
         );
     }
 
-    let message_id = Id::new(("aster_err_msg", field.label));
+    let message_id = Id::unique(("aster_err_msg", field.label));
     if let Some(message) = &error {
         ui.data_mut(|d| d.insert_temp(message_id, message.clone()));
     }
-    let t = ctx.animate_bool_with_time(Id::new(("aster_err", field.label)), show_error, anim(&ctx));
+    let t = ctx.animate_bool_with_time(
+        Id::unique(("aster_err", field.label)),
+        show_error,
+        anim(&ctx),
+    );
     if t > 0.0 {
         let message: String = error
             .clone()
@@ -2050,7 +2044,7 @@ fn text_field(
         ui.vertical(|ui| {
             ui.set_opacity(t);
             ui.add_space(3.0 * t);
-            ui.label(RichText::new(message).size(12.0).color(DANGER));
+            ui.label(RichText::new(message).size(12.0).color(c::ERROR));
         });
     }
     ui.add_space(10.0);
@@ -2064,15 +2058,24 @@ fn section_card(
     content: impl FnOnce(&mut egui::Ui),
 ) {
     egui::Frame::new()
-        .fill(Color32::WHITE)
-        .stroke(Stroke::new(1.0_f32, BORDER))
-        .corner_radius(12.0)
+        .fill(c::SURFACE)
+        .stroke(Stroke::new(1.0_f32, c::OUTLINE_VARIANT))
+        .corner_radius(8.0)
         .inner_margin(22.0)
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.label(RichText::new(title).size(16.5).strong().color(INK));
+            ui.label(
+                RichText::new(title)
+                    .size(16.5)
+                    .strong()
+                    .color(c::ON_SURFACE),
+            );
             ui.add_space(2.0);
-            ui.label(RichText::new(subtitle).size(12.5).color(MUTED));
+            ui.label(
+                RichText::new(subtitle)
+                    .size(12.5)
+                    .color(c::ON_SURFACE_VARIANT),
+            );
             ui.add_space(10.0);
             ui.separator();
             ui.add_space(12.0);
@@ -2082,9 +2085,14 @@ fn section_card(
 
 fn readonly_row(ui: &mut egui::Ui, label: &str, value: &str) {
     ui.horizontal(|ui| {
-        ui.label(RichText::new(label).size(12.5).color(MUTED));
+        ui.label(RichText::new(label).size(12.5).color(c::ON_SURFACE_VARIANT));
         ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-            ui.label(RichText::new(value).size(13.0).strong().color(INK));
+            ui.label(
+                RichText::new(value)
+                    .size(13.0)
+                    .strong()
+                    .color(c::ON_SURFACE),
+            );
         });
     });
     ui.add_space(8.0);
@@ -2094,18 +2102,22 @@ fn strength_meter(ui: &mut egui::Ui, password: &str) {
     let ctx = ui.ctx().clone();
     let score = password_score(password);
     let (label, color) = if password.is_empty() {
-        ("Enter a password", SOFT)
+        ("Enter a password", c::OUTLINE)
     } else {
         match score {
-            0..=2 => ("Weak", DANGER),
-            3 => ("Fair", AMBER),
-            4 => ("Good", Color32::from_rgb(98, 150, 60)),
-            _ => ("Strong", SUCCESS),
+            0..=2 => ("Weak", c::ERROR),
+            3 => ("Fair", c::WARNING_TEXT),
+            4 => ("Good", c::SUCCESS_TEXT),
+            _ => ("Strong", c::SUCCESS),
         }
     };
 
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Password strength").size(12.0).color(MUTED));
+        ui.label(
+            RichText::new("Password strength")
+                .size(12.0)
+                .color(c::ON_SURFACE_VARIANT),
+        );
         ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
             ui.label(RichText::new(label).size(12.0).strong().color(color));
         });
@@ -2113,29 +2125,32 @@ fn strength_meter(ui: &mut egui::Ui, password: &str) {
     ui.add_space(4.0);
 
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 6.0), Sense::hover());
-    ui.painter()
-        .rect_filled(rect, 3.0, Color32::from_rgb(234, 231, 240));
+    ui.painter().rect_filled(rect, 3.0, c::SURFACE_LOW);
     let fraction = if password.is_empty() {
         0.0
     } else {
         score as f32 / 5.0
     };
     let filled = ctx.animate_value_with_time(
-        Id::new("aster_strength_fill"),
+        Id::unique("aster_strength_fill"),
         fraction * rect.width(),
         anim(&ctx) * 1.8,
     );
     let color_t = ctx.animate_value_with_time(
-        Id::new("aster_strength_color_t"),
+        Id::unique("aster_strength_color_t"),
         score as f32,
         anim(&ctx) * 1.8,
     );
     let bar_color = if password.is_empty() {
-        SOFT
+        c::OUTLINE
     } else if color_t < 2.5 {
-        mix(DANGER, AMBER, (color_t / 2.5).clamp(0.0, 1.0))
+        mix(c::ERROR, c::WARNING_TEXT, (color_t / 2.5).clamp(0.0, 1.0))
     } else {
-        mix(AMBER, SUCCESS, ((color_t - 2.5) / 2.5).clamp(0.0, 1.0))
+        mix(
+            c::WARNING_TEXT,
+            c::SUCCESS,
+            ((color_t - 2.5) / 2.5).clamp(0.0, 1.0),
+        )
     };
     if filled > 0.5 {
         ui.painter().rect_filled(
@@ -2147,7 +2162,7 @@ fn strength_meter(ui: &mut egui::Ui, password: &str) {
     ui.add_space(10.0);
 
     for (index, (text, ok)) in password_checks(password).iter().enumerate() {
-        let t = ctx.animate_bool_with_time(Id::new(("aster_pw_check", index)), *ok, anim(&ctx));
+        let t = ctx.animate_bool_with_time(Id::unique(("aster_pw_check", index)), *ok, anim(&ctx));
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
             let (r, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
@@ -2155,11 +2170,11 @@ fn strength_meter(ui: &mut egui::Ui, password: &str) {
             ui.painter().circle_stroke(
                 c,
                 6.5,
-                Stroke::new(1.3_f32, mix(Color32::from_rgb(200, 195, 212), SUCCESS, t)),
+                Stroke::new(1.3_f32, mix(c::OUTLINE_MEDIUM, c::SUCCESS, t)),
             );
             if t > 0.0 {
-                ui.painter().circle_filled(c, 6.5 * t, SUCCESS);
-                let check = Stroke::new(1.6_f32, Color32::WHITE.gamma_multiply(t));
+                ui.painter().circle_filled(c, 6.5 * t, c::SUCCESS);
+                let check = Stroke::new(1.6_f32, c::SURFACE.gamma_multiply(t));
                 ui.painter()
                     .line_segment([c + Vec2::new(-2.6, 0.2), c + Vec2::new(-0.6, 2.2)], check);
                 ui.painter()
@@ -2168,7 +2183,7 @@ fn strength_meter(ui: &mut egui::Ui, password: &str) {
             ui.label(
                 RichText::new(*text)
                     .size(12.5)
-                    .color(mix(SOFT, SUCCESS_TEXT, t)),
+                    .color(mix(c::OUTLINE, c::SUCCESS_TEXT, t)),
             );
         });
         ui.add_space(1.0);
@@ -2183,7 +2198,7 @@ fn show_user_preferences(ui: &mut egui::Ui, app: &mut AsterApp) {
         "Manage your profile, workspace preferences and sign-in security. Fields marked * are required.",
     );
 
-    let snapshot_id = Id::new("aster_profile_snapshot");
+    let snapshot_id = Id::unique("aster_profile_snapshot");
     let snapshot: (String, String) = ui.data_mut(|d| {
         d.get_temp_mut_or_insert_with(snapshot_id, || {
             (app.display_name.clone(), app.profile_email.clone())
@@ -2202,13 +2217,14 @@ fn show_user_preferences(ui: &mut egui::Ui, app: &mut AsterApp) {
                     section_card(ui, "Account", "Your signed-in access", |ui| {
                         ui.horizontal(|ui| {
                             let (r, _) = ui.allocate_exact_size(Vec2::splat(56.0), Sense::hover());
-                            ui.painter().circle_filled(r.center(), 28.0, PURPLE_TINT);
+                            ui.painter()
+                                .circle_filled(r.center(), 28.0, c::PRIMARY_CONTAINER);
                             ui.painter().text(
                                 r.center(),
                                 egui::Align2::CENTER_CENTER,
                                 initials_of(app),
                                 FontId::proportional(20.0),
-                                PURPLE,
+                                c::PRIMARY,
                             );
                             ui.add_space(6.0);
                             ui.vertical(|ui| {
@@ -2218,17 +2234,19 @@ fn show_user_preferences(ui: &mut egui::Ui, app: &mut AsterApp) {
                                 } else {
                                     app.display_name.clone()
                                 };
-                                ui.label(RichText::new(name).size(16.0).strong().color(INK));
+                                ui.label(
+                                    RichText::new(name).size(16.0).strong().color(c::ON_SURFACE),
+                                );
                                 ui.label(
                                     RichText::new(format!("@{}", app.current_user))
                                         .size(12.5)
-                                        .color(MUTED),
+                                        .color(c::ON_SURFACE_VARIANT),
                                 );
                                 ui.add_space(4.0);
                                 ui.horizontal(|ui| {
                                     ui.spacing_mut().item_spacing.x = 6.0;
-                                    pill(ui, "Administrator", PURPLE, PURPLE_TINT);
-                                    pill(ui, "Active", SUCCESS_TEXT, SUCCESS_TINT);
+                                    pill(ui, "Administrator", c::PRIMARY, c::PRIMARY_CONTAINER);
+                                    pill(ui, "Active", c::SUCCESS_TEXT, c::SUCCESS_CONTAINER);
                                 });
                             });
                         });
@@ -2260,7 +2278,7 @@ fn show_user_preferences(ui: &mut egui::Ui, app: &mut AsterApp) {
                         "Profile",
                         "Required details shown across the workspace",
                         |ui| {
-                            let submitted_id = Id::new("aster_profile_submitted");
+                            let submitted_id = Id::unique("aster_profile_submitted");
                             let submitted = flag(ui, submitted_id);
 
                             text_field(
@@ -2291,7 +2309,7 @@ fn show_user_preferences(ui: &mut egui::Ui, app: &mut AsterApp) {
                             let dirty =
                                 app.display_name != snapshot.0 || app.profile_email != snapshot.1;
                             let dirty_t = ui.ctx().animate_bool_with_time(
-                                Id::new("aster_dirty_badge"),
+                                Id::unique("aster_dirty_badge"),
                                 dirty,
                                 anim(ui.ctx()),
                             );
@@ -2305,12 +2323,12 @@ fn show_user_preferences(ui: &mut egui::Ui, app: &mut AsterApp) {
                                     ui.painter().circle_filled(
                                         r.center(),
                                         3.5,
-                                        AMBER.gamma_multiply(dirty_t),
+                                        c::WARNING_TEXT.gamma_multiply(dirty_t),
                                     );
                                     ui.label(
                                         RichText::new("Unsaved changes")
                                             .size(12.0)
-                                            .color(AMBER.gamma_multiply(dirty_t)),
+                                            .color(c::WARNING_TEXT.gamma_multiply(dirty_t)),
                                     );
                                 }
 
@@ -2358,7 +2376,7 @@ fn show_user_preferences(ui: &mut egui::Ui, app: &mut AsterApp) {
                         "Security",
                         "Change the password for this account. All fields are required.",
                         |ui| {
-                            let submitted_id = Id::new("aster_security_submitted");
+                            let submitted_id = Id::unique("aster_security_submitted");
                             let submitted = flag(ui, submitted_id);
                             let current_copy = app.current_password.clone();
 
@@ -2438,7 +2456,7 @@ fn show_user_preferences(ui: &mut egui::Ui, app: &mut AsterApp) {
                                             ] {
                                                 set_flag(
                                                     ui,
-                                                    Id::new(("aster_touched", label)),
+                                                    Id::unique(("aster_touched", label)),
                                                     false,
                                                 );
                                             }
@@ -2494,8 +2512,17 @@ fn show_user_preferences(ui: &mut egui::Ui, app: &mut AsterApp) {
 fn toggle_row(ui: &mut egui::Ui, title: &str, description: &str, value: &mut bool) {
     ui.horizontal(|ui| {
         ui.vertical(|ui| {
-            ui.label(RichText::new(title).size(13.5).strong().color(INK));
-            ui.label(RichText::new(description).size(12.0).color(MUTED));
+            ui.label(
+                RichText::new(title)
+                    .size(13.5)
+                    .strong()
+                    .color(c::ON_SURFACE),
+            );
+            ui.label(
+                RichText::new(description)
+                    .size(12.0)
+                    .color(c::ON_SURFACE_VARIANT),
+            );
         });
         ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
             toggle_switch(ui, value);
@@ -2514,20 +2541,21 @@ fn show_module_intro(ui: &mut egui::Ui, page: WorkspacePage) {
         ui.vertical_centered(|ui| {
             ui.add_space(40.0);
             let (rect, _) = ui.allocate_exact_size(Vec2::splat(60.0), Sense::hover());
-            ui.painter().circle_filled(rect.center(), 30.0, PURPLE_TINT);
-            draw_icon(ui, rect.center(), page.icon(), PURPLE);
+            ui.painter()
+                .circle_filled(rect.center(), 30.0, c::PRIMARY_CONTAINER);
+            draw_icon(ui, rect.center(), page.icon(), c::PRIMARY);
             ui.add_space(14.0);
             ui.label(
                 RichText::new(format!("{} workspace", page.title()))
                     .size(19.0)
                     .strong()
-                    .color(INK),
+                    .color(c::ON_SURFACE),
             );
             ui.add_space(6.0);
             ui.label(
                 RichText::new("This screen is being prepared for a later implementation phase.")
                     .size(13.5)
-                    .color(MUTED),
+                    .color(c::ON_SURFACE_VARIANT),
             );
         });
     });

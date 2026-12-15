@@ -1,7 +1,8 @@
+use crate::theme::color as c;
 use crate::{
     app::AsterApp,
     database::{
-        GST_STATES, ManufacturerOption, ProductRecord, SupplierProductLink, SupplierRecord,
+        ManufacturerOption, ProductRecord, SupplierProductLink, SupplierRecord,
         is_valid_state_code, state_name, validate_gstin_state,
     },
 };
@@ -13,49 +14,13 @@ use eframe::egui::{
 use std::ops::Range;
 use std::sync::{Arc, Mutex};
 
-// ───────────────────────────── Palette ─────────────────────────────
-const INK: Color32 = crate::theme::color::ON_SURFACE;
-const MUTED: Color32 = crate::theme::color::ON_SURFACE_VARIANT;
-const FAINT: Color32 = crate::theme::color::OUTLINE;
-const PURPLE: Color32 = crate::theme::color::PRIMARY;
-const PURPLE_DARK: Color32 = crate::theme::color::PRIMARY_DEEP;
-const TINT: Color32 = crate::theme::color::PRIMARY_CONTAINER;
-const HOVER: Color32 = crate::theme::color::SURFACE_LOW;
-const BORDER: Color32 = crate::theme::color::OUTLINE_VARIANT;
-const BORDER_STRONG: Color32 = crate::theme::color::OUTLINE;
-const PANEL: Color32 = crate::theme::color::SURFACE;
-const CANVAS: Color32 = crate::theme::color::BACKGROUND;
-const GREEN: Color32 = crate::theme::color::ON_SUCCESS_CONTAINER;
-const GREEN_BG: Color32 = crate::theme::color::SUCCESS_CONTAINER;
-const RED: Color32 = crate::theme::color::ERROR;
-const RED_BG: Color32 = crate::theme::color::ERROR_CONTAINER;
-const AMBER: Color32 = crate::theme::color::WARNING;
-const AMBER_BG: Color32 = crate::theme::color::WARNING_CONTAINER;
 const AVATARS: [(Color32, Color32); 6] = [
-    (
-        Color32::from_rgb(237, 231, 248),
-        Color32::from_rgb(91, 65, 139),
-    ),
-    (
-        Color32::from_rgb(226, 241, 235),
-        Color32::from_rgb(38, 110, 72),
-    ),
-    (
-        Color32::from_rgb(252, 238, 220),
-        Color32::from_rgb(160, 96, 16),
-    ),
-    (
-        Color32::from_rgb(226, 236, 250),
-        Color32::from_rgb(40, 90, 160),
-    ),
-    (
-        Color32::from_rgb(250, 228, 237),
-        Color32::from_rgb(170, 50, 90),
-    ),
-    (
-        Color32::from_rgb(224, 240, 244),
-        Color32::from_rgb(30, 100, 120),
-    ),
+    (c::PRIMARY_CONTAINER, c::PRIMARY_DEEP),
+    (c::SUCCESS_CONTAINER, c::SUCCESS_TEXT),
+    (c::WARNING_CONTAINER, c::WARNING_TEXT),
+    (c::INFO_CONTAINER, c::INFO_TEXT),
+    (c::PINK_CONTAINER, c::PINK_TEXT),
+    (c::CYAN_CONTAINER, c::CYAN_TEXT),
 ];
 
 // Layout metrics
@@ -391,7 +356,7 @@ impl State {
 // ───────────────────────────── Entry point ─────────────────────────────
 pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
     crate::theme::page_fade_in(ui, "supplier_master", |ui| {
-        let key = Id::new(("supplier-master", app.selected_year));
+        let key = Id::unique(("supplier-master", app.selected_year));
         // State lives behind an Arc so it is not deep-cloned on every frame.
         let cell: Arc<Mutex<State>> = ui.ctx().data_mut(|d| {
             d.get_temp_mut_or_insert_with(key, || Arc::new(Mutex::new(State::default())))
@@ -427,11 +392,11 @@ fn apply_theme(ui: &mut egui::Ui) {
     style.spacing.item_spacing = vec2(8.0, 6.0);
     style.spacing.button_padding = vec2(14.0, 7.0);
     let v = &mut style.visuals;
-    v.extreme_bg_color = PANEL;
-    v.selection.bg_fill = Color32::from_rgb(214, 202, 236);
-    v.selection.stroke = Stroke::new(1.5_f32, PURPLE);
-    v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, BORDER_STRONG);
-    v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(184, 172, 208));
+    v.extreme_bg_color = c::SURFACE;
+    v.selection.bg_fill = c::PRIMARY_CONTAINER;
+    v.selection.stroke = Stroke::new(1.5_f32, c::PRIMARY);
+    v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, c::OUTLINE);
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, c::OUTLINE_MEDIUM);
     v.widgets.inactive.corner_radius = 8.0.into();
     v.widgets.hovered.corner_radius = 8.0.into();
     v.widgets.active.corner_radius = 8.0.into();
@@ -552,19 +517,19 @@ fn header(ui: &mut egui::Ui, s: &mut State, app: &AsterApp, now: f64) {
                 RichText::new("MASTERS  /  ACCOUNTS PAYABLE")
                     .size(11.0)
                     .family(crate::theme::label_family())
-                    .color(PURPLE),
+                    .color(c::PRIMARY),
             );
             ui.add_space(4.0);
             ui.label(
                 RichText::new("Supplier Master")
                     .size(26.0)
                     .family(crate::theme::display_family())
-                    .color(INK),
+                    .color(c::ON_SURFACE),
             );
             ui.label(
                 RichText::new("Manage distributors, manufacturers and the medicines they supply.")
                     .size(12.5)
-                    .color(MUTED),
+                    .color(c::ON_SURFACE_VARIANT),
             );
         });
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -594,10 +559,16 @@ fn stats(ui: &mut egui::Ui, s: &State) {
             card_w,
             "TOTAL SUPPLIERS",
             s.rows.len().to_string(),
-            PURPLE,
+            c::PRIMARY,
         );
-        stat_card(ui, card_w, "ACTIVE", active.to_string(), GREEN);
-        stat_card(ui, card_w, "INACTIVE", inactive.to_string(), AMBER);
+        stat_card(ui, card_w, "ACTIVE", active.to_string(), c::SUCCESS_TEXT);
+        stat_card(
+            ui,
+            card_w,
+            "INACTIVE",
+            inactive.to_string(),
+            c::WARNING_TEXT,
+        );
     });
 }
 
@@ -614,23 +585,28 @@ fn directory(ui: &mut egui::Ui, s: &mut State, app: &AsterApp, h: f32, now: f64)
                 RichText::new("Supplier directory")
                     .size(16.0)
                     .family(crate::theme::heading_family())
-                    .color(INK),
+                    .color(c::ON_SURFACE),
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                pill(ui, format!("{shown} shown"), TINT, PURPLE);
+                pill(
+                    ui,
+                    format!("{shown} shown"),
+                    c::PRIMARY_CONTAINER,
+                    c::PRIMARY,
+                );
             });
         });
         ui.add_space(6.0);
 
         // Search box
-        let search_id = Id::new("supplier-master-search");
+        let search_id = Id::unique("supplier-master-search");
         let focused = ui.memory(|m| m.has_focus(search_id));
-        let focus_t = ease(ui.ctx(), Id::new("supplier-search-focus"), focused);
+        let focus_t = ease(ui.ctx(), Id::unique("supplier-search-focus"), focused);
         egui::Frame::new()
-            .fill(CANVAS)
+            .fill(c::BACKGROUND)
             .stroke(Stroke::new(
                 1.0_f32,
-                BORDER_STRONG.lerp_to_gamma(PURPLE, focus_t),
+                c::OUTLINE.lerp_to_gamma(c::PRIMARY, focus_t),
             ))
             .corner_radius(9.0)
             .inner_margin(Margin::symmetric(10, 6))
@@ -641,14 +617,16 @@ fn directory(ui: &mut egui::Ui, s: &mut State, app: &AsterApp, h: f32, now: f64)
                     paint_search_icon(
                         ui.painter(),
                         r.center(),
-                        MUTED.lerp_to_gamma(PURPLE, focus_t),
+                        c::ON_SURFACE_VARIANT.lerp_to_gamma(c::PRIMARY, focus_t),
                     );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if !s.search.is_empty()
                             && ui
                                 .add(
-                                    egui::Button::new(RichText::new("×").size(17.0).color(MUTED))
-                                        .frame(false),
+                                    egui::Button::new(
+                                        RichText::new("×").size(17.0).color(c::ON_SURFACE_VARIANT),
+                                    )
+                                    .frame(false),
                                 )
                                 .on_hover_cursor(CursorIcon::PointingHand)
                                 .clicked()
@@ -683,7 +661,7 @@ fn directory(ui: &mut egui::Ui, s: &mut State, app: &AsterApp, h: f32, now: f64)
             let active_n = s.rows.iter().filter(|r| r.active).count();
             let all_n = s.rows.len();
             egui::Frame::new()
-                .fill(TINT)
+                .fill(c::PRIMARY_CONTAINER)
                 .corner_radius(9.0)
                 .inner_margin(3.0)
                 .show(ui, |ui| {
@@ -696,7 +674,11 @@ fn directory(ui: &mut egui::Ui, s: &mut State, app: &AsterApp, h: f32, now: f64)
                     }
                 });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.label(RichText::new("Click a row to edit").size(11.0).color(FAINT));
+                ui.label(
+                    RichText::new("Click a row to edit")
+                        .size(11.0)
+                        .color(c::OUTLINE),
+                );
             });
         });
         ui.add_space(6.0);
@@ -728,11 +710,12 @@ fn directory(ui: &mut egui::Ui, s: &mut State, app: &AsterApp, h: f32, now: f64)
             ui.add_space(40.0);
             ui.vertical_centered(|ui| {
                 let (r, _) = ui.allocate_exact_size(Vec2::splat(48.0), Sense::hover());
-                ui.painter().circle_filled(r.center(), 24.0, TINT);
-                paint_search_icon(ui.painter(), r.center(), PURPLE);
+                ui.painter()
+                    .circle_filled(r.center(), 24.0, c::PRIMARY_CONTAINER);
+                paint_search_icon(ui.painter(), r.center(), c::PRIMARY);
                 ui.add_space(8.0);
-                ui.label(RichText::new(t).size(14.0).strong().color(INK));
-                ui.label(RichText::new(sub).size(12.0).color(MUTED));
+                ui.label(RichText::new(t).size(14.0).strong().color(c::ON_SURFACE));
+                ui.label(RichText::new(sub).size(12.0).color(c::ON_SURFACE_VARIANT));
             });
             return;
         }
@@ -763,15 +746,15 @@ fn supplier_row(ui: &mut egui::Ui, r: &SupplierRecord, selected: bool) -> egui::
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::hover());
     // Stable id so hover/click survive scrolling of the virtualised list.
     let resp = ui
-        .interact(rect, Id::new(("supplier-row", r.id)), Sense::click())
+        .interact(rect, Id::unique(("supplier-row", r.id)), Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand);
-    let sel_t = ease(ui.ctx(), Id::new(("row-sel", r.id)), selected);
-    let hov_t = ease(ui.ctx(), Id::new(("row-hov", r.id)), resp.hovered());
+    let sel_t = ease(ui.ctx(), Id::unique(("row-sel", r.id)), selected);
+    let hov_t = ease(ui.ctx(), Id::unique(("row-hov", r.id)), resp.hovered());
     let p = ui.painter();
     let inner = rect.shrink2(vec2(0.0, 1.0));
 
     if sel_t > 0.0 {
-        p.rect_filled(inner, 9.0, TINT.gamma_multiply(sel_t));
+        p.rect_filled(inner, 9.0, c::PRIMARY_CONTAINER.gamma_multiply(sel_t));
         let bar_h = (ROW_H - 24.0) * sel_t;
         p.rect_filled(
             Rect::from_min_size(
@@ -779,11 +762,15 @@ fn supplier_row(ui: &mut egui::Ui, r: &SupplierRecord, selected: bool) -> egui::
                 vec2(3.0, bar_h),
             ),
             2.0,
-            PURPLE,
+            c::PRIMARY,
         );
     }
     if hov_t > 0.0 && sel_t < 1.0 {
-        p.rect_filled(inner, 9.0, HOVER.gamma_multiply(hov_t * (1.0 - sel_t)));
+        p.rect_filled(
+            inner,
+            9.0,
+            c::SURFACE_LOW.gamma_multiply(hov_t * (1.0 - sel_t)),
+        );
     }
 
     let av = Rect::from_center_size(
@@ -796,7 +783,11 @@ fn supplier_row(ui: &mut egui::Ui, r: &SupplierRecord, selected: bool) -> egui::
     let status_x = rect.width() - PAD - STATUS_W;
     let text_w = (status_x - 14.0 - text_x).max(40.0);
 
-    let name_col = if r.active { INK } else { MUTED };
+    let name_col = if r.active {
+        c::ON_SURFACE
+    } else {
+        c::ON_SURFACE_VARIANT
+    };
     let g = text_galley(ui, &r.name, 14.0, name_col, text_w);
     p.galley(pos2(rect.left() + text_x, rect.top() + 10.0), g, name_col);
 
@@ -814,17 +805,21 @@ fn supplier_row(ui: &mut egui::Ui, r: &SupplierRecord, selected: bool) -> egui::
     } else {
         format!("{lead}  ·  {}", r.city)
     };
-    let g = text_galley(ui, &sub, 11.5, MUTED, text_w);
-    p.galley(pos2(rect.left() + text_x, rect.top() + 31.0), g, MUTED);
+    let g = text_galley(ui, &sub, 11.5, c::ON_SURFACE_VARIANT, text_w);
+    p.galley(
+        pos2(rect.left() + text_x, rect.top() + 31.0),
+        g,
+        c::ON_SURFACE_VARIANT,
+    );
 
     let pr = Rect::from_center_size(
         pos2(rect.left() + status_x + STATUS_W / 2.0, rect.center().y),
         vec2(STATUS_W, 22.0),
     );
     let (bg, fg, t) = if r.active {
-        (GREEN_BG, GREEN, "ACTIVE")
+        (c::SUCCESS_CONTAINER, c::SUCCESS_TEXT, "ACTIVE")
     } else {
-        (RED_BG, RED, "INACTIVE")
+        (c::ERROR_CONTAINER, c::ERROR, "INACTIVE")
     };
     p.rect_filled(pr, 11.0, bg);
     p.text(
@@ -902,7 +897,7 @@ fn editor_header(ui: &mut egui::Ui, s: &State) {
                     })
                     .size(16.5)
                     .strong()
-                    .color(INK),
+                    .color(c::ON_SURFACE),
                 )
                 .truncate(),
             );
@@ -915,21 +910,24 @@ fn editor_header(ui: &mut egui::Ui, s: &State) {
                 }
                 (None, _, _) => "New supplier  ·  not yet saved".into(),
             };
-            ui.add(egui::Label::new(RichText::new(sub).size(11.5).color(MUTED)).truncate());
+            ui.add(
+                egui::Label::new(RichText::new(sub).size(11.5).color(c::ON_SURFACE_VARIANT))
+                    .truncate(),
+            );
         });
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if existing {
                 let (bg, fg, t) = if s.form.active {
-                    (GREEN_BG, GREEN, "ACTIVE")
+                    (c::SUCCESS_CONTAINER, c::SUCCESS_TEXT, "ACTIVE")
                 } else {
-                    (RED_BG, RED, "INACTIVE")
+                    (c::ERROR_CONTAINER, c::ERROR, "INACTIVE")
                 };
                 pill(ui, t.into(), bg, fg);
                 if dirty {
-                    pill(ui, "UNSAVED".into(), AMBER_BG, AMBER);
+                    pill(ui, "UNSAVED".into(), c::WARNING_CONTAINER, c::WARNING_TEXT);
                 }
             } else {
-                pill(ui, "DRAFT".into(), TINT, PURPLE);
+                pill(ui, "DRAFT".into(), c::PRIMARY_CONTAINER, c::PRIMARY);
             }
         });
     });
@@ -945,8 +943,8 @@ fn pending_banner(ui: &mut egui::Ui, s: &mut State, app: &AsterApp, now: f64) {
     ui.scope(|ui| {
         ui.set_opacity(t);
         egui::Frame::new()
-            .fill(AMBER_BG)
-            .stroke(Stroke::new(1.0_f32, AMBER.gamma_multiply(0.35)))
+            .fill(c::WARNING_CONTAINER)
+            .stroke(Stroke::new(1.0_f32, c::WARNING_TEXT.gamma_multiply(0.35)))
             .corner_radius(10.0)
             .inner_margin(Margin::symmetric(12, 9))
             .show(ui, |ui| {
@@ -955,12 +953,12 @@ fn pending_banner(ui: &mut egui::Ui, s: &mut State, app: &AsterApp, now: f64) {
                     RichText::new("You have unsaved changes")
                         .size(12.5)
                         .strong()
-                        .color(AMBER),
+                        .color(c::WARNING_TEXT),
                 );
                 ui.label(
                     RichText::new("Continuing will discard them.")
                         .size(11.5)
-                        .color(MUTED),
+                        .color(c::ON_SURFACE_VARIANT),
                 );
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
@@ -1234,7 +1232,7 @@ fn manufacturers_section(ui: &mut egui::Ui, s: &mut State, app: &AsterApp, now: 
     ui.label(
         RichText::new("Type to search, press Enter or “Add” to create a new one, tick to link.")
             .size(11.0)
-            .color(MUTED),
+            .color(c::ON_SURFACE_VARIANT),
     );
     ui.add_space(4.0);
     let mut add = false;
@@ -1285,7 +1283,7 @@ fn manufacturers_section(ui: &mut egui::Ui, s: &mut State, app: &AsterApp, now: 
         for i in range {
             let m = &s.manufacturers[idx[i]];
             let on = s.manufacturer_ids.contains(&m.id);
-            if check_row(ui, Id::new(("chk", "mfr", m.id)), on, &m.name, "") {
+            if check_row(ui, Id::unique(("chk", "mfr", m.id)), on, &m.name, "") {
                 toggles.push((m.id, !on));
             }
         }
@@ -1345,7 +1343,7 @@ fn products_section(ui: &mut egui::Ui, s: &mut State) {
     ui.label(
         RichText::new("Pick from Product Master. One product can have several suppliers.")
             .size(11.0)
-            .color(MUTED),
+            .color(c::ON_SURFACE_VARIANT),
     );
     ui.add_space(4.0);
     ui.add(
@@ -1357,7 +1355,7 @@ fn products_section(ui: &mut egui::Ui, s: &mut State) {
     ui.add_space(4.0);
     ui.horizontal(|ui| {
         egui::Frame::new()
-            .fill(TINT)
+            .fill(c::PRIMARY_CONTAINER)
             .corner_radius(9.0)
             .inner_margin(3.0)
             .show(ui, |ui| {
@@ -1414,7 +1412,7 @@ fn products_section(ui: &mut egui::Ui, s: &mut State) {
             } else {
                 p.brand_name.as_str()
             };
-            if check_row(ui, Id::new(("chk", "prod", p.id)), on, &p.name, sub) {
+            if check_row(ui, Id::unique(("chk", "prod", p.id)), on, &p.name, sub) {
                 toggles.push((p.id, !on));
             }
         }
@@ -1442,8 +1440,8 @@ fn list_box(
     add_rows: impl FnOnce(&mut egui::Ui, Range<usize>),
 ) {
     egui::Frame::new()
-        .fill(CANVAS)
-        .stroke(Stroke::new(1.0_f32, BORDER))
+        .fill(c::BACKGROUND)
+        .stroke(Stroke::new(1.0_f32, c::OUTLINE_VARIANT))
         .corner_radius(9.0)
         .inner_margin(Margin::symmetric(6, 6))
         .show(ui, |ui| {
@@ -1459,13 +1457,13 @@ fn list_box(
 
 fn empty_box(ui: &mut egui::Ui, msg: &str) {
     egui::Frame::new()
-        .fill(CANVAS)
-        .stroke(Stroke::new(1.0_f32, BORDER))
+        .fill(c::BACKGROUND)
+        .stroke(Stroke::new(1.0_f32, c::OUTLINE_VARIANT))
         .corner_radius(9.0)
         .inner_margin(Margin::symmetric(12, 14))
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
-            ui.label(RichText::new(msg).size(11.5).color(MUTED));
+            ui.label(RichText::new(msg).size(11.5).color(c::ON_SURFACE_VARIANT));
         });
 }
 
@@ -1484,7 +1482,7 @@ fn check_row(ui: &mut egui::Ui, key: Id, checked: bool, title: &str, sub: &str) 
         0.0,
         TextFormat {
             font_id: FontId::proportional(12.5),
-            color: INK,
+            color: c::ON_SURFACE,
             ..Default::default()
         },
     );
@@ -1494,7 +1492,7 @@ fn check_row(ui: &mut egui::Ui, key: Id, checked: bool, title: &str, sub: &str) 
             0.0,
             TextFormat {
                 font_id: FontId::proportional(11.0),
-                color: MUTED,
+                color: c::ON_SURFACE_VARIANT,
                 ..Default::default()
             },
         );
@@ -1506,19 +1504,23 @@ fn check_row(ui: &mut egui::Ui, key: Id, checked: bool, title: &str, sub: &str) 
 
     let p = ui.painter();
     if hov > 0.0 {
-        p.rect_filled(rect, 7.0, TINT.gamma_multiply(hov));
+        p.rect_filled(rect, 7.0, c::PRIMARY_CONTAINER.gamma_multiply(hov));
     }
     let bx = Rect::from_center_size(pos2(rect.left() + 18.0, rect.center().y), Vec2::splat(16.0));
-    p.rect_filled(bx, 4.5, BORDER_STRONG.lerp_to_gamma(PURPLE, on));
-    p.rect_filled(bx.shrink(1.2), 3.5, PANEL.lerp_to_gamma(PURPLE, on));
+    p.rect_filled(bx, 4.5, c::OUTLINE.lerp_to_gamma(c::PRIMARY, on));
+    p.rect_filled(
+        bx.shrink(1.2),
+        3.5,
+        c::SURFACE.lerp_to_gamma(c::PRIMARY, on),
+    );
     if on > 0.01 {
         let o = bx.left_top();
-        let st = Stroke::new(1.8_f32, Color32::WHITE.gamma_multiply(on));
+        let st = Stroke::new(1.8_f32, c::SURFACE.gamma_multiply(on));
         p.line_segment([o + vec2(3.8, 8.2), o + vec2(6.8, 11.2)], st);
         p.line_segment([o + vec2(6.8, 11.2), o + vec2(12.2, 4.8)], st);
     }
     let gy = rect.center().y - g.size().y / 2.0;
-    p.galley(pos2(rect.left() + 34.0, gy), g, INK);
+    p.galley(pos2(rect.left() + 34.0, gy), g, c::ON_SURFACE);
     resp.clicked()
 }
 
@@ -1665,12 +1667,18 @@ fn section(ui: &mut egui::Ui, title: &str, subtitle: &str) {
     ui.add_space(14.0);
     ui.horizontal(|ui| {
         let (r, _) = ui.allocate_exact_size(vec2(3.0, 13.0), Sense::hover());
-        ui.painter().rect_filled(r, 2.0, PURPLE);
-        ui.label(RichText::new(title).size(10.5).strong().color(INK));
+        ui.painter().rect_filled(r, 2.0, c::PRIMARY);
+        ui.label(
+            RichText::new(title)
+                .size(10.5)
+                .strong()
+                .color(c::ON_SURFACE),
+        );
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if !subtitle.is_empty() {
                 ui.add(
-                    egui::Label::new(RichText::new(subtitle).size(10.5).color(FAINT)).truncate(),
+                    egui::Label::new(RichText::new(subtitle).size(10.5).color(c::OUTLINE))
+                        .truncate(),
                 );
             }
         });
@@ -1693,24 +1701,17 @@ struct Opts {
 fn state_picker(ui: &mut egui::Ui, form: &mut Form) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 2.0;
-        ui.label(RichText::new("State").size(11.5).strong().color(MUTED));
-        ui.label(RichText::new("*").size(11.5).color(RED));
+        ui.label(
+            RichText::new("State")
+                .size(11.5)
+                .strong()
+                .color(c::ON_SURFACE_VARIANT),
+        );
+        ui.label(RichText::new("*").size(11.5).color(c::ERROR));
     });
-    let selected = state_name(&form.state_code).unwrap_or("Select state");
-    egui::ComboBox::from_id_salt("aster_supplier_state")
-        .width(ui.available_width())
-        .selected_text(selected)
-        .show_ui(ui, |ui| {
-            for (code, name) in GST_STATES {
-                if ui
-                    .selectable_label(form.state_code == *code, format!("{code}  ·  {name}"))
-                    .clicked()
-                {
-                    form.state_code = (*code).to_owned();
-                    form.state = (*name).to_owned();
-                }
-            }
-        });
+    if crate::widgets::state_picker(ui, "aster_supplier_state", &mut form.state_code) {
+        form.state = state_name(&form.state_code).unwrap_or_default().to_owned();
+    }
     ui.add_space(4.0);
 }
 
@@ -1721,7 +1722,7 @@ fn state_code_display(ui: &mut egui::Ui, code: &str) {
             RichText::new("GST state code")
                 .size(11.5)
                 .strong()
-                .color(MUTED),
+                .color(c::ON_SURFACE_VARIANT),
         );
     });
     let value = if is_valid_state_code(code) {
@@ -1746,25 +1747,34 @@ fn field(ui: &mut egui::Ui, label: &str, value: &mut String, hint: &str) {
 fn field_with(ui: &mut egui::Ui, label: &str, value: &mut String, hint: &str, o: Opts) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 2.0;
-        ui.label(RichText::new(label).size(11.5).strong().color(MUTED));
+        ui.label(
+            RichText::new(label)
+                .size(11.5)
+                .strong()
+                .color(c::ON_SURFACE_VARIANT),
+        );
         if o.required {
-            ui.label(RichText::new("*").size(11.5).color(RED));
+            ui.label(RichText::new("*").size(11.5).color(c::ERROR));
         }
     });
     ui.add_space(2.0);
     ui.scope(|ui| {
         if o.invalid {
             let v = ui.visuals_mut();
-            v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, RED);
-            v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, RED);
-            v.selection.stroke = Stroke::new(1.5_f32, RED);
+            v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, c::ERROR);
+            v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, c::ERROR);
+            v.selection.stroke = Stroke::new(1.5_f32, c::ERROR);
         }
         let resp = ui.add(
             egui::TextEdit::singleline(value)
                 .hint_text(hint)
                 .desired_width(f32::INFINITY)
                 .margin(Margin::symmetric(10, 7))
-                .horizontal_align(if o.right { Align::RIGHT } else { Align::LEFT }),
+                .align(if o.right {
+                    Align2::RIGHT_CENTER
+                } else {
+                    Align2::LEFT_CENTER
+                }),
         );
         if o.focus {
             resp.request_focus();
@@ -1773,11 +1783,11 @@ fn field_with(ui: &mut egui::Ui, label: &str, value: &mut String, hint: &str, o:
     });
     if let Some(n) = o.note.as_deref() {
         ui.add_space(2.0);
-        ui.label(
-            RichText::new(n)
-                .size(11.0)
-                .color(if o.note_error { RED } else { AMBER }),
-        );
+        ui.label(RichText::new(n).size(11.0).color(if o.note_error {
+            c::ERROR
+        } else {
+            c::WARNING_TEXT
+        }));
     }
     ui.add_space(6.0);
 }
@@ -1786,18 +1796,19 @@ fn switch(ui: &mut egui::Ui, salt: &str, on: &mut bool, label: &str) {
     ui.horizontal(|ui| {
         let (rect, _) = ui.allocate_exact_size(vec2(34.0, 18.0), Sense::hover());
         let resp = ui
-            .interact(rect, Id::new(("switch", salt)), Sense::click())
+            .interact(rect, Id::unique(("switch", salt)), Sense::click())
             .on_hover_cursor(CursorIcon::PointingHand);
         if resp.clicked() {
             *on = !*on;
         }
-        let t = ease(ui.ctx(), Id::new(("switch-anim", salt)), *on);
+        let t = ease(ui.ctx(), Id::unique(("switch-anim", salt)), *on);
         let p = ui.painter();
-        p.rect_filled(rect, 9.0, BORDER_STRONG.lerp_to_gamma(PURPLE, t));
+        p.rect_filled(rect, 9.0, c::OUTLINE.lerp_to_gamma(c::PRIMARY, t));
         let knob = pos2(rect.left() + 9.0 + 16.0 * t, rect.center().y);
-        p.circle_filled(knob, 7.0, Color32::WHITE);
+        p.circle_filled(knob, 7.0, c::SURFACE);
         let lab = ui.add(
-            egui::Label::new(RichText::new(label).size(12.5).color(INK)).sense(Sense::click()),
+            egui::Label::new(RichText::new(label).size(12.5).color(c::ON_SURFACE))
+                .sense(Sense::click()),
         );
         if lab.clicked() {
             *on = !*on;
@@ -1816,25 +1827,25 @@ fn button(ui: &mut egui::Ui, label: &str, kind: Kind) -> egui::Response {
     ui.scope(|ui| {
         let (fill, hover, fg, stroke, hover_stroke) = match kind {
             Kind::Primary => (
-                PURPLE,
-                PURPLE_DARK,
-                Color32::WHITE,
+                c::PRIMARY,
+                c::PRIMARY_DEEP,
+                c::SURFACE,
                 Stroke::NONE,
                 Stroke::NONE,
             ),
             Kind::Secondary => (
-                PANEL,
-                TINT,
-                INK,
-                Stroke::new(1.0_f32, BORDER_STRONG),
-                Stroke::new(1.0_f32, Color32::from_rgb(184, 172, 208)),
+                c::SURFACE,
+                c::PRIMARY_CONTAINER,
+                c::ON_SURFACE,
+                Stroke::new(1.0_f32, c::OUTLINE),
+                Stroke::new(1.0_f32, c::OUTLINE_MEDIUM),
             ),
             Kind::Danger => (
-                PANEL,
-                RED_BG,
-                RED,
-                Stroke::new(1.0_f32, Color32::from_rgb(232, 196, 196)),
-                Stroke::new(1.0_f32, RED),
+                c::SURFACE,
+                c::ERROR_CONTAINER,
+                c::ERROR,
+                Stroke::new(1.0_f32, c::ERROR_CONTAINER),
+                Stroke::new(1.0_f32, c::ERROR),
             ),
         };
         let v = ui.visuals_mut();
@@ -1855,15 +1866,17 @@ fn button(ui: &mut egui::Ui, label: &str, kind: Kind) -> egui::Response {
 }
 
 fn link_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
-    ui.add(egui::Button::new(RichText::new(text).size(11.5).strong().color(PURPLE)).frame(false))
-        .on_hover_cursor(CursorIcon::PointingHand)
+    ui.add(
+        egui::Button::new(RichText::new(text).size(11.5).strong().color(c::PRIMARY)).frame(false),
+    )
+    .on_hover_cursor(CursorIcon::PointingHand)
 }
 
 fn chip(ui: &mut egui::Ui, text: &str, on: bool) -> egui::Response {
     let (fill, fg) = if on {
-        (PANEL, PURPLE)
+        (c::SURFACE, c::PRIMARY)
     } else {
-        (Color32::TRANSPARENT, MUTED)
+        (Color32::TRANSPARENT, c::ON_SURFACE_VARIANT)
     };
     ui.add(
         egui::Button::new(RichText::new(text).size(12.0).strong().color(fg))
@@ -1876,9 +1889,9 @@ fn chip(ui: &mut egui::Ui, text: &str, on: bool) -> egui::Response {
 
 fn card(margin: f32) -> egui::Frame {
     egui::Frame::new()
-        .fill(PANEL)
-        .stroke(Stroke::new(1.0_f32, BORDER))
-        .corner_radius(12.0)
+        .fill(c::SURFACE)
+        .stroke(Stroke::new(1.0_f32, c::OUTLINE_VARIANT))
+        .corner_radius(8.0)
         .inner_margin(margin)
 }
 
@@ -1902,8 +1915,8 @@ fn card_sized<R>(
 
 fn stat_card(ui: &mut egui::Ui, w: f32, label: &str, value: String, accent: Color32) {
     egui::Frame::new()
-        .fill(PANEL)
-        .stroke(Stroke::new(1.0_f32, BORDER))
+        .fill(c::SURFACE)
+        .stroke(Stroke::new(1.0_f32, c::OUTLINE_VARIANT))
         .corner_radius(10.0)
         .inner_margin(Margin::symmetric(14, 10))
         .show(ui, |ui| {
@@ -1912,13 +1925,18 @@ fn stat_card(ui: &mut egui::Ui, w: f32, label: &str, value: String, accent: Colo
             ui.horizontal(|ui| {
                 let (r, _) = ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
                 ui.painter().circle_filled(r.center(), 4.0, accent);
-                ui.label(RichText::new(label).size(10.0).strong().color(MUTED));
+                ui.label(
+                    RichText::new(label)
+                        .size(10.0)
+                        .strong()
+                        .color(c::ON_SURFACE_VARIANT),
+                );
             });
             ui.label(
                 RichText::new(value)
                     .size(26.0)
                     .family(crate::theme::display_family())
-                    .color(INK),
+                    .color(c::ON_SURFACE),
             );
         });
 }
@@ -1935,7 +1953,7 @@ fn pill(ui: &mut egui::Ui, text: String, bg: Color32, fg: Color32) {
 
 fn hairline(ui: &mut egui::Ui) {
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
-    ui.painter().rect_filled(r, 0.0, BORDER);
+    ui.painter().rect_filled(r, 0.0, c::OUTLINE_VARIANT);
 }
 
 fn avatar(ui: &mut egui::Ui, name: &str, size: f32) {
@@ -1946,13 +1964,13 @@ fn avatar(ui: &mut egui::Ui, name: &str, size: f32) {
 fn paint_avatar(p: &egui::Painter, rect: Rect, name: &str) {
     let radius = rect.width() / 2.0;
     if name.trim().is_empty() {
-        p.circle_filled(rect.center(), radius, TINT);
+        p.circle_filled(rect.center(), radius, c::PRIMARY_CONTAINER);
         p.text(
             rect.center(),
             Align2::CENTER_CENTER,
             "+",
             FontId::proportional(rect.width() * 0.55),
-            PURPLE,
+            c::PRIMARY,
         );
         return;
     }

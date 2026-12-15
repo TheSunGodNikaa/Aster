@@ -1,29 +1,15 @@
-use crate::utils::currency::format_inr;
+use crate::theme::color as c;
+use crate::utils::currency::format_paise;
+use crate::widgets::{card, pill};
 use crate::{app::AsterApp, date::local_date};
 use eframe::egui::{
-    self, Align, Align2, Color32, CornerRadius, FontId, Id, Key, Layout, Margin, Pos2, Rect,
-    Response, RichText, ScrollArea, Sense, Shape, Stroke, TextStyle, Ui, Vec2,
+    self, Align, Align2, Color32, CornerRadius, Id, Key, Layout, Margin, Pos2, Rect, Response,
+    RichText, ScrollArea, Sense, Shape, Stroke, Ui, Vec2,
 };
 use std::collections::BTreeMap;
 use std::f32::consts::{PI, TAU};
 
 // ───────────────────────── Palette ─────────────────────────
-const TEXT: Color32 = crate::theme::color::ON_SURFACE;
-const MUTED: Color32 = crate::theme::color::ON_SURFACE_VARIANT;
-const FAINT: Color32 = crate::theme::color::OUTLINE;
-const PURPLE: Color32 = crate::theme::color::PRIMARY;
-const PURPLE_BG: Color32 = crate::theme::color::PRIMARY_CONTAINER;
-const CARD: Color32 = crate::theme::color::SURFACE;
-const BORDER: Color32 = crate::theme::color::OUTLINE_VARIANT;
-const ROW_ALT: Color32 = crate::theme::color::SURFACE_LOW;
-const HEADER_BG: Color32 = crate::theme::color::SURFACE_CONTAINER_LOW;
-const GREEN: Color32 = crate::theme::color::ON_SUCCESS_CONTAINER;
-const GREEN_BG: Color32 = crate::theme::color::SUCCESS_CONTAINER;
-const ORANGE: Color32 = crate::theme::color::WARNING;
-const ORANGE_BG: Color32 = crate::theme::color::WARNING_CONTAINER;
-const RED: Color32 = crate::theme::color::ERROR;
-const RED_BG: Color32 = crate::theme::color::ERROR_CONTAINER;
-
 const MODES: [&str; 4] = ["Cash", "UPI", "Bank transfer", "Cheque"];
 const MONTHS: [&str; 12] = [
     "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "Jan", "Feb", "Mar",
@@ -110,11 +96,11 @@ impl Invoice {
 
     fn status(&self) -> (&'static str, Color32, Color32) {
         if self.balance() == 0 {
-            ("Paid", GREEN, GREEN_BG)
+            ("Paid", c::SUCCESS_TEXT, c::SUCCESS_CONTAINER)
         } else if self.received > 0 {
-            ("Partial", ORANGE, ORANGE_BG)
+            ("Partial", c::WARNING, c::WARNING_CONTAINER)
         } else {
-            ("Unpaid", RED, RED_BG)
+            ("Unpaid", c::ERROR, c::ERROR_CONTAINER)
         }
     }
 }
@@ -242,7 +228,7 @@ fn reveal(ui: &mut Ui, progress: f32, add: impl FnOnce(&mut Ui)) {
 /// 0→1 progress since a dialog opened. Resets as soon as it is closed so the
 /// pop-in plays every time it is opened again.
 fn open_progress(ctx: &egui::Context, key: &str, open: bool, now: f64) -> f32 {
-    let id = Id::new(("inv_dialog_open", key));
+    let id = Id::unique(("inv_dialog_open", key));
     if !open {
         ctx.data_mut(|d| d.remove::<f64>(id));
         return 0.0;
@@ -258,7 +244,7 @@ fn open_progress(ctx: &egui::Context, key: &str, open: bool, now: f64) -> f32 {
 /// Dimmed backdrop that blocks the page behind a dialog. Returns true when clicked.
 fn backdrop(ctx: &egui::Context, salt: &'static str, progress: f32) -> bool {
     let screen = ctx.content_rect();
-    egui::Area::new(Id::new(salt))
+    egui::Area::new(Id::unique(salt))
         .order(egui::Order::Middle)
         .fixed_pos(screen.min)
         .show(ctx, |ui| {
@@ -282,7 +268,7 @@ fn tween_money(
     now: f64,
     first_start: f64,
 ) -> i64 {
-    let id = Id::new(("inv_tween", epoch, key));
+    let id = Id::unique(("inv_tween", epoch, key));
     let (mut from, mut to, mut start): (i64, i64, f64) =
         ctx.data(|d| d.get_temp(id))
             .unwrap_or((0, target, first_start));
@@ -310,7 +296,7 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
     crate::theme::page_fade_in(ui, "invoices", |ui| {
         let ctx = ui.ctx().clone();
         let now = ctx.input(|i| i.time);
-        let state_id = Id::new("aster_invoice_register_state");
+        let state_id = Id::unique("aster_invoice_register_state");
         let mut state = ctx.data_mut(|d| d.get_temp::<State>(state_id).unwrap_or_default());
 
         // The screen counts as "opened" when it was not drawn on the previous frame
@@ -392,15 +378,18 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
                 if !state.error.is_empty() {
                     let mut retry = false;
                     egui::Frame::new()
-                        .fill(RED_BG)
-                        .stroke(Stroke::new(1.0_f32, RED))
+                        .fill(c::ERROR_CONTAINER)
+                        .stroke(Stroke::new(1.0_f32, c::ERROR))
                         .corner_radius(CornerRadius::same(10))
                         .inner_margin(Margin::symmetric(14, 10))
                         .show(ui, |ui| {
                             ui.set_min_width(ui.available_width());
                             ui.horizontal(|ui| {
                                 ui.label(
-                                    RichText::new(&state.error).size(13.5).strong().color(RED),
+                                    RichText::new(&state.error)
+                                        .font(crate::theme::body(13.5))
+                                        .strong()
+                                        .color(c::ERROR),
                                 );
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                     if ui.button("Retry").clicked() {
@@ -418,8 +407,8 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
                 // Customer scope banner
                 if let Some(name) = state.customer.clone() {
                     egui::Frame::new()
-                        .fill(PURPLE_BG)
-                        .stroke(Stroke::new(1.0_f32, PURPLE))
+                        .fill(c::PRIMARY_CONTAINER)
+                        .stroke(Stroke::new(1.0_f32, c::PRIMARY))
                         .corner_radius(CornerRadius::same(10))
                         .inner_margin(Margin::symmetric(14, 10))
                         .show(ui, |ui| {
@@ -427,15 +416,20 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
                             ui.horizontal(|ui| {
                                 ui.label(
                                     RichText::new("CUSTOMER")
-                                        .size(11.0)
+                                        .font(crate::theme::body(11.0))
                                         .family(crate::theme::label_family())
-                                        .color(PURPLE),
+                                        .color(c::PRIMARY),
                                 );
-                                ui.label(RichText::new(&name).size(15.0).strong().color(TEXT));
+                                ui.label(
+                                    RichText::new(&name)
+                                        .font(crate::theme::body(15.0))
+                                        .strong()
+                                        .color(c::ON_SURFACE),
+                                );
                                 ui.label(
                                     RichText::new(format!("·  {} invoices", scoped.len()))
-                                        .size(13.0)
-                                        .color(MUTED),
+                                        .font(crate::theme::body(13.0))
+                                        .color(c::ON_SURFACE_VARIANT),
                                 );
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                     if ui.button("Show all customers").clicked() {
@@ -453,30 +447,34 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
                         metric(
                             &mut cols[0],
                             "INVOICED",
-                            &money(kpi_total),
+                            &format_paise(kpi_total),
                             "Posted invoice value",
-                            PURPLE,
+                            c::PRIMARY,
                         );
                         metric(
                             &mut cols[1],
                             "COLLECTED",
-                            &money(kpi_received),
+                            &format_paise(kpi_received),
                             &format!("{:.1}% of invoiced", st.percent()),
-                            GREEN,
+                            c::SUCCESS_TEXT,
                         );
                         metric(
                             &mut cols[2],
                             "OUTSTANDING",
-                            &money(kpi_outstanding),
+                            &format_paise(kpi_outstanding),
                             "Balance to collect",
-                            if st.outstanding > 0 { ORANGE } else { GREEN },
+                            if st.outstanding > 0 {
+                                c::WARNING
+                            } else {
+                                c::SUCCESS_TEXT
+                            },
                         );
                         metric(
                             &mut cols[3],
                             "PENDING INVOICES",
                             &st.pending().to_string(),
                             &format!("{} unpaid · {} partial", st.unpaid, st.partial),
-                            RED,
+                            c::ERROR,
                         );
                     });
                 });
@@ -648,20 +646,20 @@ fn header(ui: &mut Ui, app: &AsterApp, state: &mut State) {
             ui.spacing_mut().item_spacing.y = 2.0;
             ui.label(
                 RichText::new("TRANSACTIONS  /  RECEIVABLES")
-                    .size(11.0)
+                    .font(crate::theme::body(11.0))
                     .family(crate::theme::label_family())
-                    .color(PURPLE),
+                    .color(c::PRIMARY),
             );
             ui.label(
                 RichText::new("Invoice Management")
-                    .size(26.0)
+                    .font(crate::theme::body(26.0))
                     .family(crate::theme::display_family())
-                    .color(TEXT),
+                    .color(c::ON_SURFACE),
             );
             ui.label(
                 RichText::new("Track balances, record collections and review receipts.")
-                    .size(12.5)
-                    .color(MUTED),
+                    .font(crate::theme::body(12.5))
+                    .color(c::ON_SURFACE_VARIANT),
             );
         });
 
@@ -687,19 +685,19 @@ fn donut_card(ui: &mut Ui, state: &mut State, st: &Stats, grow: f32) {
             Seg {
                 label: "Paid",
                 value: st.paid as f32,
-                color: GREEN,
+                color: c::SUCCESS_TEXT,
                 filter: Filter::Paid,
             },
             Seg {
                 label: "Partial",
                 value: st.partial as f32,
-                color: ORANGE,
+                color: c::WARNING,
                 filter: Filter::Partial,
             },
             Seg {
                 label: "Unpaid",
                 value: st.unpaid as f32,
-                color: RED,
+                color: c::ERROR,
                 filter: Filter::Unpaid,
             },
         ];
@@ -723,8 +721,8 @@ fn donut_card(ui: &mut Ui, state: &mut State, st: &Stats, grow: f32) {
                         let r = ui.add(
                             egui::Button::new(
                                 RichText::new(seg.label)
-                                    .size(14.0)
-                                    .color(if active { seg.color } else { TEXT })
+                                    .font(crate::theme::body(14.0))
+                                    .color(if active { seg.color } else { c::ON_SURFACE })
                                     .strong(),
                             )
                             .frame(false),
@@ -735,11 +733,15 @@ fn donut_card(ui: &mut Ui, state: &mut State, st: &Stats, grow: f32) {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             ui.label(
                                 RichText::new((seg.value as usize).to_string())
-                                    .size(14.0)
+                                    .font(crate::theme::body(14.0))
                                     .strong()
-                                    .color(TEXT),
+                                    .color(c::ON_SURFACE),
                             );
-                            ui.label(RichText::new(format!("{pct:.0}%")).size(12.5).color(MUTED));
+                            ui.label(
+                                RichText::new(format!("{pct:.0}%"))
+                                    .font(crate::theme::body(12.5))
+                                    .color(c::ON_SURFACE_VARIANT),
+                            );
                         });
                     });
                 }
@@ -747,14 +749,14 @@ fn donut_card(ui: &mut Ui, state: &mut State, st: &Stats, grow: f32) {
                 ui.add_space(10.0);
                 ui.label(
                     RichText::new(format!("{:.1}% collected", st.percent()))
-                        .size(13.0)
+                        .font(crate::theme::body(13.0))
                         .strong()
-                        .color(GREEN),
+                        .color(c::SUCCESS_TEXT),
                 );
                 let (rect, _) =
                     ui.allocate_exact_size(Vec2::new(ui.available_width(), 10.0), Sense::hover());
                 ui.painter()
-                    .rect_filled(rect, CornerRadius::same(5), PURPLE_BG);
+                    .rect_filled(rect, CornerRadius::same(5), c::PRIMARY_CONTAINER);
                 if st.total > 0 {
                     let frac = (st.received as f32 / st.total as f32).clamp(0.0, 1.0);
                     let w = rect.width() * frac * grow;
@@ -762,7 +764,7 @@ fn donut_card(ui: &mut Ui, state: &mut State, st: &Stats, grow: f32) {
                         ui.painter().rect_filled(
                             Rect::from_min_size(rect.min, Vec2::new(w, rect.height())),
                             CornerRadius::same(5),
-                            GREEN,
+                            c::SUCCESS_TEXT,
                         );
                     }
                 }
@@ -798,14 +800,14 @@ fn top_customers_card(ui: &mut Ui, state: &mut State, scoped: &[Invoice], grow: 
             ui.vertical_centered(|ui| {
                 ui.label(
                     RichText::new("All invoices are fully collected")
-                        .size(14.5)
+                        .font(crate::theme::body(14.5))
                         .strong()
-                        .color(GREEN),
+                        .color(c::SUCCESS_TEXT),
                 );
                 ui.label(
                     RichText::new("No balances pending.")
-                        .size(12.5)
-                        .color(MUTED),
+                        .font(crate::theme::body(12.5))
+                        .color(c::ON_SURFACE_VARIANT),
                 );
             });
             return;
@@ -817,13 +819,13 @@ fn top_customers_card(ui: &mut Ui, state: &mut State, scoped: &[Invoice], grow: 
             ui.horizontal(|ui| {
                 ui.label(
                     RichText::new(format!("{}", rank + 1))
-                        .size(12.0)
+                        .font(crate::theme::body(12.0))
                         .strong()
-                        .color(FAINT),
+                        .color(c::OUTLINE),
                 );
                 let text = RichText::new(truncate(name, 24))
-                    .size(14.0)
-                    .color(if selected { PURPLE } else { TEXT });
+                    .font(crate::theme::body(14.0))
+                    .color(if selected { c::PRIMARY } else { c::ON_SURFACE });
                 let text = if selected { text.strong() } else { text };
                 let r = ui.add(egui::Button::new(text).frame(false));
                 if r.on_hover_text(name.as_str()).clicked() {
@@ -831,10 +833,10 @@ fn top_customers_card(ui: &mut Ui, state: &mut State, scoped: &[Invoice], grow: 
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.label(
-                        RichText::new(money(*amount))
-                            .size(14.0)
+                        RichText::new(format_paise(*amount))
+                            .font(crate::theme::body(14.0))
                             .strong()
-                            .color(ORANGE),
+                            .color(c::WARNING),
                     );
                     if all_outstanding > 0 {
                         ui.label(
@@ -842,8 +844,8 @@ fn top_customers_card(ui: &mut Ui, state: &mut State, scoped: &[Invoice], grow: 
                                 "{:.0}%",
                                 *amount as f64 / all_outstanding as f64 * 100.0
                             ))
-                            .size(12.0)
-                            .color(MUTED),
+                            .font(crate::theme::body(12.0))
+                            .color(c::ON_SURFACE_VARIANT),
                         );
                     }
                 });
@@ -851,18 +853,18 @@ fn top_customers_card(ui: &mut Ui, state: &mut State, scoped: &[Invoice], grow: 
 
             // Bars ease towards new values and grow in with a small stagger.
             let target = *amount as f32 / max as f32;
-            let eased = ctx.animate_value_with_time(Id::new(("inv_topbar", name)), target, 0.3);
+            let eased = ctx.animate_value_with_time(Id::unique(("inv_topbar", name)), target, 0.3);
             let stagger = ease_out((grow * 1.5 - rank as f32 * 0.14).clamp(0.0, 1.0));
             let (rect, _) =
                 ui.allocate_exact_size(Vec2::new(ui.available_width(), 8.0), Sense::hover());
             ui.painter()
-                .rect_filled(rect, CornerRadius::same(4), PURPLE_BG);
+                .rect_filled(rect, CornerRadius::same(4), c::PRIMARY_CONTAINER);
             let w = rect.width() * eased * stagger;
             if w > 0.5 {
                 ui.painter().rect_filled(
                     Rect::from_min_size(rect.min, Vec2::new(w, rect.height())),
                     CornerRadius::same(4),
-                    if selected { PURPLE } else { ORANGE },
+                    if selected { c::PRIMARY } else { c::WARNING },
                 );
             }
             ui.add_space(6.0);
@@ -882,9 +884,9 @@ fn monthly_card(ui: &mut Ui, year: i32, scoped: &[Invoice], grow: f32) {
                 );
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                legend_item(ui, GREEN, "Collected");
+                legend_item(ui, c::SUCCESS_TEXT, "Collected");
                 ui.add_space(8.0);
-                legend_item(ui, PURPLE, "Invoiced");
+                legend_item(ui, c::PRIMARY, "Invoiced");
             });
         });
         ui.add_space(12.0);
@@ -946,11 +948,11 @@ fn monthly_card(ui: &mut Ui, year: i32, scoped: &[Invoice], grow: f32) {
             let y = plot.bottom() - plot.height() * i as f32 / 4.0;
             let (a, b) = (Pos2::new(plot.left(), y), Pos2::new(plot.right(), y));
             if i == 0 {
-                painter.line_segment([a, b], Stroke::new(1.0_f32, MUTED));
+                painter.line_segment([a, b], Stroke::new(1.0_f32, c::ON_SURFACE_VARIANT));
             } else {
                 painter.extend(Shape::dashed_line(
                     &[a, b],
-                    Stroke::new(1.0_f32, BORDER),
+                    Stroke::new(1.0_f32, c::OUTLINE_VARIANT),
                     4.0,
                     4.0,
                 ));
@@ -959,20 +961,20 @@ fn monthly_card(ui: &mut Ui, year: i32, scoped: &[Invoice], grow: f32) {
                 Pos2::new(plot.left() - 8.0, y),
                 Align2::RIGHT_CENTER,
                 compact(top / 4 * i),
-                FontId::proportional(12.0),
-                MUTED,
+                crate::theme::body(12.0),
+                c::ON_SURFACE_VARIANT,
             );
         }
 
         // Sliding hover band
-        let last_id = Id::new("inv_month_last_hover");
+        let last_id = Id::unique("inv_month_last_hover");
         let last: usize = ctx.data(|d| d.get_temp(last_id)).unwrap_or(0);
         let target_idx = hovered.unwrap_or(last);
         ctx.data_mut(|d| d.insert_temp(last_id, target_idx));
         let band_x =
-            ctx.animate_value_with_time(Id::new("inv_month_band_x"), target_idx as f32, 0.12);
+            ctx.animate_value_with_time(Id::unique("inv_month_band_x"), target_idx as f32, 0.12);
         let band_a =
-            ctx.animate_bool_with_time(Id::new("inv_month_band_a"), hovered.is_some(), 0.12);
+            ctx.animate_bool_with_time(Id::unique("inv_month_band_a"), hovered.is_some(), 0.12);
         if band_a > 0.01 {
             let cx = plot.left() + group_w * (band_x + 0.5);
             painter.rect_filled(
@@ -981,7 +983,7 @@ fn monthly_card(ui: &mut Ui, year: i32, scoped: &[Invoice], grow: f32) {
                     Pos2::new(cx + group_w / 2.0 - 2.0, plot.bottom()),
                 ),
                 CornerRadius::same(6),
-                PURPLE_BG.gamma_multiply(band_a),
+                c::PRIMARY_CONTAINER.gamma_multiply(band_a),
             );
         }
 
@@ -990,7 +992,7 @@ fn monthly_card(ui: &mut Ui, year: i32, scoped: &[Invoice], grow: f32) {
             let cx = plot.left() + group_w * (i as f32 + 0.5);
             let bar_grow = ease_out((grow * 1.4 - i as f32 * 0.05).clamp(0.0, 1.0));
 
-            for (k, (value, color)) in [(invoiced[i], PURPLE), (collected[i], GREEN)]
+            for (k, (value, color)) in [(invoiced[i], c::PRIMARY), (collected[i], c::SUCCESS_TEXT)]
                 .into_iter()
                 .enumerate()
             {
@@ -1015,7 +1017,7 @@ fn monthly_card(ui: &mut Ui, year: i32, scoped: &[Invoice], grow: f32) {
                         se: 0,
                     },
                     if hovered == Some(i) {
-                        mix(color, Color32::WHITE, 0.12)
+                        mix(color, c::ON_PRIMARY, 0.12)
                     } else {
                         color
                     },
@@ -1027,15 +1029,15 @@ fn monthly_card(ui: &mut Ui, year: i32, scoped: &[Invoice], grow: f32) {
                 Pos2::new(cx, plot.bottom() + 8.0),
                 Align2::CENTER_TOP,
                 MONTHS[i],
-                FontId::proportional(12.0),
+                crate::theme::body(12.0),
                 if hovered == Some(i) || is_current {
-                    TEXT
+                    c::ON_SURFACE
                 } else {
-                    MUTED
+                    c::ON_SURFACE_VARIANT
                 },
             );
             if is_current {
-                painter.circle_filled(Pos2::new(cx, plot.bottom() + 25.0), 2.5, PURPLE);
+                painter.circle_filled(Pos2::new(cx, plot.bottom() + 25.0), 2.5, c::PRIMARY);
             }
         }
 
@@ -1045,7 +1047,7 @@ fn monthly_card(ui: &mut Ui, year: i32, scoped: &[Invoice], grow: f32) {
             let y = plot.bottom() - plot.height() * (average as f32 / top as f32).clamp(0.0, 1.0);
             painter.extend(Shape::dashed_line(
                 &[Pos2::new(plot.left(), y), Pos2::new(plot.right(), y)],
-                Stroke::new(1.2_f32, PURPLE.gamma_multiply(0.55 * a)),
+                Stroke::new(1.2_f32, c::PRIMARY.gamma_multiply(0.55 * a)),
                 6.0,
                 4.0,
             ));
@@ -1053,8 +1055,8 @@ fn monthly_card(ui: &mut Ui, year: i32, scoped: &[Invoice], grow: f32) {
                 Pos2::new(plot.right() - 2.0, y - 3.0),
                 Align2::RIGHT_BOTTOM,
                 format!("avg invoiced {}", compact(average)),
-                FontId::proportional(11.0),
-                PURPLE.gamma_multiply(a),
+                crate::theme::body(11.0),
+                c::PRIMARY.gamma_multiply(a),
             );
         }
 
@@ -1068,32 +1070,32 @@ fn monthly_card(ui: &mut Ui, year: i32, scoped: &[Invoice], grow: f32) {
             resp.on_hover_ui_at_pointer(|ui| {
                 ui.label(
                     RichText::new(format!("{} {}", MONTHS[i], y))
-                        .size(14.0)
+                        .font(crate::theme::body(14.0))
                         .strong(),
                 );
                 ui.label(
-                    RichText::new(format!("Invoiced: {}", money(invoiced[i])))
-                        .size(13.0)
-                        .color(PURPLE),
+                    RichText::new(format!("Invoiced: {}", format_paise(invoiced[i])))
+                        .font(crate::theme::body(13.0))
+                        .color(c::PRIMARY),
                 );
                 ui.label(
-                    RichText::new(format!("Collected: {}", money(collected[i])))
-                        .size(13.0)
-                        .color(GREEN),
+                    RichText::new(format!("Collected: {}", format_paise(collected[i])))
+                        .font(crate::theme::body(13.0))
+                        .color(c::SUCCESS_TEXT),
                 );
                 ui.label(
                     RichText::new(format!(
                         "Outstanding: {}",
-                        money((invoiced[i] - collected[i]).max(0))
+                        format_paise((invoiced[i] - collected[i]).max(0))
                     ))
-                    .size(13.0)
-                    .color(ORANGE),
+                    .font(crate::theme::body(13.0))
+                    .color(c::WARNING),
                 );
                 if invoiced[i] > 0 {
                     ui.label(
                         RichText::new(format!("Collection rate: {rate:.0}%"))
-                            .size(12.5)
-                            .color(MUTED),
+                            .font(crate::theme::body(12.5))
+                            .color(c::ON_SURFACE_VARIANT),
                     );
                 }
             });
@@ -1142,7 +1144,9 @@ fn register_card(
                     .unwrap_or_else(|| "All customers".to_owned());
                 egui::ComboBox::from_id_salt("invoice_customer_filter")
                     .width(260.0)
-                    .selected_text(RichText::new(truncate(&current, 30)).size(14.0))
+                    .selected_text(
+                        RichText::new(truncate(&current, 30)).font(crate::theme::body(14.0)),
+                    )
                     .show_ui(ui, |ui| {
                         ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
                             ui.selectable_value(&mut state.customer, None, "All customers");
@@ -1160,7 +1164,9 @@ fn register_card(
                 ui.label(caps("PERIOD"));
                 egui::ComboBox::from_id_salt("invoice_period_filter")
                     .width(140.0)
-                    .selected_text(RichText::new(state.period.label()).size(14.0))
+                    .selected_text(
+                        RichText::new(state.period.label()).font(crate::theme::body(14.0)),
+                    )
                     .show_ui(ui, |ui| {
                         for period in Period::ALL {
                             ui.selectable_value(&mut state.period, period, period.label());
@@ -1214,15 +1220,15 @@ fn register_card(
                     .filter(|i| matches_filter(i, filter))
                     .count();
                 let selected = state.filter == filter;
-                let t = ctx.animate_bool_with_time(Id::new(("inv_chip", label)), selected, 0.15);
+                let t = ctx.animate_bool_with_time(Id::unique(("inv_chip", label)), selected, 0.15);
                 let button = egui::Button::new(
                     RichText::new(format!("{label}   {n}"))
-                        .size(13.0)
+                        .font(crate::theme::body(13.0))
                         .strong()
-                        .color(mix(MUTED, PURPLE, t)),
+                        .color(mix(c::ON_SURFACE_VARIANT, c::PRIMARY, t)),
                 )
-                .fill(mix(CARD, PURPLE_BG, t))
-                .stroke(Stroke::new(1.0_f32, mix(BORDER, PURPLE, t)))
+                .fill(mix(c::SURFACE, c::PRIMARY_CONTAINER, t))
+                .stroke(Stroke::new(1.0_f32, mix(c::OUTLINE_VARIANT, c::PRIMARY, t)))
                 .corner_radius(CornerRadius::same(16))
                 .min_size(Vec2::new(0.0, 30.0));
                 if ui.add(button).clicked() {
@@ -1260,7 +1266,7 @@ fn register_card(
 
         // ── Header row (click a column to sort)
         egui::Frame::new()
-            .fill(HEADER_BG)
+            .fill(c::SURFACE_CONTAINER_LOW)
             .corner_radius(CornerRadius {
                 nw: 8,
                 ne: 8,
@@ -1295,9 +1301,13 @@ fn register_card(
                                 let r = ui.add(
                                     egui::Button::new(
                                         RichText::new(format!("{label}{arrow}"))
-                                            .size(11.0)
+                                            .font(crate::theme::body(11.0))
                                             .strong()
-                                            .color(if active { PURPLE } else { MUTED }),
+                                            .color(if active {
+                                                c::PRIMARY
+                                            } else {
+                                                c::ON_SURFACE_VARIANT
+                                            }),
                                     )
                                     .frame(false),
                                 );
@@ -1324,7 +1334,7 @@ fn register_card(
 
         // ── Rows: exactly VISIBLE_ROWS tall before it needs to scroll
         egui::Frame::new()
-            .stroke(Stroke::new(1.0_f32, BORDER))
+            .stroke(Stroke::new(1.0_f32, c::OUTLINE_VARIANT))
             .corner_radius(CornerRadius {
                 nw: 0,
                 ne: 0,
@@ -1341,15 +1351,15 @@ fn register_card(
                     ui.vertical_centered(|ui| {
                         ui.label(
                             RichText::new("No matching invoices")
-                                .size(16.0)
+                                .font(crate::theme::body(16.0))
                                 .family(crate::theme::heading_family())
-                                .color(TEXT),
+                                .color(c::ON_SURFACE),
                         );
                         ui.add_space(4.0);
                         ui.label(
                             RichText::new("Try a different search, customer, period or status.")
-                                .size(13.0)
-                                .color(MUTED),
+                                .font(crate::theme::body(13.0))
+                                .color(c::ON_SURFACE_VARIANT),
                         );
                     });
                     ui.add_space(34.0);
@@ -1371,18 +1381,25 @@ fn register_card(
 
                             let hovering = ui.rect_contains_pointer(rect);
                             let hot = ctx.animate_bool_with_time(
-                                Id::new(("inv_row_hover", invoice.id)),
+                                Id::unique(("inv_row_hover", invoice.id)),
                                 hovering,
                                 0.12,
                             );
-                            let base = if idx % 2 == 0 { CARD } else { ROW_ALT };
-                            ui.painter()
-                                .rect_filled(rect, 0.0, mix(base, PURPLE_BG, hot * 0.8));
+                            let base = if idx % 2 == 0 {
+                                c::SURFACE
+                            } else {
+                                c::SURFACE_LOW
+                            };
+                            ui.painter().rect_filled(
+                                rect,
+                                0.0,
+                                mix(base, c::PRIMARY_CONTAINER, hot * 0.8),
+                            );
                             if hot > 0.01 {
                                 ui.painter().rect_filled(
                                     Rect::from_min_size(rect.min, Vec2::new(3.0, ROW_H)),
                                     0.0,
-                                    PURPLE.gamma_multiply(hot),
+                                    c::PRIMARY.gamma_multiply(hot),
                                 );
                             }
                             if resp.double_clicked() {
@@ -1405,21 +1422,25 @@ fn register_card(
                             cell(row, w[0], ROW_H, Align::Min, |ui| {
                                 ui.label(
                                     RichText::new(&invoice.number)
-                                        .size(14.0)
+                                        .font(crate::theme::body(14.0))
                                         .strong()
-                                        .color(TEXT),
+                                        .color(c::ON_SURFACE),
                                 );
                             });
                             cell(row, w[1], ROW_H, Align::Min, |ui| {
-                                ui.label(RichText::new(&invoice.date).size(13.5).color(MUTED));
+                                ui.label(
+                                    RichText::new(&invoice.date)
+                                        .font(crate::theme::body(13.5))
+                                        .color(c::ON_SURFACE_VARIANT),
+                                );
                             });
                             cell(row, w[2], ROW_H, Align::Min, |ui| {
                                 let max_chars = ((w[2] / 7.6) as usize).max(8);
                                 let r = ui.add(
                                     egui::Button::new(
                                         RichText::new(truncate(&invoice.customer, max_chars))
-                                            .size(14.0)
-                                            .color(TEXT),
+                                            .font(crate::theme::body(14.0))
+                                            .color(c::ON_SURFACE),
                                     )
                                     .frame(false),
                                 );
@@ -1439,7 +1460,11 @@ fn register_card(
                                 ui.add_space(3.0);
                                 let (bar, _) =
                                     ui.allocate_exact_size(Vec2::new(46.0, 3.0), Sense::hover());
-                                ui.painter().rect_filled(bar, CornerRadius::same(2), BORDER);
+                                ui.painter().rect_filled(
+                                    bar,
+                                    CornerRadius::same(2),
+                                    c::OUTLINE_VARIANT,
+                                );
                                 if invoice.total > 0 {
                                     let frac = (invoice.received as f32 / invoice.total as f32)
                                         .clamp(0.0, 1.0);
@@ -1455,22 +1480,28 @@ fn register_card(
                             });
                             cell(row, w[4], ROW_H, Align::Max, |ui| {
                                 ui.label(
-                                    RichText::new(money(invoice.total)).size(13.5).color(TEXT),
+                                    RichText::new(format_paise(invoice.total))
+                                        .font(crate::theme::body(13.5))
+                                        .color(c::ON_SURFACE),
                                 );
                             });
                             cell(row, w[5], ROW_H, Align::Max, |ui| {
                                 ui.label(
-                                    RichText::new(money(invoice.received))
-                                        .size(13.5)
-                                        .color(GREEN),
+                                    RichText::new(format_paise(invoice.received))
+                                        .font(crate::theme::body(13.5))
+                                        .color(c::SUCCESS_TEXT),
                                 );
                             });
                             cell(row, w[6], ROW_H, Align::Max, |ui| {
                                 ui.label(
-                                    RichText::new(money(invoice.balance()))
-                                        .size(13.5)
+                                    RichText::new(format_paise(invoice.balance()))
+                                        .font(crate::theme::body(13.5))
                                         .strong()
-                                        .color(if invoice.balance() > 0 { ORANGE } else { MUTED }),
+                                        .color(if invoice.balance() > 0 {
+                                            c::WARNING
+                                        } else {
+                                            c::ON_SURFACE_VARIANT
+                                        }),
                                 );
                             });
 
@@ -1483,7 +1514,8 @@ fn register_card(
                                     if ui
                                         .add(
                                             egui::Button::new(
-                                                RichText::new("View invoice").size(13.0),
+                                                RichText::new("View invoice")
+                                                    .font(crate::theme::body(13.0)),
                                             )
                                             .min_size(Vec2::new(0.0, 30.0)),
                                         )
@@ -1494,8 +1526,11 @@ fn register_card(
                                     }
                                     if ui
                                         .add(
-                                            egui::Button::new(RichText::new("History").size(13.0))
-                                                .min_size(Vec2::new(0.0, 30.0)),
+                                            egui::Button::new(
+                                                RichText::new("History")
+                                                    .font(crate::theme::body(13.0)),
+                                            )
+                                            .min_size(Vec2::new(0.0, 30.0)),
                                         )
                                         .clicked()
                                     {
@@ -1506,11 +1541,11 @@ fn register_card(
                                             .add(
                                                 egui::Button::new(
                                                     RichText::new("＋ Record payment")
-                                                        .size(13.0)
+                                                        .font(crate::theme::body(13.0))
                                                         .strong()
-                                                        .color(Color32::WHITE),
+                                                        .color(c::ON_PRIMARY),
                                                 )
-                                                .fill(PURPLE)
+                                                .fill(c::PRIMARY)
                                                 .min_size(Vec2::new(0.0, 30.0)),
                                             )
                                             .clicked()
@@ -1535,25 +1570,33 @@ fn register_card(
                     filtered.len(),
                     scoped.len()
                 ))
-                .size(12.5)
-                .color(MUTED),
-            );
-            ui.label(RichText::new("·").size(12.5).color(FAINT));
-            ui.label(
-                RichText::new(format!("Invoiced {}", money(view_total)))
-                    .size(12.5)
-                    .color(MUTED),
+                .font(crate::theme::body(12.5))
+                .color(c::ON_SURFACE_VARIANT),
             );
             ui.label(
-                RichText::new(format!("Collected {}", money(view_received)))
-                    .size(12.5)
-                    .color(GREEN),
+                RichText::new("·")
+                    .font(crate::theme::body(12.5))
+                    .color(c::OUTLINE),
             );
             ui.label(
-                RichText::new(format!("Outstanding {}", money(view_balance)))
-                    .size(12.5)
+                RichText::new(format!("Invoiced {}", format_paise(view_total)))
+                    .font(crate::theme::body(12.5))
+                    .color(c::ON_SURFACE_VARIANT),
+            );
+            ui.label(
+                RichText::new(format!("Collected {}", format_paise(view_received)))
+                    .font(crate::theme::body(12.5))
+                    .color(c::SUCCESS_TEXT),
+            );
+            ui.label(
+                RichText::new(format!("Outstanding {}", format_paise(view_balance)))
+                    .font(crate::theme::body(12.5))
                     .strong()
-                    .color(if view_balance > 0 { ORANGE } else { GREEN }),
+                    .color(if view_balance > 0 {
+                        c::WARNING
+                    } else {
+                        c::SUCCESS_TEXT
+                    }),
             );
 
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -1568,9 +1611,13 @@ fn register_card(
                 };
                 let button = egui::Button::new(
                     RichText::new(label)
-                        .size(13.0)
+                        .font(crate::theme::body(13.0))
                         .strong()
-                        .color(if just_copied { GREEN } else { PURPLE }),
+                        .color(if just_copied {
+                            c::SUCCESS_TEXT
+                        } else {
+                            c::PRIMARY
+                        }),
                 )
                 .min_size(Vec2::new(0.0, 30.0));
                 if ui
@@ -1587,13 +1634,6 @@ fn register_card(
 }
 
 // ───────────────────────── Dialogs ─────────────────────────
-fn dialog_frame(ctx: &egui::Context, progress: f32) -> egui::Frame {
-    egui::Frame::window(&ctx.style_of(egui::Theme::Light))
-        .inner_margin(Margin::same(22))
-        .corner_radius(CornerRadius::same(14))
-        .multiply_with_opacity(progress)
-}
-
 fn payment_window(
     ctx: &egui::Context,
     p: &mut PaymentDraft,
@@ -1610,7 +1650,7 @@ fn payment_window(
             Align2::CENTER_CENTER,
             Vec2::new(0.0, (1.0 - progress) * 18.0),
         )
-        .frame(dialog_frame(ctx, progress))
+        .frame(crate::widgets::dialog_frame(ctx, progress))
         .show(ctx, |ui| {
             ui.set_opacity(progress);
             apply_style(ui);
@@ -1620,21 +1660,21 @@ fn payment_window(
                 ui.vertical(|ui| {
                     ui.label(
                         RichText::new("Record payment")
-                            .size(22.0)
+                            .font(crate::theme::body(22.0))
                             .strong()
-                            .color(TEXT),
+                            .color(c::ON_SURFACE),
                     );
                     ui.add_space(2.0);
                     ui.label(
                         RichText::new(&p.invoice.customer)
-                            .size(15.0)
+                            .font(crate::theme::body(15.0))
                             .strong()
-                            .color(PURPLE),
+                            .color(c::PRIMARY),
                     );
                     ui.label(
                         RichText::new(format!("{}  ·  {}", p.invoice.number, p.invoice.date))
-                            .size(13.0)
-                            .color(MUTED),
+                            .font(crate::theme::body(13.0))
+                            .color(c::ON_SURFACE_VARIANT),
                     );
                 });
                 ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
@@ -1646,13 +1686,23 @@ fn payment_window(
 
             ui.add_space(14.0);
             ui.columns(3, |cols| {
-                small_metric(&mut cols[0], "INVOICE TOTAL", &money(p.invoice.total), TEXT);
-                small_metric(&mut cols[1], "RECEIVED", &money(p.invoice.received), GREEN);
+                small_metric(
+                    &mut cols[0],
+                    "INVOICE TOTAL",
+                    &format_paise(p.invoice.total),
+                    c::ON_SURFACE,
+                );
+                small_metric(
+                    &mut cols[1],
+                    "RECEIVED",
+                    &format_paise(p.invoice.received),
+                    c::SUCCESS_TEXT,
+                );
                 small_metric(
                     &mut cols[2],
                     "BALANCE DUE",
-                    &money(p.invoice.balance()),
-                    ORANGE,
+                    &format_paise(p.invoice.balance()),
+                    c::WARNING,
                 );
             });
 
@@ -1677,7 +1727,7 @@ fn payment_window(
                     [width, 38.0],
                     egui::TextEdit::singleline(&mut p.amount)
                         .hint_text("e.g. 1250.00")
-                        .font(FontId::proportional(17.0)),
+                        .font(crate::theme::body(17.0)),
                 );
                 if ui
                     .add_sized([120.0, 38.0], egui::Button::new("Full balance"))
@@ -1687,7 +1737,11 @@ fn payment_window(
                 }
             });
             if let Some(err) = amount_err {
-                ui.label(RichText::new(err).size(12.5).color(RED));
+                ui.label(
+                    RichText::new(err)
+                        .font(crate::theme::body(12.5))
+                        .color(c::ERROR),
+                );
             }
 
             ui.add_space(12.0);
@@ -1696,8 +1750,8 @@ fn payment_window(
                 if !date_ok {
                     cols[0].label(
                         RichText::new("Use the format YYYY-MM-DD")
-                            .size(12.5)
-                            .color(RED),
+                            .font(crate::theme::body(12.5))
+                            .color(c::ERROR),
                     );
                 }
                 field(
@@ -1714,18 +1768,18 @@ fn payment_window(
                 for (i, mode) in MODES.iter().enumerate() {
                     let selected = p.mode == i;
                     let t = ui.ctx().animate_bool_with_time(
-                        Id::new(("inv_mode_chip", i)),
+                        Id::unique(("inv_mode_chip", i)),
                         selected,
                         0.15,
                     );
                     let button = egui::Button::new(
                         RichText::new(*mode)
-                            .size(13.5)
+                            .font(crate::theme::body(13.5))
                             .strong()
-                            .color(mix(MUTED, PURPLE, t)),
+                            .color(mix(c::ON_SURFACE_VARIANT, c::PRIMARY, t)),
                     )
-                    .fill(mix(CARD, PURPLE_BG, t))
-                    .stroke(Stroke::new(1.0_f32, mix(BORDER, PURPLE, t)))
+                    .fill(mix(c::SURFACE, c::PRIMARY_CONTAINER, t))
+                    .stroke(Stroke::new(1.0_f32, mix(c::OUTLINE_VARIANT, c::PRIMARY, t)))
                     .corner_radius(CornerRadius::same(8))
                     .min_size(Vec2::new(0.0, 34.0));
                     if ui.add(button).clicked() {
@@ -1745,7 +1799,12 @@ fn payment_window(
 
             if !p.error.is_empty() {
                 ui.add_space(8.0);
-                ui.label(RichText::new(&p.error).size(13.0).strong().color(RED));
+                ui.label(
+                    RichText::new(&p.error)
+                        .font(crate::theme::body(13.0))
+                        .strong()
+                        .color(c::ERROR),
+                );
             }
 
             ui.add_space(16.0);
@@ -1759,10 +1818,14 @@ fn payment_window(
                 ui.vertical(|ui| {
                     ui.label(caps("BALANCE AFTER PAYMENT"));
                     ui.label(
-                        RichText::new(money(remaining))
-                            .size(17.0)
+                        RichText::new(format_paise(remaining))
+                            .font(crate::theme::body(17.0))
                             .strong()
-                            .color(if remaining == 0 { GREEN } else { ORANGE }),
+                            .color(if remaining == 0 {
+                                c::SUCCESS_TEXT
+                            } else {
+                                c::WARNING
+                            }),
                     );
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -1771,11 +1834,11 @@ fn payment_window(
                             valid,
                             egui::Button::new(
                                 RichText::new("Save receipt")
-                                    .size(14.5)
+                                    .font(crate::theme::body(14.5))
                                     .strong()
-                                    .color(Color32::WHITE),
+                                    .color(c::ON_PRIMARY),
                             )
-                            .fill(PURPLE)
+                            .fill(c::PRIMARY)
                             .min_size(Vec2::new(140.0, 38.0)),
                         )
                         .clicked()
@@ -1809,7 +1872,7 @@ fn history_window(
             Align2::CENTER_CENTER,
             Vec2::new(0.0, (1.0 - progress) * 18.0),
         )
-        .frame(dialog_frame(ctx, progress))
+        .frame(crate::widgets::dialog_frame(ctx, progress))
         .show(ctx, |ui| {
             ui.set_opacity(progress);
             apply_style(ui);
@@ -1819,21 +1882,21 @@ fn history_window(
                 ui.vertical(|ui| {
                     ui.label(
                         RichText::new("Payment history")
-                            .size(18.0)
+                            .font(crate::theme::body(18.0))
                             .family(crate::theme::heading_family())
-                            .color(TEXT),
+                            .color(c::ON_SURFACE),
                     );
                     if let Some(invoice) = invoice {
                         ui.label(
                             RichText::new(&invoice.customer)
-                                .size(15.0)
+                                .font(crate::theme::body(15.0))
                                 .strong()
-                                .color(PURPLE),
+                                .color(c::PRIMARY),
                         );
                         ui.label(
                             RichText::new(format!("{}  ·  {}", invoice.number, invoice.date))
-                                .size(13.0)
-                                .color(MUTED),
+                                .font(crate::theme::body(13.0))
+                                .color(c::ON_SURFACE_VARIANT),
                         );
                     }
                 });
@@ -1847,13 +1910,23 @@ fn history_window(
             if let Some(invoice) = invoice {
                 ui.add_space(14.0);
                 ui.columns(3, |cols| {
-                    small_metric(&mut cols[0], "INVOICE TOTAL", &money(invoice.total), TEXT);
-                    small_metric(&mut cols[1], "RECEIVED", &money(invoice.received), GREEN);
+                    small_metric(
+                        &mut cols[0],
+                        "INVOICE TOTAL",
+                        &format_paise(invoice.total),
+                        c::ON_SURFACE,
+                    );
+                    small_metric(
+                        &mut cols[1],
+                        "RECEIVED",
+                        &format_paise(invoice.received),
+                        c::SUCCESS_TEXT,
+                    );
                     small_metric(
                         &mut cols[2],
                         "BALANCE DUE",
-                        &money(invoice.balance()),
-                        ORANGE,
+                        &format_paise(invoice.balance()),
+                        c::WARNING,
                     );
                 });
             }
@@ -1865,14 +1938,14 @@ fn history_window(
                 ui.vertical_centered(|ui| {
                     ui.label(
                         RichText::new("No payments recorded yet")
-                            .size(15.0)
+                            .font(crate::theme::body(15.0))
                             .strong()
-                            .color(TEXT),
+                            .color(c::ON_SURFACE),
                     );
                     ui.label(
                         RichText::new("Use “Record payment” on the invoice row.")
-                            .size(13.0)
-                            .color(MUTED),
+                            .font(crate::theme::body(13.0))
+                            .color(c::ON_SURFACE_VARIANT),
                     );
                 });
                 ui.add_space(16.0);
@@ -1883,27 +1956,31 @@ fn history_window(
                             ui.vertical(|ui| {
                                 ui.label(
                                     RichText::new(format!("{}  ·  {}", receipt.date, receipt.mode))
-                                        .size(14.0)
+                                        .font(crate::theme::body(14.0))
                                         .strong()
-                                        .color(TEXT),
+                                        .color(c::ON_SURFACE),
                                 );
                                 if !receipt.reference.is_empty() {
                                     ui.label(
                                         RichText::new(format!("Ref: {}", receipt.reference))
-                                            .size(12.5)
-                                            .color(MUTED),
+                                            .font(crate::theme::body(12.5))
+                                            .color(c::ON_SURFACE_VARIANT),
                                     );
                                 }
                                 if !receipt.notes.is_empty() {
-                                    ui.label(RichText::new(&receipt.notes).size(12.5).color(MUTED));
+                                    ui.label(
+                                        RichText::new(&receipt.notes)
+                                            .font(crate::theme::body(12.5))
+                                            .color(c::ON_SURFACE_VARIANT),
+                                    );
                                 }
                             });
                             ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
                                 ui.label(
-                                    RichText::new(money(receipt.amount))
-                                        .size(15.0)
+                                    RichText::new(format_paise(receipt.amount))
+                                        .font(crate::theme::body(15.0))
                                         .strong()
-                                        .color(GREEN),
+                                        .color(c::SUCCESS_TEXT),
                                 );
                             });
                         });
@@ -2053,7 +2130,7 @@ fn donut(ui: &mut Ui, rect: Rect, resp: &Response, segs: &[Seg], count: usize, g
     let total: f32 = segs.iter().map(|s| s.value).sum();
 
     // background track
-    painter.circle_stroke(center, radius, Stroke::new(thickness, PURPLE_BG));
+    painter.circle_stroke(center, radius, Stroke::new(thickness, c::PRIMARY_CONTAINER));
 
     let mut hovered: Option<usize> = None;
     if total > 0.0 {
@@ -2086,7 +2163,7 @@ fn donut(ui: &mut Ui, rect: Rect, resp: &Response, segs: &[Seg], count: usize, g
         for (i, seg) in segs.iter().enumerate() {
             let sweep = seg.value / total * TAU * grow;
             let extra = ctx.animate_value_with_time(
-                Id::new(("inv_donut_seg", i)),
+                Id::unique(("inv_donut_seg", i)),
                 if hovered == Some(i) { 5.0 } else { 0.0 },
                 0.12,
             );
@@ -2109,21 +2186,21 @@ fn donut(ui: &mut Ui, rect: Rect, resp: &Response, segs: &[Seg], count: usize, g
             segs[i].label.to_owned() + " invoices",
             segs[i].color,
         ),
-        None => (count.to_string(), "invoices".to_owned(), TEXT),
+        None => (count.to_string(), "invoices".to_owned(), c::ON_SURFACE),
     };
     painter.text(
         center - Vec2::new(0.0, 9.0),
         Align2::CENTER_CENTER,
         top,
-        FontId::proportional(30.0),
+        crate::theme::body(30.0),
         color,
     );
     painter.text(
         center + Vec2::new(0.0, 17.0),
         Align2::CENTER_CENTER,
         bottom,
-        FontId::proportional(13.0),
-        MUTED,
+        crate::theme::body(13.0),
+        c::ON_SURFACE_VARIANT,
     );
 }
 
@@ -2143,49 +2220,33 @@ fn nice_max(max: i64) -> i64 {
 
 // ───────────────────────── UI helpers ─────────────────────────
 fn apply_style(ui: &mut Ui) {
+    let density = crate::theme::density(ui.ctx());
     let style = ui.style_mut();
-    style.spacing.item_spacing = Vec2::new(12.0, 8.0);
-    style.spacing.button_padding = Vec2::new(12.0, 6.0);
-    style
-        .text_styles
-        .insert(TextStyle::Body, FontId::proportional(14.0));
-    style
-        .text_styles
-        .insert(TextStyle::Button, FontId::proportional(14.0));
-    style
-        .text_styles
-        .insert(TextStyle::Small, FontId::proportional(12.0));
+    style.spacing.item_spacing = Vec2::new(density.gap(), density.small_gap());
+    style.spacing.button_padding = Vec2::new(12.0, density.small_gap() * 0.75);
 }
 
 fn caps(text: &str) -> RichText {
     RichText::new(text)
-        .size(11.0)
+        .font(crate::theme::body(11.0))
         .family(crate::theme::label_family())
-        .color(MUTED)
-}
-
-fn card(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
-    egui::Frame::new()
-        .fill(CARD)
-        .stroke(Stroke::new(1.0_f32, BORDER))
-        .corner_radius(CornerRadius::same(12))
-        .inner_margin(Margin::same(16))
-        .show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-            content(ui);
-        });
+        .color(c::ON_SURFACE_VARIANT)
 }
 
 fn section_title(ui: &mut Ui, title: &str, subtitle: &str) {
     ui.spacing_mut().item_spacing.y = 2.0;
     ui.label(
         RichText::new(title)
-            .size(16.0)
+            .font(crate::theme::body(16.0))
             .family(crate::theme::heading_family())
-            .color(TEXT),
+            .color(c::ON_SURFACE),
     );
     if !subtitle.is_empty() {
-        ui.label(RichText::new(subtitle).size(12.5).color(MUTED));
+        ui.label(
+            RichText::new(subtitle)
+                .font(crate::theme::body(12.5))
+                .color(c::ON_SURFACE_VARIANT),
+        );
     }
 }
 
@@ -2199,23 +2260,37 @@ fn metric(ui: &mut Ui, label: &str, value: &str, hint: &str, accent: Color32) {
         ui.add_space(4.0);
         ui.label(
             RichText::new(value)
-                .size(26.0)
+                .font(crate::theme::body(26.0))
                 .family(crate::theme::display_family())
-                .color(TEXT),
+                .color(c::ON_SURFACE),
         );
-        ui.label(RichText::new(hint).size(12.5).color(MUTED));
+        ui.label(
+            RichText::new(hint)
+                .font(crate::theme::body(12.5))
+                .color(c::ON_SURFACE_VARIANT),
+        );
     });
 }
 
 fn small_metric(ui: &mut Ui, label: &str, value: &str, color: Color32) {
     egui::Frame::new()
-        .fill(PURPLE_BG)
+        .fill(c::PRIMARY_CONTAINER)
         .corner_radius(CornerRadius::same(8))
         .inner_margin(Margin::same(10))
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
-            ui.label(RichText::new(label).size(10.5).strong().color(MUTED));
-            ui.label(RichText::new(value).size(15.0).strong().color(color));
+            ui.label(
+                RichText::new(label)
+                    .font(crate::theme::body(10.5))
+                    .strong()
+                    .color(c::ON_SURFACE_VARIANT),
+            );
+            ui.label(
+                RichText::new(value)
+                    .font(crate::theme::body(15.0))
+                    .strong()
+                    .color(color),
+            );
         });
 }
 
@@ -2233,18 +2308,16 @@ fn dot(ui: &mut Ui, color: Color32) {
 }
 
 fn legend_item(ui: &mut Ui, color: Color32, label: &str) {
-    ui.label(RichText::new(label).size(12.5).color(MUTED));
+    ui.label(
+        RichText::new(label)
+            .font(crate::theme::body(12.5))
+            .color(c::ON_SURFACE_VARIANT),
+    );
     dot(ui, color);
 }
 
 fn badge(ui: &mut Ui, text: &str, fg: Color32, bg: Color32) {
-    egui::Frame::new()
-        .fill(bg)
-        .corner_radius(CornerRadius::same(12))
-        .inner_margin(Margin::symmetric(10, 3))
-        .show(ui, |ui| {
-            ui.label(RichText::new(text).size(12.0).strong().color(fg));
-        });
+    pill(ui, text, fg, bg);
 }
 
 fn cell(ui: &mut Ui, width: f32, height: f32, align: Align, add: impl FnOnce(&mut Ui)) {
@@ -2333,10 +2406,6 @@ fn invoices_csv(list: &[&Invoice]) -> String {
 }
 
 // ───────────────────────── Formatting / parsing ─────────────────────────
-fn money(paise: i64) -> String {
-    format_inr(paise as f64 / 100.0)
-}
-
 fn trim_num(value: f64) -> String {
     let s = format!("{value:.2}");
     s.trim_end_matches('0').trim_end_matches('.').to_owned()
@@ -2360,17 +2429,7 @@ fn rupees_string(paise: i64) -> String {
 }
 
 fn valid_date(input: &str) -> bool {
-    let b = input.as_bytes();
-    if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
-        return false;
-    }
-    let digits = |r: std::ops::Range<usize>| b[r].iter().all(u8::is_ascii_digit);
-    if !(digits(0..4) && digits(5..7) && digits(8..10)) {
-        return false;
-    }
-    let month: u32 = input[5..7].parse().unwrap_or(0);
-    let day: u32 = input[8..10].parse().unwrap_or(0);
-    (1..=12).contains(&month) && (1..=31).contains(&day)
+    crate::date::parse_iso(input).is_some()
 }
 
 fn parse_rupees(input: &str) -> Option<i64> {
