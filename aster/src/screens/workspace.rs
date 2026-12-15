@@ -265,7 +265,7 @@ fn show_notification_popover(ctx: &egui::Context, app: &mut AsterApp, anchor: Op
         ctx.animate_bool_with_time_and_easing(
             animation_id,
             open,
-            0.24,
+            anim(ctx),
             egui::emath::easing::cubic_in_out,
         )
     };

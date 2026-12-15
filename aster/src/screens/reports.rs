@@ -562,7 +562,7 @@ fn action(ui: &mut egui::Ui, label: &str, icon: Icon, look: Look, enabled: bool)
     let t = ui.ctx().animate_bool_with_time(
         response.id.with("hover"),
         enabled && response.hovered(),
-        0.14,
+        crate::theme::anim(ui.ctx()),
     );
     let dark = c::PRIMARY_DEEP;
     let (fill, border, mut fg) = match look {
@@ -717,9 +717,11 @@ fn draw_report_selector(ui: &mut egui::Ui, app: &AsterApp, state: &mut ReportSta
                             selected,
                             0.2,
                         );
-                        let hover =
-                            ui.ctx()
-                                .animate_bool_with_time(response.id, response.hovered(), 0.14);
+                        let hover = ui.ctx().animate_bool_with_time(
+                            response.id,
+                            response.hovered(),
+                            crate::theme::anim(ui.ctx()),
+                        );
                         let fill = mix(
                             mix(c::PRIMARY_CONTAINER, c::ON_PRIMARY, hover * 0.6),
                             c::ON_PRIMARY,
@@ -1066,9 +1068,11 @@ fn column_chart(ui: &mut egui::Ui, data: &Breakdown, grow: f32) {
         let hot = response
             .hover_pos()
             .is_some_and(|p| (p.x - cx).abs() < slot / 2.0);
-        let t = ui
-            .ctx()
-            .animate_bool_with_time(Id::unique(("rep_col", i)), hot, 0.14);
+        let t = ui.ctx().animate_bool_with_time(
+            Id::unique(("rep_col", i)),
+            hot,
+            crate::theme::anim(ui.ctx()),
+        );
         let width = (slot * 0.42).min(84.0) + 8.0 * t;
         let height = (plot_h * (*value).max(0) as f32 / max * grow).max(2.0);
         let bar = Rect::from_min_max(

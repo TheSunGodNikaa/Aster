@@ -411,7 +411,7 @@ fn smooth(t: f32) -> f32 {
 /// Eased 0..=1 value driven by egui's animation clock.
 /// Note: the first time an id is seen it snaps to its target.
 fn ease(ctx: &egui::Context, id: Id, on: bool) -> f32 {
-    smooth(ctx.animate_bool_with_time(id, on, 0.2))
+    smooth(ctx.animate_bool_with_time(id, on, crate::theme::anim(ctx)))
 }
 
 // ───────────────────────────── Page ─────────────────────────────
