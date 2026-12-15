@@ -1893,50 +1893,15 @@ enum Kind {
 }
 
 fn button(ui: &mut egui::Ui, label: &str, kind: Kind) -> egui::Response {
-    ui.scope(|ui| {
-        let (fill, hover, fg, stroke, hover_stroke) = match kind {
-            Kind::Primary => (
-                c::PRIMARY,
-                c::PRIMARY_DEEP,
-                c::SURFACE,
-                Stroke::NONE,
-                Stroke::NONE,
-            ),
-            Kind::Secondary => (
-                c::SURFACE,
-                c::PRIMARY_CONTAINER,
-                c::ON_SURFACE,
-                Stroke::new(1.0_f32, c::OUTLINE),
-                Stroke::new(1.0_f32, c::OUTLINE_MEDIUM),
-            ),
-            Kind::Danger => (
-                c::SURFACE,
-                c::ERROR_CONTAINER,
-                c::ERROR,
-                Stroke::new(1.0_f32, c::ERROR_CONTAINER),
-                Stroke::new(1.0_f32, c::ERROR),
-            ),
-        };
-        let v = ui.visuals_mut();
-        v.widgets.inactive.weak_bg_fill = fill;
-        v.widgets.hovered.weak_bg_fill = hover;
-        v.widgets.active.weak_bg_fill = hover;
-        v.widgets.inactive.bg_stroke = stroke;
-        v.widgets.hovered.bg_stroke = hover_stroke;
-        v.widgets.active.bg_stroke = hover_stroke;
-        ui.add(
-            egui::Button::new(
-                RichText::new(label)
-                    .font(crate::theme::body(13.0))
-                    .strong()
-                    .color(fg),
-            )
-            .min_size(vec2(0.0, 34.0))
-            .corner_radius(8.0),
-        )
-        .on_hover_cursor(CursorIcon::PointingHand)
-    })
-    .inner
+    crate::widgets::button_action(
+        ui,
+        label,
+        match kind {
+            Kind::Primary => crate::widgets::ActionButtonKind::Primary,
+            Kind::Secondary => crate::widgets::ActionButtonKind::Secondary,
+            Kind::Danger => crate::widgets::ActionButtonKind::Danger,
+        },
+    )
 }
 
 fn link_button(ui: &mut egui::Ui, text: &str) -> egui::Response {

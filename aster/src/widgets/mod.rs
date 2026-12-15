@@ -109,6 +109,67 @@ pub(crate) fn button_danger(ui: &egui::Ui, text: &str) -> egui::Button<'static> 
     )
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum ActionButtonKind {
+    Primary,
+    Secondary,
+    Danger,
+}
+
+pub(crate) fn button_action(
+    ui: &mut egui::Ui,
+    text: &str,
+    kind: ActionButtonKind,
+) -> egui::Response {
+    let (fill, hover, foreground, stroke, hover_stroke) = match kind {
+        ActionButtonKind::Primary => (
+            crate::theme::color::PRIMARY,
+            crate::theme::color::PRIMARY_DEEP,
+            crate::theme::color::ON_PRIMARY,
+            Stroke::NONE,
+            Stroke::NONE,
+        ),
+        ActionButtonKind::Secondary => (
+            crate::theme::color::SURFACE,
+            crate::theme::color::PRIMARY_CONTAINER,
+            crate::theme::color::ON_SURFACE,
+            Stroke::new(1.0, crate::theme::color::OUTLINE),
+            Stroke::new(1.0, crate::theme::color::OUTLINE_MEDIUM),
+        ),
+        ActionButtonKind::Danger => (
+            crate::theme::color::SURFACE,
+            crate::theme::color::ERROR_CONTAINER,
+            crate::theme::color::ERROR,
+            Stroke::new(1.0, crate::theme::color::ERROR_CONTAINER),
+            Stroke::new(1.0, crate::theme::color::ERROR),
+        ),
+    };
+    ui.scope(|ui| {
+        let visuals = ui.visuals_mut();
+        visuals.widgets.inactive.weak_bg_fill = fill;
+        visuals.widgets.hovered.weak_bg_fill = hover;
+        visuals.widgets.active.weak_bg_fill = hover;
+        visuals.widgets.inactive.bg_stroke = stroke;
+        visuals.widgets.hovered.bg_stroke = hover_stroke;
+        visuals.widgets.active.bg_stroke = hover_stroke;
+        ui.add(
+            egui::Button::new(
+                RichText::new(text)
+                    .font(crate::theme::type_scale::label_lg())
+                    .strong()
+                    .color(foreground),
+            )
+            .min_size(egui::vec2(
+                0.0,
+                crate::theme::density(ui.ctx()).field_height(),
+            ))
+            .corner_radius(CornerRadius::same(crate::theme::radius::DEFAULT)),
+        )
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+    })
+    .inner
+}
+
 pub(crate) fn button_icon(
     ui: &mut egui::Ui,
     icon: egui::Image<'static>,
