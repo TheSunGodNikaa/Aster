@@ -463,8 +463,7 @@ fn progress(ctx: &egui::Context, start: f64, duration: f64) -> f32 {
 }
 
 fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
-    let f = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t.clamp(0.0, 1.0)).round() as u8;
-    Color32::from_rgb(f(a.r(), b.r()), f(a.g(), b.g()), f(a.b(), b.b()))
+    crate::theme::lerp_color(a, b, t)
 }
 
 /// Single line of text, cut off with an ellipsis if wider than `max_width`.

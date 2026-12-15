@@ -415,8 +415,7 @@ fn reveal(ui: &mut egui::Ui, start: f64, order: usize, add: impl FnOnce(&mut egu
 }
 
 fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
-    let f = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t.clamp(0.0, 1.0)).round() as u8;
-    Color32::from_rgb(f(a.r(), b.r()), f(a.g(), b.g()), f(a.b(), b.b()))
+    crate::theme::lerp_color(a, b, t)
 }
 
 fn card(_ui: &egui::Ui, margin: f32) -> egui::Frame {
