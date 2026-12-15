@@ -429,14 +429,19 @@ fn directory(ui: &mut egui::Ui, s: &mut State, app: &AsterApp) {
             ScrollArea::vertical()
                 .id_salt("customer-directory-scroll")
                 .auto_shrink([false, false])
-                .show_rows(ui, ROW_H, idx.len(), |ui, range| {
-                    for i in range {
-                        let c = &s.rows[idx[i]];
-                        if customer_row(ui, c, s.selected == Some(c.id)).clicked() {
-                            clicked = Some(idx[i]);
+                .show_rows(
+                    ui,
+                    crate::theme::density(ui.ctx()).row_height(),
+                    idx.len(),
+                    |ui, range| {
+                        for i in range {
+                            let c = &s.rows[idx[i]];
+                            if customer_row(ui, c, s.selected == Some(c.id)).clicked() {
+                                clicked = Some(idx[i]);
+                            }
                         }
-                    }
-                });
+                    },
+                );
         });
         if let Some(i) = clicked {
             let c = s.rows[i].clone();
@@ -445,7 +450,6 @@ fn directory(ui: &mut egui::Ui, s: &mut State, app: &AsterApp) {
     });
 }
 
-const ROW_H: f32 = 58.0;
 const PAD: f32 = 12.0;
 const AVATAR: f32 = 36.0;
 
@@ -516,7 +520,13 @@ fn list_header(ui: &mut egui::Ui) {
 }
 
 fn customer_row(ui: &mut egui::Ui, c: &CustomerRecord, selected: bool) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(
+        vec2(
+            ui.available_width(),
+            crate::theme::density(ui.ctx()).row_height(),
+        ),
+        Sense::click(),
+    );
     let resp = resp.on_hover_cursor(CursorIcon::PointingHand);
     let cols = Cols::new(rect.width());
     let p = ui.painter();
@@ -528,7 +538,7 @@ fn customer_row(ui: &mut egui::Ui, c: &CustomerRecord, selected: bool) -> egui::
         p.rect_filled(
             Rect::from_min_size(
                 pos2(rect.left(), rect.top() + 12.0),
-                vec2(3.0, ROW_H - 24.0),
+                vec2(3.0, crate::theme::density(ui.ctx()).row_height() - 24.0),
             ),
             2.0,
             c::PRIMARY,

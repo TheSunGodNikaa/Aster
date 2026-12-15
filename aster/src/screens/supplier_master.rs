@@ -30,11 +30,9 @@ const STACKED_DIR_H: f32 = 460.0;
 const STACKED_EDITOR_H: f32 = 720.0;
 const COL_GAP: f32 = 14.0;
 
-const ROW_H: f32 = 56.0;
 const PAD: f32 = 12.0;
 const AVATAR: f32 = 36.0;
 const STATUS_W: f32 = 70.0;
-const CHECK_ROW_H: f32 = 28.0;
 
 // ───────────────────────────── Data ─────────────────────────────
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -737,14 +735,19 @@ fn directory(ui: &mut egui::Ui, s: &mut State, app: &AsterApp, h: f32, now: f64)
             ScrollArea::vertical()
                 .id_salt("supplier-directory")
                 .auto_shrink([false, false])
-                .show_rows(ui, ROW_H, idx.len(), |ui, range| {
-                    for i in range {
-                        let r = &s.rows[idx[i]];
-                        if supplier_row(ui, r, s.selected == Some(r.id)).clicked() {
-                            clicked = Some(r.id);
+                .show_rows(
+                    ui,
+                    crate::theme::density(ui.ctx()).row_height(),
+                    idx.len(),
+                    |ui, range| {
+                        for i in range {
+                            let r = &s.rows[idx[i]];
+                            if supplier_row(ui, r, s.selected == Some(r.id)).clicked() {
+                                clicked = Some(r.id);
+                            }
                         }
-                    }
-                });
+                    },
+                );
         });
         if let Some(id) = clicked {
             request_nav(s, app, Nav::Open(id), now);
@@ -754,7 +757,13 @@ fn directory(ui: &mut egui::Ui, s: &mut State, app: &AsterApp, h: f32, now: f64)
 }
 
 fn supplier_row(ui: &mut egui::Ui, r: &SupplierRecord, selected: bool) -> egui::Response {
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(
+        vec2(
+            ui.available_width(),
+            crate::theme::density(ui.ctx()).row_height(),
+        ),
+        Sense::hover(),
+    );
     // Stable id so hover/click survive scrolling of the virtualised list.
     let resp = ui
         .interact(rect, Id::unique(("supplier-row", r.id)), Sense::click())
@@ -766,7 +775,7 @@ fn supplier_row(ui: &mut egui::Ui, r: &SupplierRecord, selected: bool) -> egui::
 
     if sel_t > 0.0 {
         p.rect_filled(inner, 9.0, c::PRIMARY_CONTAINER.gamma_multiply(sel_t));
-        let bar_h = (ROW_H - 24.0) * sel_t;
+        let bar_h = (crate::theme::density(ui.ctx()).row_height() - 24.0) * sel_t;
         p.rect_filled(
             Rect::from_min_size(
                 pos2(rect.left(), rect.center().y - bar_h / 2.0),
@@ -1466,7 +1475,12 @@ fn list_box(
                 .id_salt(id)
                 .max_height(max_h)
                 .auto_shrink([false, true])
-                .show_rows(ui, CHECK_ROW_H, rows, add_rows);
+                .show_rows(
+                    ui,
+                    crate::theme::density(ui.ctx()).table_row_height(),
+                    rows,
+                    add_rows,
+                );
         });
 }
 
@@ -1488,7 +1502,13 @@ fn empty_box(ui: &mut egui::Ui, msg: &str) {
 
 /// A fixed-height, fully painted checkbox row (works inside `show_rows`).
 fn check_row(ui: &mut egui::Ui, key: Id, checked: bool, title: &str, sub: &str) -> bool {
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), CHECK_ROW_H), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(
+        vec2(
+            ui.available_width(),
+            crate::theme::density(ui.ctx()).table_row_height(),
+        ),
+        Sense::hover(),
+    );
     let resp = ui
         .interact(rect, key, Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand);

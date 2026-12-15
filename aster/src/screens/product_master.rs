@@ -10,7 +10,6 @@ use crate::{
 
 // ------------------------------------------------------------------ palette
 
-const ROW_H: f32 = 54.0;
 const HEADER_H: f32 = 42.0;
 const FOOTER_H: f32 = 32.0;
 const DRAWER_W: f32 = 408.0;
@@ -995,208 +994,227 @@ fn table(
     egui::ScrollArea::vertical()
         .id_salt("aster_pm_rows")
         .auto_shrink([false, false])
-        .show_rows(&mut body_ui, ROW_H, shown.len(), |ui, range| {
-            ui.spacing_mut().item_spacing.y = 0.0;
-            for index in range {
-                let row = shown[index];
-                let (rect, response) =
-                    ui.allocate_exact_size(Vec2::new(ui.available_width(), ROW_H), Sense::click());
-                let selected = view.selected == Some(row.id) && view.open;
-                let hover = ctx.animate_bool_with_time(
-                    Id::unique(("aster_pm_row", row.id)),
-                    response.hovered(),
-                    anim(&ctx),
-                );
-                let fill = if selected {
-                    c::PRIMARY_CONTAINER
-                } else {
-                    mix(c::SURFACE, c::SURFACE_SUBTLE, hover)
-                };
-                ui.painter().rect_filled(rect, 0.0, fill);
-                if selected {
-                    ui.painter().rect_filled(
-                        Rect::from_min_size(rect.min, Vec2::new(3.0, rect.height())),
-                        0.0,
-                        c::PRIMARY,
+        .show_rows(
+            &mut body_ui,
+            crate::theme::density(ui.ctx()).row_height(),
+            shown.len(),
+            |ui, range| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                for index in range {
+                    let row = shown[index];
+                    let (rect, response) = ui.allocate_exact_size(
+                        Vec2::new(
+                            ui.available_width(),
+                            crate::theme::density(ui.ctx()).row_height(),
+                        ),
+                        Sense::click(),
                     );
-                }
-                ui.painter().hline(
-                    rect.x_range(),
-                    rect.bottom() - 0.5,
-                    Stroke::new(1.0_f32, c::SURFACE_LOW),
-                );
-
-                let dim = if row.active { 1.0 } else { 0.55 };
-                let mut x = rect.left() + 18.0;
-                let mut action_hit = false;
-                for (i, (col, w)) in columns.iter().enumerate() {
-                    let w = if i == 0 { *w - 18.0 } else { *w };
-                    let pad = 10.0;
-                    let cell = Rect::from_min_size(Pos2::new(x, rect.top()), Vec2::new(w, ROW_H));
-                    let text_rect =
-                        Rect::from_min_max(cell.min, Pos2::new(cell.right() - pad, cell.bottom()));
-                    match col {
-                        Col::Product => {
-                            paint_text(
-                                ui,
-                                text_rect,
-                                &row.name,
-                                14.0,
-                                c::ON_SURFACE.gamma_multiply(dim),
-                                -8.0,
-                                true,
-                            );
-                            let sub = match (row.brand.is_empty(), row.generic.is_empty()) {
-                                (false, _) => row.brand.clone(),
-                                (true, false) => row.generic.clone(),
-                                _ => String::new(),
-                            };
-                            let mut sub_rect = text_rect;
-                            if !row.schedule.is_empty() {
-                                let (fg, bg) = schedule_colors(&row.schedule);
-                                let pill_w = paint_pill(
-                                    ui,
-                                    text_rect.left(),
-                                    text_rect.center().y + 10.0,
-                                    &format!("Sch {}", row.schedule),
-                                    fg,
-                                    bg,
-                                );
-                                sub_rect.min.x += pill_w + 8.0;
-                            }
-                            paint_text(ui, sub_rect, &sub, 12.0, c::OUTLINE, 10.0, false);
-                        }
-                        Col::Composition => {
-                            let text = if row.composition.is_empty() {
-                                &row.generic
-                            } else {
-                                &row.composition
-                            };
-                            paint_text(
-                                ui,
-                                text_rect,
-                                text,
-                                12.5,
-                                c::ON_SURFACE_VARIANT.gamma_multiply(dim),
-                                0.0,
-                                false,
-                            );
-                        }
-                        Col::Manufacturer => {
-                            paint_text(
-                                ui,
-                                text_rect,
-                                &row.manufacturer,
-                                13.0,
-                                c::ON_SURFACE_VARIANT.gamma_multiply(dim),
-                                0.0,
-                                false,
-                            );
-                        }
-                        Col::Unit => {
-                            paint_text(
-                                ui,
-                                text_rect,
-                                &row.unit,
-                                13.0,
-                                c::ON_SURFACE_VARIANT.gamma_multiply(dim),
-                                0.0,
-                                false,
-                            );
-                        }
-                        Col::Hsn => {
-                            paint_text(
-                                ui,
-                                text_rect,
-                                &row.hsn,
-                                13.0,
-                                c::ON_SURFACE_VARIANT.gamma_multiply(dim),
-                                0.0,
-                                false,
-                            );
-                        }
-                        Col::Gst => {
-                            paint_pill(
-                                ui,
-                                cell.left(),
-                                cell.center().y,
-                                &format!("{}%", row.gst),
-                                c::PRIMARY,
-                                c::PRIMARY_CONTAINER,
-                            );
-                        }
-                        Col::Reorder => {
-                            paint_text(
-                                ui,
-                                text_rect,
-                                &row.reorder,
-                                13.0,
-                                c::ON_SURFACE_VARIANT.gamma_multiply(dim),
-                                0.0,
-                                false,
-                            );
-                        }
-                        Col::Status => {
-                            let (text, fg, bg) = if row.active {
-                                ("Active", c::SUCCESS_TEXT, c::SUCCESS_CONTAINER)
-                            } else {
-                                ("Inactive", c::ON_SURFACE_VARIANT, c::SURFACE_LOW)
-                            };
-                            paint_pill(ui, cell.left(), cell.center().y, text, fg, bg);
-                        }
-                        Col::Actions => {
-                            let edit_rect = Rect::from_center_size(
-                                Pos2::new(cell.left() + 24.0, cell.center().y),
-                                Vec2::splat(30.0),
-                            );
-                            let toggle_rect = Rect::from_center_size(
-                                Pos2::new(cell.left() + 58.0, cell.center().y),
-                                Vec2::splat(30.0),
-                            );
-                            let edit = ui.interact(
-                                edit_rect,
-                                Id::unique(("aster_pm_edit", row.id)),
-                                Sense::click(),
-                            );
-                            paint_action_icon(ui, edit_rect, ActionIcon::Edit, edit.hovered());
-                            if edit.clicked() {
-                                action_hit = true;
-                                open_row = Some(row);
-                            }
-                            edit.on_hover_text("Edit product");
-
-                            let tog = ui.interact(
-                                toggle_rect,
-                                Id::unique(("aster_pm_toggle", row.id)),
-                                Sense::click(),
-                            );
-                            paint_action_icon(
-                                ui,
-                                toggle_rect,
-                                if row.active {
-                                    ActionIcon::Deactivate
-                                } else {
-                                    ActionIcon::Activate
-                                },
-                                tog.hovered(),
-                            );
-                            if tog.clicked() {
-                                action_hit = true;
-                                toggle = Some((row.id, !row.active));
-                            }
-                            tog.on_hover_text(if row.active { "Deactivate" } else { "Activate" });
-                        }
+                    let selected = view.selected == Some(row.id) && view.open;
+                    let hover = ctx.animate_bool_with_time(
+                        Id::unique(("aster_pm_row", row.id)),
+                        response.hovered(),
+                        anim(&ctx),
+                    );
+                    let fill = if selected {
+                        c::PRIMARY_CONTAINER
+                    } else {
+                        mix(c::SURFACE, c::SURFACE_SUBTLE, hover)
+                    };
+                    ui.painter().rect_filled(rect, 0.0, fill);
+                    if selected {
+                        ui.painter().rect_filled(
+                            Rect::from_min_size(rect.min, Vec2::new(3.0, rect.height())),
+                            0.0,
+                            c::PRIMARY,
+                        );
                     }
-                    x += w;
+                    ui.painter().hline(
+                        rect.x_range(),
+                        rect.bottom() - 0.5,
+                        Stroke::new(1.0_f32, c::SURFACE_LOW),
+                    );
+
+                    let dim = if row.active { 1.0 } else { 0.55 };
+                    let mut x = rect.left() + 18.0;
+                    let mut action_hit = false;
+                    for (i, (col, w)) in columns.iter().enumerate() {
+                        let w = if i == 0 { *w - 18.0 } else { *w };
+                        let pad = 10.0;
+                        let cell = Rect::from_min_size(
+                            Pos2::new(x, rect.top()),
+                            Vec2::new(w, crate::theme::density(ui.ctx()).row_height()),
+                        );
+                        let text_rect = Rect::from_min_max(
+                            cell.min,
+                            Pos2::new(cell.right() - pad, cell.bottom()),
+                        );
+                        match col {
+                            Col::Product => {
+                                paint_text(
+                                    ui,
+                                    text_rect,
+                                    &row.name,
+                                    14.0,
+                                    c::ON_SURFACE.gamma_multiply(dim),
+                                    -8.0,
+                                    true,
+                                );
+                                let sub = match (row.brand.is_empty(), row.generic.is_empty()) {
+                                    (false, _) => row.brand.clone(),
+                                    (true, false) => row.generic.clone(),
+                                    _ => String::new(),
+                                };
+                                let mut sub_rect = text_rect;
+                                if !row.schedule.is_empty() {
+                                    let (fg, bg) = schedule_colors(&row.schedule);
+                                    let pill_w = paint_pill(
+                                        ui,
+                                        text_rect.left(),
+                                        text_rect.center().y + 10.0,
+                                        &format!("Sch {}", row.schedule),
+                                        fg,
+                                        bg,
+                                    );
+                                    sub_rect.min.x += pill_w + 8.0;
+                                }
+                                paint_text(ui, sub_rect, &sub, 12.0, c::OUTLINE, 10.0, false);
+                            }
+                            Col::Composition => {
+                                let text = if row.composition.is_empty() {
+                                    &row.generic
+                                } else {
+                                    &row.composition
+                                };
+                                paint_text(
+                                    ui,
+                                    text_rect,
+                                    text,
+                                    12.5,
+                                    c::ON_SURFACE_VARIANT.gamma_multiply(dim),
+                                    0.0,
+                                    false,
+                                );
+                            }
+                            Col::Manufacturer => {
+                                paint_text(
+                                    ui,
+                                    text_rect,
+                                    &row.manufacturer,
+                                    13.0,
+                                    c::ON_SURFACE_VARIANT.gamma_multiply(dim),
+                                    0.0,
+                                    false,
+                                );
+                            }
+                            Col::Unit => {
+                                paint_text(
+                                    ui,
+                                    text_rect,
+                                    &row.unit,
+                                    13.0,
+                                    c::ON_SURFACE_VARIANT.gamma_multiply(dim),
+                                    0.0,
+                                    false,
+                                );
+                            }
+                            Col::Hsn => {
+                                paint_text(
+                                    ui,
+                                    text_rect,
+                                    &row.hsn,
+                                    13.0,
+                                    c::ON_SURFACE_VARIANT.gamma_multiply(dim),
+                                    0.0,
+                                    false,
+                                );
+                            }
+                            Col::Gst => {
+                                paint_pill(
+                                    ui,
+                                    cell.left(),
+                                    cell.center().y,
+                                    &format!("{}%", row.gst),
+                                    c::PRIMARY,
+                                    c::PRIMARY_CONTAINER,
+                                );
+                            }
+                            Col::Reorder => {
+                                paint_text(
+                                    ui,
+                                    text_rect,
+                                    &row.reorder,
+                                    13.0,
+                                    c::ON_SURFACE_VARIANT.gamma_multiply(dim),
+                                    0.0,
+                                    false,
+                                );
+                            }
+                            Col::Status => {
+                                let (text, fg, bg) = if row.active {
+                                    ("Active", c::SUCCESS_TEXT, c::SUCCESS_CONTAINER)
+                                } else {
+                                    ("Inactive", c::ON_SURFACE_VARIANT, c::SURFACE_LOW)
+                                };
+                                paint_pill(ui, cell.left(), cell.center().y, text, fg, bg);
+                            }
+                            Col::Actions => {
+                                let edit_rect = Rect::from_center_size(
+                                    Pos2::new(cell.left() + 24.0, cell.center().y),
+                                    Vec2::splat(30.0),
+                                );
+                                let toggle_rect = Rect::from_center_size(
+                                    Pos2::new(cell.left() + 58.0, cell.center().y),
+                                    Vec2::splat(30.0),
+                                );
+                                let edit = ui.interact(
+                                    edit_rect,
+                                    Id::unique(("aster_pm_edit", row.id)),
+                                    Sense::click(),
+                                );
+                                paint_action_icon(ui, edit_rect, ActionIcon::Edit, edit.hovered());
+                                if edit.clicked() {
+                                    action_hit = true;
+                                    open_row = Some(row);
+                                }
+                                edit.on_hover_text("Edit product");
+
+                                let tog = ui.interact(
+                                    toggle_rect,
+                                    Id::unique(("aster_pm_toggle", row.id)),
+                                    Sense::click(),
+                                );
+                                paint_action_icon(
+                                    ui,
+                                    toggle_rect,
+                                    if row.active {
+                                        ActionIcon::Deactivate
+                                    } else {
+                                        ActionIcon::Activate
+                                    },
+                                    tog.hovered(),
+                                );
+                                if tog.clicked() {
+                                    action_hit = true;
+                                    toggle = Some((row.id, !row.active));
+                                }
+                                tog.on_hover_text(if row.active {
+                                    "Deactivate"
+                                } else {
+                                    "Activate"
+                                });
+                            }
+                        }
+                        x += w;
+                    }
+                    if response.hovered() {
+                        ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                    }
+                    if response.clicked() && !action_hit {
+                        open_row = Some(row);
+                    }
                 }
-                if response.hovered() {
-                    ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-                }
-                if response.clicked() && !action_hit {
-                    open_row = Some(row);
-                }
-            }
-        });
+            },
+        );
 
     if let Some(row) = open_row {
         if form.is_dirty() {
