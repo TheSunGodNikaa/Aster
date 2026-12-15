@@ -1434,7 +1434,7 @@ fn register_card(
                             cell(row, w[0], row_height, Align::Min, |ui| {
                                 ui.label(
                                     RichText::new(&invoice.number)
-                                        .font(crate::theme::body(14.0))
+                                        .font(crate::theme::mono(14.0))
                                         .strong()
                                         .color(c::ON_SURFACE),
                                 );
@@ -1493,21 +1493,21 @@ fn register_card(
                             cell(row, w[4], row_height, Align::Max, |ui| {
                                 ui.label(
                                     RichText::new(format_paise(invoice.total))
-                                        .font(crate::theme::body(13.5))
+                                        .font(crate::theme::mono(13.5))
                                         .color(c::ON_SURFACE),
                                 );
                             });
                             cell(row, w[5], row_height, Align::Max, |ui| {
                                 ui.label(
                                     RichText::new(format_paise(invoice.received))
-                                        .font(crate::theme::body(13.5))
+                                        .font(crate::theme::mono(13.5))
                                         .color(c::SUCCESS_TEXT),
                                 );
                             });
                             cell(row, w[6], row_height, Align::Max, |ui| {
                                 ui.label(
                                     RichText::new(format_paise(invoice.balance()))
-                                        .font(crate::theme::body(13.5))
+                                        .font(crate::theme::mono(13.5))
                                         .strong()
                                         .color(if invoice.balance() > 0 {
                                             c::WARNING

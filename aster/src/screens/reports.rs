@@ -438,10 +438,30 @@ fn paint_line(
     color: Color32,
     max_width: f32,
 ) {
+    paint_line_with_font(
+        painter,
+        pos,
+        align,
+        text,
+        FontId::proportional(size),
+        color,
+        max_width,
+    );
+}
+
+fn paint_line_with_font(
+    painter: &egui::Painter,
+    pos: Pos2,
+    align: Align2,
+    text: &str,
+    font_id: FontId,
+    color: Color32,
+    max_width: f32,
+) {
     let mut job = egui::text::LayoutJob::single_section(
         text.to_owned(),
         egui::TextFormat {
-            font_id: FontId::proportional(size),
+            font_id,
             color,
             ..Default::default()
         },
@@ -1477,12 +1497,16 @@ fn draw_table(ui: &mut egui::Ui, state: &mut ReportState) {
                             );
                         } else {
                             let size = if index == 0 { 13.5 } else { 13.0 };
-                            paint_line(
+                            paint_line_with_font(
                                 ui.painter(),
                                 pos,
                                 align,
                                 &cell.text,
-                                size,
+                                if column.kind == ColKind::Text {
+                                    crate::theme::body(size)
+                                } else {
+                                    crate::theme::mono(size)
+                                },
                                 color,
                                 rect.width(),
                             );
@@ -1501,12 +1525,16 @@ fn draw_table(ui: &mut egui::Ui, state: &mut ReportState) {
                     );
                     for (index, rect) in cell_rects(line).into_iter().enumerate() {
                         let (pos, align) = anchor(rect, state.columns[index].kind.right_aligned());
-                        paint_line(
+                        paint_line_with_font(
                             ui.painter(),
                             pos,
                             align,
                             &totals[index],
-                            13.5,
+                            if state.columns[index].kind == ColKind::Text {
+                                crate::theme::body(13.5)
+                            } else {
+                                crate::theme::mono(13.5)
+                            },
                             c::PRIMARY,
                             rect.width(),
                         );
