@@ -519,7 +519,7 @@ fn header(ui: &mut egui::Ui, s: &mut State, app: &AsterApp, now: f64) {
             );
             ui.add_space(4.0);
             ui.label(
-                RichText::new("Supplier Master")
+                RichText::new("Suppliers")
                     .font(crate::theme::body(26.0))
                     .family(crate::theme::display_family())
                     .color(c::ON_SURFACE),

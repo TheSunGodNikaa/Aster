@@ -507,7 +507,7 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
                 );
                 ui.add_space(4.0);
                 ui.label(
-                    RichText::new("Products / medicines")
+                    RichText::new("Products and medicines")
                         .font(crate::theme::body(26.0))
                         .family(crate::theme::display_family())
                         .color(c::ON_SURFACE),

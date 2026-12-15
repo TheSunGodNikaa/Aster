@@ -224,7 +224,7 @@ fn page(ui: &mut egui::Ui, s: &mut State, app: &AsterApp) {
             );
             ui.add_space(4.0);
             ui.label(
-                RichText::new("Customer Master")
+                RichText::new("Customers")
                     .font(crate::theme::body(26.0))
                     .family(crate::theme::display_family())
                     .color(c::ON_SURFACE),
