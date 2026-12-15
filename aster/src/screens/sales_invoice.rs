@@ -441,23 +441,9 @@ fn indian_date_to_iso(date_text: &str) -> Result<String, String> {
         return Err("Enter the date in DD/MM/YYYY format.".to_string());
     }
 
-    let day: u32 = text[0..2].parse().map_err(|_| "Invalid day.".to_string())?;
-    let month: u32 = text[3..5]
-        .parse()
-        .map_err(|_| "Invalid month.".to_string())?;
-    let year: u32 = text[6..10]
-        .parse()
-        .map_err(|_| "Invalid year.".to_string())?;
-
-    if !(1..=9999).contains(&year) || !(1..=12).contains(&month) {
-        return Err("Enter a valid calendar date.".to_string());
-    }
-
-    if crate::date::parse_dmy(text).is_none() {
-        return Err("Enter a valid calendar date.".to_string());
-    }
-
-    Ok(crate::date::format_iso((year as i32, month, day)))
+    let date =
+        crate::date::parse_dmy(text).ok_or_else(|| "Enter a valid calendar date.".to_string())?;
+    Ok(crate::date::format_iso(date))
 }
 
 // ---------------------------------------------------------------------------

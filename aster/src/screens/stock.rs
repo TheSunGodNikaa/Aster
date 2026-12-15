@@ -9,8 +9,6 @@ use eframe::egui::{
 use std::f32::consts::{PI, TAU};
 
 // ───────────────────────── Palette ─────────────────────────
-const GAP: f32 = 18.0;
-const ROW_H: f32 = 70.0;
 
 const STATE_ID: &str = "aster-stock-screen-state-v2";
 const EXPIRY_WINDOW_DAYS: i64 = 90;
@@ -239,7 +237,7 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
                 let start = state.entered_at;
 
                 reveal(ui, start, 0, |ui| draw_header(ui, app, &mut state));
-                ui.add_space(GAP + 4.0);
+                ui.add_space(crate::theme::density(ui.ctx()).gap() + 4.0);
 
                 if !state.error.is_empty() {
                     egui::Frame::new()
@@ -255,17 +253,17 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
                                     .color(c::ERROR),
                             );
                         });
-                    ui.add_space(GAP);
+                    ui.add_space(crate::theme::density(ui.ctx()).gap());
                 }
 
                 draw_alert(ui, &mut state, today);
                 reveal(ui, start, 1, |ui| draw_metrics(ui, &mut state, today));
-                ui.add_space(GAP);
+                ui.add_space(crate::theme::density(ui.ctx()).gap());
 
                 reveal(ui, start, 2, |ui| {
                     draw_workspace(ui, &mut state, today, view_h)
                 });
-                ui.add_space(GAP);
+                ui.add_space(crate::theme::density(ui.ctx()).gap());
 
                 reveal(ui, start, 3, |ui| {
                     if ui.available_width() >= 900.0 {
@@ -275,11 +273,11 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
                         });
                     } else {
                         health_card(ui, &mut state, today);
-                        ui.add_space(GAP);
+                        ui.add_space(crate::theme::density(ui.ctx()).gap());
                         top_value_card(ui, &mut state);
                     }
                 });
-                ui.add_space(GAP);
+                ui.add_space(crate::theme::density(ui.ctx()).gap());
                 reveal(ui, start, 4, |ui| expiry_card(ui, &state, today));
 
                 ui.add_space(28.0);
@@ -885,13 +883,13 @@ fn draw_workspace(ui: &mut Ui, state: &mut State, today: i64, view_h: f32) {
         if newly_opened {
             shown.scroll_to_me(None);
         }
-        ui.add_space(GAP);
+        ui.add_space(crate::theme::density(ui.ctx()).gap());
         draw_register(ui, state, today, table_h);
         return;
     }
 
     let detail_w = (available * 0.32).clamp(350.0, 440.0);
-    let table_w = available - detail_w - GAP;
+    let table_w = available - detail_w - crate::theme::density(ui.ctx()).gap();
 
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
@@ -904,7 +902,7 @@ fn draw_workspace(ui: &mut Ui, state: &mut State, today: i64, view_h: f32) {
                 draw_register(ui, state, today, table_h)
             },
         );
-        ui.add_space(GAP);
+        ui.add_space(crate::theme::density(ui.ctx()).gap());
         ui.allocate_ui_with_layout(
             Vec2::new(detail_w, 0.0),
             Layout::top_down(Align::Min),
@@ -1094,14 +1092,15 @@ fn draw_register(ui: &mut Ui, state: &mut State, today: i64, table_h: f32) {
                                 c::SURFACE_LOW
                             };
 
+                            let row_height = crate::theme::density(ui.ctx()).row_height();
                             let area = Rect::from_min_size(
                                 ui.cursor().min,
-                                Vec2::new(ui.available_width(), ROW_H),
+                                Vec2::new(ui.available_width(), row_height),
                             );
                             let hover = ui.ctx().animate_bool_with_time(
                                 Id::unique(("stock_row", row.product.id)),
                                 ui.rect_contains_pointer(area),
-                                0.14,
+                                crate::theme::anim(ui.ctx()),
                             );
 
                             let frame = egui::Frame::new()

@@ -203,12 +203,18 @@ fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
 
 /// Staggered section entrance: section `index` starts a little after the previous one.
 /// Matches the stock-overview reference: 0.3s duration, 0.06s stagger per section.
-fn reveal_progress(now: f64, start: f64, index: usize) -> f32 {
+fn reveal_progress(ctx: &egui::Context, now: f64, start: f64, index: usize) -> f32 {
+    if crate::theme::motion::reduced_motion(ctx) {
+        return 1.0;
+    }
     ease_out((((now - start) - index as f64 * 0.06) / 0.3).clamp(0.0, 1.0) as f32)
 }
 
 /// Generic delayed ease-out progress (used to grow charts after the page appears).
-fn grow_progress(now: f64, start: f64, delay: f64, duration: f64) -> f32 {
+fn grow_progress(ctx: &egui::Context, now: f64, start: f64, delay: f64, duration: f64) -> f32 {
+    if crate::theme::motion::reduced_motion(ctx) {
+        return 1.0;
+    }
     ease_out((((now - start) - delay) / duration).clamp(0.0, 1.0) as f32)
 }
 
@@ -232,6 +238,10 @@ fn open_progress(ctx: &egui::Context, key: &str, open: bool, now: f64) -> f32 {
     if !open {
         ctx.data_mut(|d| d.remove::<f64>(id));
         return 0.0;
+    }
+    if crate::theme::motion::reduced_motion(ctx) {
+        ctx.data_mut(|d| d.remove::<f64>(id));
+        return 1.0;
     }
     let t0 = ctx.data_mut(|d| *d.get_temp_mut_or_insert_with(id, || now));
     let t = ((now - t0) / 0.2).clamp(0.0, 1.0) as f32;
@@ -345,7 +355,7 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
         if now - start < 1.8 {
             ctx.request_repaint();
         }
-        let chart_grow = grow_progress(now, start, 0.55, 0.9);
+        let chart_grow = grow_progress(&ctx, now, start, 0.55, 0.9);
         let kpi_total = tween_money(&ctx, epoch, "total", st.total, now, start + 0.15);
         let kpi_received = tween_money(&ctx, epoch, "received", st.received, now, start + 0.2);
         let kpi_outstanding = tween_money(
@@ -369,7 +379,7 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
                 apply_style(ui);
                 ui.add_space(6.0);
 
-                reveal(ui, reveal_progress(now, start, 0), |ui| {
+                reveal(ui, reveal_progress(&ctx, now, start, 0), |ui| {
                     header(ui, app, &mut state);
                 });
                 ui.add_space(18.0);
@@ -442,7 +452,7 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
                 }
 
                 // KPI row
-                reveal(ui, reveal_progress(now, start, 1), |ui| {
+                reveal(ui, reveal_progress(&ctx, now, start, 1), |ui| {
                     ui.columns(4, |cols| {
                         metric(
                             &mut cols[0],
@@ -482,7 +492,7 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
                 ui.add_space(14.0);
 
                 // Register comes first, ahead of the charts.
-                reveal(ui, reveal_progress(now, start, 2), |ui| {
+                reveal(ui, reveal_progress(&ctx, now, start, 2), |ui| {
                     register_card(
                         ui,
                         &mut state,
@@ -498,7 +508,7 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
                 ui.add_space(14.0);
 
                 // Charts
-                reveal(ui, reveal_progress(now, start, 3), |ui| {
+                reveal(ui, reveal_progress(&ctx, now, start, 3), |ui| {
                     ui.columns(2, |cols| {
                         donut_card(&mut cols[0], &mut state, &st, chart_grow);
                         top_customers_card(&mut cols[1], &mut state, &scoped, chart_grow);
@@ -506,7 +516,7 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
                 });
 
                 ui.add_space(14.0);
-                reveal(ui, reveal_progress(now, start, 4), |ui| {
+                reveal(ui, reveal_progress(&ctx, now, start, 4), |ui| {
                     monthly_card(ui, app.selected_year, &scoped, chart_grow);
                 });
 
