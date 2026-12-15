@@ -1395,7 +1395,7 @@ fn number_field(
         egui::TextEdit::singleline(value)
             .id(id)
             .hint_text(hint)
-            .font(FontId::proportional(T_BODY))
+            .font(crate::theme::mono(T_BODY))
             .text_color(c::ON_SURFACE)
             .align(Align2::RIGHT_CENTER)
             .margin(Margin::symmetric(8, 6))

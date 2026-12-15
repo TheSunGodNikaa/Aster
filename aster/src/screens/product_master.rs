@@ -389,11 +389,37 @@ fn paint_text(
         .galley(pos, galley, color);
 }
 
+fn paint_mono_text(ui: &egui::Ui, rect: Rect, text: &str, size: f32, color: Color32) {
+    if text.is_empty() || rect.width() < 12.0 {
+        return;
+    }
+    let mut job =
+        egui::text::LayoutJob::simple_singleline(text.to_owned(), crate::theme::mono(size), color);
+    job.wrap.max_width = rect.width();
+    job.wrap.max_rows = 1;
+    job.wrap.break_anywhere = true;
+    job.wrap.overflow_character = Some('…');
+    let galley = ui.painter().layout_job(job);
+    let pos = Pos2::new(rect.left(), rect.center().y - galley.size().y / 2.0);
+    ui.painter()
+        .with_clip_rect(rect.expand2(Vec2::new(0.0, 4.0)))
+        .galley(pos, galley, color);
+}
+
 /// Pill with its left edge at `left` and vertically centred on `y`.
 fn paint_pill(ui: &egui::Ui, left: f32, y: f32, text: &str, fg: Color32, bg: Color32) -> f32 {
-    let galley = ui
-        .painter()
-        .layout_no_wrap(text.to_owned(), FontId::proportional(11.5), fg);
+    let numeric = text
+        .chars()
+        .all(|character| character.is_ascii_digit() || matches!(character, '.' | '%'));
+    let galley = ui.painter().layout_no_wrap(
+        text.to_owned(),
+        if numeric {
+            crate::theme::mono(11.5)
+        } else {
+            FontId::proportional(11.5)
+        },
+        fg,
+    );
     let w = galley.size().x + 16.0;
     let rect = Rect::from_min_size(Pos2::new(left, y - 10.0), Vec2::new(w, 20.0));
     ui.painter().rect_filled(rect, 10.0, bg);
@@ -1118,14 +1144,12 @@ fn table(
                                 );
                             }
                             Col::Hsn => {
-                                paint_text(
+                                paint_mono_text(
                                     ui,
                                     text_rect,
                                     &row.hsn,
                                     13.0,
                                     c::ON_SURFACE_VARIANT.gamma_multiply(dim),
-                                    0.0,
-                                    false,
                                 );
                             }
                             Col::Gst => {

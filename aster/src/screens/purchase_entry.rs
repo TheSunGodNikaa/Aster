@@ -1894,6 +1894,11 @@ fn line_field(
             egui::TextEdit::singleline(value)
                 .id(id)
                 .hint_text(hint)
+                .font(if numeric {
+                    crate::theme::mono(13.0)
+                } else {
+                    crate::theme::body(13.0)
+                })
                 .margin(Margin::symmetric(10, 8))
                 .desired_width(width),
         );
