@@ -1134,11 +1134,7 @@ fn chip(ui: &mut egui::Ui, text: &str, on: bool) -> egui::Response {
 
 // ───────────────────────────── Small pieces ─────────────────────────────
 fn card(margin: f32) -> egui::Frame {
-    egui::Frame::new()
-        .fill(c::SURFACE)
-        .stroke(Stroke::new(1.0_f32, c::OUTLINE_VARIANT))
-        .corner_radius(12.0)
-        .inner_margin(margin)
+    crate::widgets::card_frame(margin)
 }
 
 fn stat_card(

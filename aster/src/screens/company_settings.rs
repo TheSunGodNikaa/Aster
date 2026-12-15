@@ -690,30 +690,25 @@ fn card(
     subtitle: &str,
     content: impl FnOnce(&mut egui::Ui),
 ) {
-    egui::Frame::new()
-        .fill(c::SURFACE)
-        .stroke(Stroke::new(1.0_f32, c::OUTLINE_VARIANT))
-        .corner_radius(12.0)
-        .inner_margin(22.0)
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.label(
-                RichText::new(title)
-                    .size(16.0)
-                    .family(crate::theme::heading_family())
-                    .color(c::ON_SURFACE),
-            );
-            ui.add_space(2.0);
-            ui.label(
-                RichText::new(subtitle)
-                    .size(12.5)
-                    .color(c::ON_SURFACE_VARIANT),
-            );
-            ui.add_space(10.0);
-            ui.separator();
-            ui.add_space(12.0);
-            content(ui);
-        });
+    crate::widgets::card_frame(22.0).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.label(
+            RichText::new(title)
+                .size(16.0)
+                .family(crate::theme::heading_family())
+                .color(c::ON_SURFACE),
+        );
+        ui.add_space(2.0);
+        ui.label(
+            RichText::new(subtitle)
+                .size(12.5)
+                .color(c::ON_SURFACE_VARIANT),
+        );
+        ui.add_space(10.0);
+        ui.separator();
+        ui.add_space(12.0);
+        content(ui);
+    });
 }
 
 fn label_row(ui: &mut egui::Ui, label: &str, required: bool) {

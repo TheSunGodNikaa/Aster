@@ -1888,11 +1888,7 @@ fn chip(ui: &mut egui::Ui, text: &str, on: bool) -> egui::Response {
 }
 
 fn card(margin: f32) -> egui::Frame {
-    egui::Frame::new()
-        .fill(c::SURFACE)
-        .stroke(Stroke::new(1.0_f32, c::OUTLINE_VARIANT))
-        .corner_radius(8.0)
-        .inner_margin(margin)
+    crate::widgets::card_frame(margin)
 }
 
 /// A card that is exactly `h` tall, so inner scroll areas know their space.

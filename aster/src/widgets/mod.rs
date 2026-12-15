@@ -4,18 +4,20 @@
 use eframe::egui::{self, Align, Color32, CornerRadius, Frame, Layout, Margin, RichText, Stroke};
 
 pub(crate) fn card<R>(ui: &mut egui::Ui, content: impl FnOnce(&mut egui::Ui) -> R) -> R {
-    Frame::new()
-        .fill(crate::theme::color::SURFACE)
-        .stroke(Stroke::new(1.0, crate::theme::color::OUTLINE_VARIANT))
-        .corner_radius(CornerRadius::same(crate::theme::radius::DEFAULT))
-        .inner_margin(Margin::same(
-            crate::theme::density(ui.ctx()).card_padding() as i8
-        ))
+    card_frame(crate::theme::density(ui.ctx()).card_padding())
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             content(ui)
         })
         .inner
+}
+
+pub(crate) fn card_frame(padding: f32) -> Frame {
+    Frame::new()
+        .fill(crate::theme::color::SURFACE)
+        .stroke(Stroke::new(1.0, crate::theme::color::OUTLINE_VARIANT))
+        .corner_radius(CornerRadius::same(crate::theme::radius::DEFAULT))
+        .inner_margin(Margin::same(padding as i8))
 }
 
 pub(crate) fn card_titled<R>(
