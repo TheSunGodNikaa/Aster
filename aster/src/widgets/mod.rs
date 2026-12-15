@@ -282,6 +282,61 @@ pub(crate) struct DatePickerResult {
     pub(crate) closed: bool,
 }
 
+#[derive(Clone, Default)]
+pub(crate) struct DatePickerState {
+    open: bool,
+    year: i32,
+    month: u32,
+}
+
+impl DatePickerState {
+    pub(crate) fn is_open(&self) -> bool {
+        self.open
+    }
+
+    pub(crate) fn open_for(&mut self, selected_iso: &str) {
+        if let Some((year, month, _)) = crate::date::parse_iso(selected_iso) {
+            self.year = year;
+            self.month = month;
+        } else {
+            let (year, month, _) = crate::date::ist_date();
+            self.year = year;
+            self.month = month;
+        }
+        self.open = true;
+    }
+
+    pub(crate) fn show(
+        &mut self,
+        ctx: &egui::Context,
+        id_salt: impl std::hash::Hash + std::fmt::Debug,
+        anchor: egui::Rect,
+        selected_iso: &str,
+        min_iso: Option<&str>,
+        max_iso: Option<&str>,
+    ) -> Option<String> {
+        if !self.open {
+            return None;
+        }
+        let result = date_picker(
+            ctx,
+            id_salt,
+            anchor,
+            selected_iso,
+            self.year,
+            self.month,
+            min_iso,
+            max_iso,
+        );
+        self.year = result.year;
+        self.month = result.month;
+        if result.closed || result.picked.is_some() {
+            self.open = false;
+        }
+        result.picked
+    }
+}
+
 pub(crate) fn date_field(
     ui: &mut egui::Ui,
     label: &str,
@@ -317,6 +372,15 @@ pub(crate) fn date_field(
         )
     })
     .inner
+}
+
+pub(crate) fn date_picker_trigger(ui: &mut egui::Ui, picker_open: bool) -> egui::Response {
+    ui.add_sized(
+        [40.0, crate::theme::density(ui.ctx()).field_height()],
+        egui::Button::new(if picker_open { "▴" } else { "▾" })
+            .corner_radius(CornerRadius::same(crate::theme::radius::DEFAULT)),
+    )
+    .on_hover_text("Choose date")
 }
 
 pub(crate) fn date_picker(

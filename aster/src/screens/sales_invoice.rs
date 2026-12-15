@@ -166,6 +166,7 @@ struct Picker {
 struct SalesState {
     year: i32,
     invoice_date: String,
+    date_picker: crate::widgets::DatePickerState,
 
     customer: Picker,
     product: Picker,
@@ -1102,14 +1103,35 @@ fn show_customer(ui: &mut egui::Ui, app: &AsterApp, state: &mut SalesState) {
             |ui| {
                 ui.set_width(date_width);
                 field_label(ui, "INVOICE DATE");
-                ui.add(
-                    egui::TextEdit::singleline(&mut state.invoice_date)
-                        .hint_text("DD/MM/YYYY")
-                        .font(FontId::proportional(14.0))
-                        .text_color(c::ON_SURFACE)
-                        .margin(Margin::symmetric(12, 10))
-                        .desired_width(f32::INFINITY),
-                );
+                ui.horizontal(|ui| {
+                    let input_width = (ui.available_width() - 54.0).max(80.0);
+                    ui.add_sized(
+                        [input_width, crate::theme::density(ui.ctx()).field_height()],
+                        egui::TextEdit::singleline(&mut state.invoice_date)
+                            .hint_text("DD/MM/YYYY")
+                            .font(crate::theme::type_scale::body_md())
+                            .margin(Margin::symmetric(8, 6)),
+                    );
+                    let picker_button =
+                        crate::widgets::date_picker_trigger(ui, state.date_picker.is_open());
+                    if picker_button.clicked() {
+                        let selected = indian_date_to_iso(&state.invoice_date)
+                            .unwrap_or_else(|_| crate::date::format_iso(crate::date::ist_date()));
+                        state.date_picker.open_for(&selected);
+                    }
+                    let selected = indian_date_to_iso(&state.invoice_date)
+                        .unwrap_or_else(|_| crate::date::format_iso(crate::date::ist_date()));
+                    if let Some(picked) = state.date_picker.show(
+                        ui.ctx(),
+                        "sales_invoice_date_picker",
+                        picker_button.rect,
+                        &selected,
+                        None,
+                        None,
+                    ) {
+                        state.invoice_date = crate::date::iso_to_dmy(&picked).unwrap_or_default();
+                    }
+                });
                 if indian_date_to_iso(&state.invoice_date).is_err() {
                     ui.label(
                         RichText::new("Use DD/MM/YYYY")

@@ -120,6 +120,7 @@ struct PaymentDraft {
     amount: String,
     mode: usize,
     date: String,
+    date_picker: crate::widgets::DatePickerState,
     reference: String,
     notes: String,
     error: String,
@@ -521,6 +522,7 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
                 amount: String::new(),
                 mode: 0,
                 date: format!("{year:04}-{month:02}-{day:02}"),
+                date_picker: crate::widgets::DatePickerState::default(),
                 reference: String::new(),
                 notes: String::new(),
                 error: String::new(),
@@ -1746,10 +1748,30 @@ fn payment_window(
 
             ui.add_space(12.0);
             ui.columns(2, |cols| {
-                field(&mut cols[0], "PAYMENT DATE", &mut p.date, "YYYY-MM-DD");
+                let date_display =
+                    crate::date::iso_to_dmy(&p.date).unwrap_or_else(|| p.date.clone());
+                let date_response = crate::widgets::date_field(
+                    &mut cols[0],
+                    "PAYMENT DATE",
+                    &date_display,
+                    p.date_picker.is_open(),
+                );
+                if date_response.clicked() {
+                    p.date_picker.open_for(&p.date);
+                }
+                if let Some(picked) = p.date_picker.show(
+                    ctx,
+                    "invoice_payment_date_picker",
+                    date_response.rect,
+                    &p.date,
+                    None,
+                    None,
+                ) {
+                    p.date = picked;
+                }
                 if !date_ok {
                     cols[0].label(
-                        RichText::new("Use the format YYYY-MM-DD")
+                        RichText::new("Choose a valid payment date")
                             .font(crate::theme::body(12.5))
                             .color(c::ERROR),
                     );

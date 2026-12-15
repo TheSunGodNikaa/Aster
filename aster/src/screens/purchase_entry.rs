@@ -241,6 +241,7 @@ struct State {
     supplier_invoice_no: String,
     /// DD/MM/YYYY, the same format as the working date.
     invoice_date: String,
+    date_picker: crate::widgets::DatePickerState,
     notes: String,
     lines: Vec<LineForm>,
     next_uid: u64,
@@ -986,19 +987,47 @@ fn invoice_card(ui: &mut egui::Ui, s: &mut State, app: &AsterApp, w: f32, _now: 
                 ui.set_width(widths[2]);
                 label(ui, "INVOICE DATE", true);
                 let date_id = Id::unique("pe_inv_date");
-                let r = ui.add(
-                    egui::TextEdit::singleline(&mut s.invoice_date)
-                        .id(date_id)
-                        .hint_text("DD/MM/YYYY")
-                        .margin(Margin::symmetric(10, 7))
-                        .desired_width(widths[2]),
-                );
-                if r.changed() && auto_slash(&mut s.invoice_date, &[2, 2, 4]) {
-                    cursor_to_end(ui.ctx(), date_id, &s.invoice_date);
+                let mut picker_anchor = egui::Rect::NOTHING;
+                let r = ui.horizontal(|ui| {
+                    let input_width = (ui.available_width() - 48.0).max(78.0);
+                    let r = ui.add_sized(
+                        [input_width, crate::theme::density(ui.ctx()).field_height()],
+                        egui::TextEdit::singleline(&mut s.invoice_date)
+                            .id(date_id)
+                            .hint_text("DD/MM/YYYY")
+                            .margin(Margin::symmetric(8, 6)),
+                    );
+                    if r.changed() && auto_slash(&mut s.invoice_date, &[2, 2, 4]) {
+                        cursor_to_end(ui.ctx(), date_id, &s.invoice_date);
+                    }
+                    let button = crate::widgets::date_picker_trigger(ui, s.date_picker.is_open());
+                    if button.clicked() {
+                        let selected = parse_date(&s.invoice_date)
+                            .map(crate::date::format_iso)
+                            .unwrap_or_else(|| crate::date::format_iso(crate::date::ist_date()));
+                        s.date_picker.open_for(&selected);
+                    }
+                    picker_anchor = button.rect;
+                    r
+                });
+                if s.date_picker.is_open() {
+                    let selected = parse_date(&s.invoice_date)
+                        .map(crate::date::format_iso)
+                        .unwrap_or_else(|| crate::date::format_iso(crate::date::ist_date()));
+                    if let Some(picked) = s.date_picker.show(
+                        ui.ctx(),
+                        "purchase_invoice_date_picker",
+                        picker_anchor,
+                        &selected,
+                        None,
+                        None,
+                    ) {
+                        s.invoice_date = crate::date::iso_to_dmy(&picked).unwrap_or_default();
+                    }
                 }
                 outline_error(
                     ui,
-                    r.rect,
+                    r.inner.rect,
                     submitted && parse_date(&s.invoice_date).is_none(),
                     Id::unique("pe_err_date"),
                 );
