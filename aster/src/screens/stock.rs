@@ -617,7 +617,7 @@ fn top_value_card(ui: &mut Ui, state: &mut State) {
 
         if rows.is_empty() {
             ui.add_space(40.0);
-            empty(
+            crate::widgets::empty_state(
                 ui,
                 "No stock value yet",
                 "Received batches will appear here.",
@@ -720,7 +720,7 @@ fn expiry_card(ui: &mut Ui, state: &State, today: i64) {
 
         if batches.iter().sum::<usize>() == 0 {
             ui.add_space(30.0);
-            empty(
+            crate::widgets::empty_state(
                 ui,
                 "No batches on hand",
                 "Expiry exposure will appear once stock is received.",
@@ -1012,7 +1012,7 @@ fn draw_register(ui: &mut Ui, state: &mut State, today: i64, table_h: f32) {
         }
 
         if view.is_empty() {
-            empty(
+            crate::widgets::empty_state(
                 ui,
                 "No matching stock items",
                 "Try another search, filter or sort.",
@@ -1394,7 +1394,7 @@ fn draw_detail(ui: &mut Ui, state: &mut State, today: i64) {
         ui.add_space(6.0);
 
         if row.batches.is_empty() {
-            empty(
+            crate::widgets::empty_state(
                 ui,
                 "No batches recorded",
                 "Receive stock to create batches.",
@@ -1916,25 +1916,6 @@ fn cell(ui: &mut Ui, width: f32, height: f32, align: Align, add: impl FnOnce(&mu
             add(ui);
         },
     );
-}
-
-fn empty(ui: &mut Ui, title: &str, subtitle: &str) {
-    ui.vertical_centered(|ui| {
-        ui.add_space(14.0);
-        ui.label(
-            RichText::new(title)
-                .font(crate::theme::body(15.0))
-                .strong()
-                .color(c::ON_SURFACE),
-        );
-        ui.add_space(4.0);
-        ui.label(
-            RichText::new(subtitle)
-                .font(crate::theme::body(13.0))
-                .color(c::ON_SURFACE_VARIANT),
-        );
-        ui.add_space(14.0);
-    });
 }
 
 fn truncate(text: &str, max: usize) -> String {

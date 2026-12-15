@@ -1664,31 +1664,6 @@ fn draw_icon(ui: &mut egui::Ui, center: Pos2, icon: NavIcon, color: Color32) {
 
 // ------------------------------------------------------------ shared pieces
 
-fn page_header(ui: &mut egui::Ui, eyebrow: &str, title: &str, subtitle: &str) {
-    ui.label(
-        RichText::new(eyebrow)
-            .font(crate::theme::body(11.0))
-            .family(crate::theme::label_family())
-            .color(c::PRIMARY),
-    );
-    ui.add_space(4.0);
-    ui.label(
-        RichText::new(title)
-            .font(crate::theme::body(26.0))
-            .family(crate::theme::display_family())
-            .color(c::ON_SURFACE),
-    );
-    if !subtitle.is_empty() {
-        ui.add_space(2.0);
-        ui.label(
-            RichText::new(subtitle)
-                .font(crate::theme::body(12.5))
-                .color(c::ON_SURFACE_VARIANT),
-        );
-    }
-    ui.add_space(12.0);
-}
-
 /// A white bordered card with an exact outer width.
 fn card(ui: &mut egui::Ui, width: f32, margin: f32, content: impl FnOnce(&mut egui::Ui)) {
     ui.allocate_ui_with_layout(
@@ -2207,11 +2182,12 @@ fn strength_meter(ui: &mut egui::Ui, password: &str) {
 }
 
 fn show_user_preferences(ui: &mut egui::Ui, app: &mut AsterApp) {
-    page_header(
+    crate::widgets::page_header(
         ui,
         "ACCOUNT",
         "User preferences",
         "Manage your profile, workspace preferences and sign-in security. Fields marked * are required.",
+        |_| {},
     );
 
     let snapshot_id = Id::unique("aster_profile_snapshot");
@@ -2553,7 +2529,7 @@ fn toggle_row(ui: &mut egui::Ui, title: &str, description: &str, value: &mut boo
 
 #[allow(dead_code)]
 fn show_module_intro(ui: &mut egui::Ui, page: WorkspacePage) {
-    page_header(ui, "WORKSPACE", page.title(), "");
+    crate::widgets::page_header(ui, "WORKSPACE", page.title(), "", |_| {});
     let width = ui.available_width();
     card(ui, width, 28.0, |ui| {
         ui.set_min_height(240.0);

@@ -1,6 +1,4 @@
-use eframe::egui::{
-    self, Align, Color32, CornerRadius, Id, Layout, Margin, RichText, Stroke,
-};
+use eframe::egui::{self, Align, Color32, CornerRadius, Id, Layout, Margin, RichText, Stroke};
 use egui_commonmark::{CommonMarkCache, CommonMarkViewer};
 use egui_lucide::Lucide;
 
@@ -21,11 +19,7 @@ pub(crate) struct DocumentViewer {
 }
 
 impl DocumentViewer {
-    pub(crate) fn open(
-        &mut self,
-        title: impl Into<String>,
-        markdown: impl Into<String>,
-    ) {
+    pub(crate) fn open(&mut self, title: impl Into<String>, markdown: impl Into<String>) {
         self.title = title.into();
         self.markdown = markdown.into();
         self.open = true;
@@ -63,8 +57,7 @@ impl DocumentViewer {
             920.0
         };
 
-        let desired_height =
-            (390.0 + estimated_lines * 11.0).clamp(440.0, 680.0);
+        let desired_height = (390.0 + estimated_lines * 11.0).clamp(440.0, 680.0);
 
         let screen = ctx.content_rect();
         let width = desired_width.min((screen.width() - 48.0).max(360.0));
@@ -104,24 +97,15 @@ impl DocumentViewer {
                         );
                     });
 
-                    ui.with_layout(
-                        Layout::right_to_left(Align::Center),
-                        |ui| {
-                            let close_button = ui
-                                .add(
-                                    Lucide::X
-                                        .size(18.0)
-                                        .color(MUTED)
-                                        .stroke_width(2.25)
-                                        .image(),
-                                )
-                                .on_hover_text("Close");
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let close_button = ui
+                            .add(Lucide::X.size(18.0).color(MUTED).stroke_width(2.25).image())
+                            .on_hover_text("Close");
 
-                            if close_button.clicked() {
-                                should_close = true;
-                            }
-                        },
-                    );
+                        if close_button.clicked() {
+                            should_close = true;
+                        }
+                    });
                 });
 
                 ui.add_space(gap);
@@ -136,11 +120,7 @@ impl DocumentViewer {
                         ui.set_width(ui.available_width());
                         ui.style_mut().url_in_tooltip = true;
 
-                        CommonMarkViewer::new().show(
-                            ui,
-                            &mut self.cache,
-                            &self.markdown,
-                        );
+                        CommonMarkViewer::new().show(ui, &mut self.cache, &self.markdown);
                     });
 
                 ui.add_space(small_gap);
@@ -155,14 +135,11 @@ impl DocumentViewer {
                             .color(MUTED),
                     );
 
-                    ui.with_layout(
-                        Layout::right_to_left(Align::Center),
-                        |ui| {
-                            if ui.button("Close").clicked() {
-                                should_close = true;
-                            }
-                        },
-                    );
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if ui.button("Close").clicked() {
+                            should_close = true;
+                        }
+                    });
                 });
             });
 

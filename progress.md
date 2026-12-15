@@ -345,9 +345,26 @@ test is explicitly noted.
 | `src/invoice_export/mod.rs`, `cgst_sgst.rs`, `igst.rs`, `xlsx_template.rs`, `excel_pdf.rs` | Implemented | Fills bundled XLSX templates (`aster/invoice_templates/cgst_sgst_template.xlsx`, `igst_invoice_final.xlsx`) by editing worksheet XML inside the zip; selects CGST/SGST vs IGST by invoice tax mode; converts XLSX→PDF via Microsoft Excel COM (`ExportAsFixedFormat`) in a background thread with staging + retry; writes `<exe>/<YYYY-YY>/invoices/{xlsx,Pdf}/`. IGST template supports max 15 lines. Requires Excel installed. |
 | `src/invoice_export/pdf_viewer.rs` (~2,400 lines) | Implemented | In-app PDF viewer: `hayro` rendering workers, thumbnails, zoom/fit modes, keyboard shortcuts, print panel with Win32 GDI printing (printer enumeration, A4/A5/Letter, page ranges; `parse_range` unit-tested). |
 | `src/invoice_export/amount_words.rs` | Empty file | Placeholder only; amount-in-words (if needed) is not implemented here. |
-| `src/theme.rs` | Implemented design system | Colour/radius/space tokens, bundled fonts (Instrument Sans, Red Hat Text/Mono), motion/density context, reusable frames/buttons/fields. `set_dark_theme` is defined but never called --- only the light theme is active. |
+| `src/theme.rs` | Implemented design system | Colour/radius/space tokens, bundled fonts (Instrument Sans, Red Hat Text/Mono), motion/density context, reusable frames/buttons/fields (`widgets::*`). `set_dark_theme` is defined but never called --- only the light theme is active. |
+| `src/widgets/mod.rs` | Implemented (Phase A) | Shared components adopted screen by screen: primary/secondary/danger/action buttons, icon/button-with-icon, field/field label, search box, number field, state_picker, pill, chip, segmented, stat_card, empty_state, card_frame/dialog_frame, date_field/date_picker/DatePickerState, toggle_switch. Thin local wrappers removed from customer_master, supplier_master, company_settings, product_master, stock, workspace, settings, purchase_entry. |
 | `src/date.rs`, `src/logging.rs`, `src/utils/currency.rs` | Implemented | Local date (Win32), append-only log at `%LOCALAPPDATA%\Aster\logs\aster.log` (no timestamps/rotation), Indian-format INR helper. |
 | Updater (`self_update`) | **Not implemented** | No dependency, module, release config, or installer artefact exists in the repo. Selected crate recorded for Phase 11. |
+
+### Phase A — UI design-system migration (egui 0.37)
+
+Status: in progress. Shared `widgets::*` components are the single source of truth; screens adopt them incrementally and local duplicates are deleted.
+
+- `[x]` Widgets library complete: buttons (primary/secondary/danger/action/icon/with-icon), field & field label, search box, number field, state_picker (customer/supplier/company), pill, chip, segmented, toggle_switch, stat_card, empty_state, card_frame/dialog_frame, date_field/date_picker/DatePickerState.
+- `[x]` Local duplicates deleted: customer_master, supplier_master, company_settings (button), product_master (button/chip/toggle_switch/segmented), stock (empty_state), workspace (page_header), settings (pill), purchase_entry (segmented).
+- `[~]` Remaining screens still use custom-drawn controls (sales_invoice button/card/field_label, purchase_entry button, reports action/metric, login field_label, dashboard action_button/empty_state, invoices metric). These are custom renderers, not thin duplicates; migrating them requires runtime visual verification at 1280×720 @125%.
+- `[ ]` Date picker: `reports.rs` already uses `widgets::date_picker`/`date_field`. `year_date.rs` keeps its inline working-date calendar (DD/MM/YYYY display, ISO storage, FY bounds, Today button) unchanged; user reports it shows garbage date values at runtime --- needs runtime verification, no source-level formatting bug found (uses `format_dmy`/`parse_dmy_flexible`).
+- `[ ]` Density: every screen should read `theme::density(ctx)` for field/row height, gaps, card padding; Compact must visibly change all screens; reduced motion collapses animation to 0. Partially applied; not yet runtime-verified.
+- `[ ]` Layout at 1280×720 @125% (MAIN_MIN_SIZE 1100×680): fix clipping in Sales summary rail, Purchase footer, Settings tiles, Stock/Invoices metric rows — scroll instead of clip. Not yet runtime-verified.
+- `[ ]` Tokens: remove raw `Color32::from_rgb`, `.size(..)` text and fixed pixel heights in screens (icons excepted); money/invoice no./HSN/GST% use mono. No raw `Color32::from_rgb` remains in screens (dashboard chart gradient kept). `.size()`/fixed-height conversion not yet done.
+- `[ ]` Warnings: touched files carry no new warnings; remaining warnings listed below.
+- `[ ]` `cargo fmt`, `cargo check`, `cargo test` must pass before commit; `progress.md` updated per slice.
+
+Remaining warnings (pre-existing, not introduced by UI work): deprecated `Id::new` (~184), deprecated `TextEdit::horizontal_align` (~4), dead code (~57), unused imports/vars, never-read fields/structs in `dashboard.rs`/`notifications/mod.rs`/`database.rs`. See `cargo check` output.
 
 ### 4.10 Backup and Restore (cross-reference)
 

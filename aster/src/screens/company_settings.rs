@@ -1,8 +1,7 @@
-use eframe::egui::{
-    self, Align, Color32, FontId, Id, Key, Margin, Rect, RichText, Sense, Stroke, Vec2,
-};
+use eframe::egui::{self, Align, Id, Key, Margin, Rect, RichText, Sense, Stroke, Vec2};
 
 use crate::theme::color as c;
+use crate::widgets::ActionButtonKind;
 use crate::{
     app::AsterApp,
     database::{CompanySettings, GST_STATES, is_valid_state_code, state_name},
@@ -17,10 +16,6 @@ struct CompanyForm {
 }
 
 // ------------------------------------------------------------------ helpers
-
-fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
-    crate::theme::lerp_color(a, b, t)
-}
 
 fn anim(ctx: &egui::Context) -> f32 {
     crate::theme::anim(ctx)
@@ -296,11 +291,15 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
                 );
             });
             ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                if button(ui, "Save changes", 142.0, dirty, true).clicked() {
+                if crate::widgets::button_action(ui, "Save changes", ActionButtonKind::Primary)
+                    .clicked()
+                {
                     save_clicked = true;
                 }
                 ui.add_space(8.0);
-                if button(ui, "Discard", 96.0, dirty, false).clicked() {
+                if crate::widgets::button_action(ui, "Discard", ActionButtonKind::Secondary)
+                    .clicked()
+                {
                     discard_clicked = true;
                 }
                 ui.add_space(8.0);
@@ -839,67 +838,4 @@ fn state_picker(ui: &mut egui::Ui, s: &mut CompanySettings, submitted: bool) {
     });
     error_line(ui, "State", &error, show_error);
     ui.add_space(10.0);
-}
-
-fn button(
-    ui: &mut egui::Ui,
-    label: &str,
-    width: f32,
-    enabled: bool,
-    primary: bool,
-) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(
-        Vec2::new(width, 36.0),
-        if enabled {
-            Sense::click()
-        } else {
-            Sense::hover()
-        },
-    );
-    let ctx = ui.ctx().clone();
-    let t = ctx.animate_bool_with_time(response.id, enabled && response.hovered(), anim(&ctx));
-    let r = if enabled && response.is_pointer_button_down_on() {
-        rect.shrink(0.75)
-    } else {
-        rect
-    };
-    if primary {
-        let fill = if enabled {
-            mix(c::PRIMARY, c::PRIMARY_DEEP, t)
-        } else {
-            c::PRIMARY_SOFT
-        };
-        ui.painter().rect_filled(r, 9.0, fill);
-        ui.painter().text(
-            r.center(),
-            egui::Align2::CENTER_CENTER,
-            label,
-            FontId::proportional(13.5),
-            c::ON_PRIMARY,
-        );
-    } else {
-        ui.painter()
-            .rect_filled(r, 9.0, mix(c::SURFACE, c::PRIMARY_CONTAINER, t));
-        ui.painter().rect_stroke(
-            r,
-            9.0,
-            Stroke::new(1.0_f32, mix(c::OUTLINE_VARIANT, c::OUTLINE_VARIANT, t)),
-            egui::StrokeKind::Inside,
-        );
-        ui.painter().text(
-            r.center(),
-            egui::Align2::CENTER_CENTER,
-            label,
-            FontId::proportional(13.5),
-            if enabled {
-                mix(c::ON_SURFACE, c::PRIMARY, t)
-            } else {
-                c::OUTLINE
-            },
-        );
-    }
-    if enabled && response.hovered() {
-        ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-    }
-    response
 }

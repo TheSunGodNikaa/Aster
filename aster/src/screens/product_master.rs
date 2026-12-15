@@ -3,6 +3,7 @@ use eframe::egui::{
 };
 
 use crate::theme::color as c;
+use crate::widgets::ActionButtonKind;
 use crate::{
     app::AsterApp,
     database::{ManufacturerOption, ProductRecord, UnitOption},
@@ -523,7 +524,9 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
                 );
             });
             ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                if button(ui, "+  New product", 140.0, true, true).clicked() {
+                if crate::widgets::button_action(ui, "+  New product", ActionButtonKind::Primary)
+                    .clicked()
+                {
                     if view.open && form.is_dirty() {
                         app.notification_center.error_toast(
                             "Save or cancel the current product before creating another.",
@@ -1547,7 +1550,7 @@ fn drawer(
                         .ok()
                         .zip(rate.parse::<f64>().ok())
                         .map_or(false, |(a, b)| (a - b).abs() < f64::EPSILON);
-                    if chip(ui, &format!("{rate}%"), selected).clicked() {
+                    if crate::widgets::chip(ui, &format!("{rate}%"), selected).clicked() {
                         form.gst_percent = rate.to_owned();
                     }
                 }
@@ -1588,7 +1591,7 @@ fn drawer(
                     );
                 });
                 ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                    toggle_switch(ui, &mut form.active);
+                    crate::widgets::toggle_switch(ui, &mut form.active);
                 });
             });
             ui.add_space(12.0);
@@ -1950,14 +1953,6 @@ fn schedule_picker(ui: &mut egui::Ui, schedule: &mut String) {
     ui.add_space(10.0);
 }
 
-fn chip(ui: &mut egui::Ui, label: &str, selected: bool) -> egui::Response {
-    crate::widgets::chip(ui, label, selected)
-}
-
-fn toggle_switch(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
-    crate::widgets::toggle_switch(ui, on)
-}
-
 fn stat_chip(ui: &mut egui::Ui, label: &str, count: usize, fg: Color32, bg: Color32) {
     let density = crate::theme::density(ui.ctx());
     egui::Frame::new()
@@ -2014,17 +2009,6 @@ fn small_icon_button(ui: &mut egui::Ui, glyph: &str, tip: &str) -> egui::Respons
         c::ON_SURFACE_VARIANT,
     );
     response.on_hover_text(tip)
-}
-
-fn button(
-    ui: &mut egui::Ui,
-    label: &str,
-    width: f32,
-    enabled: bool,
-    primary: bool,
-) -> egui::Response {
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 38.0), Sense::hover());
-    button_at(ui, rect, label, enabled, primary, label)
 }
 
 fn button_at(

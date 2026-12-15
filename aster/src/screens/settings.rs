@@ -125,7 +125,7 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
                             ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
                             for year in years {
                                 let current = *year == app.selected_year;
-                                pill(
+                                crate::widgets::pill(
                                     ui,
                                     &format!("{}–{}", year, year + 1),
                                     if current { c::ON_PRIMARY } else { c::PRIMARY },
@@ -446,13 +446,9 @@ fn status_row(ui: &mut egui::Ui, label: &str, status: &str, color: Color32, tint
                 .color(c::ON_SURFACE_VARIANT),
         );
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            pill(ui, status, color, tint);
+            crate::widgets::pill(ui, status, color, tint);
         });
     });
-}
-
-fn pill(ui: &mut egui::Ui, text: &str, color: Color32, tint: Color32) {
-    crate::widgets::pill(ui, text, color, tint);
 }
 
 fn notice(ui: &mut egui::Ui, text: &str, color: Color32, tint: Color32, border: Color32) {

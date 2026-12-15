@@ -1,4 +1,5 @@
 use crate::theme::color as c;
+use crate::widgets::ActionButtonKind;
 use crate::{
     app::AsterApp,
     database::{CustomerRecord, is_valid_state_code, state_name, validate_gstin_state},
@@ -236,7 +237,9 @@ fn page(ui: &mut egui::Ui, s: &mut State, app: &AsterApp) {
             );
         });
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if button(ui, "+  New customer", Kind::Primary).clicked() {
+            if crate::widgets::button_action(ui, "+  New customer", ActionButtonKind::Primary)
+                .clicked()
+            {
                 s.open_new();
             }
             if crate::theme::refresh_button(ui, "customer_refresh", "Refresh").clicked() {
@@ -250,32 +253,25 @@ fn page(ui: &mut egui::Ui, s: &mut State, app: &AsterApp) {
     let active = s.rows.iter().filter(|c| c.active).count();
     let inactive = s.rows.len().saturating_sub(active);
     let gap = 10.0;
-    let card_w = ((ui.available_width() - gap * 2.0) / 3.0).max(120.0);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = gap;
-        stat_card(
+        crate::widgets::stat_card(
             ui,
-            card_w,
             "TOTAL CUSTOMERS",
-            s.rows.len().to_string(),
+            &s.rows.len().to_string(),
             "Across this financial year",
-            c::PRIMARY,
         );
-        stat_card(
+        crate::widgets::stat_card(
             ui,
-            card_w,
             "ACTIVE ACCOUNTS",
-            active.to_string(),
+            &active.to_string(),
             "Available for transactions",
-            c::SUCCESS_TEXT,
         );
-        stat_card(
+        crate::widgets::stat_card(
             ui,
-            card_w,
             "INACTIVE ACCOUNTS",
-            inactive.to_string(),
+            &inactive.to_string(),
             "Archived from selection",
-            c::WARNING,
         );
     });
     ui.add_space(12.0);
@@ -311,7 +307,7 @@ fn page(ui: &mut egui::Ui, s: &mut State, app: &AsterApp) {
 
 // ───────────────────────────── Directory (left) ─────────────────────────────
 fn directory(ui: &mut egui::Ui, s: &mut State, app: &AsterApp) {
-    card(crate::theme::density(ui.ctx()).card_padding()).show(ui, |ui| {
+    crate::widgets::card_frame(crate::theme::density(ui.ctx()).card_padding()).show(ui, |ui| {
         ui.set_min_width(ui.available_width());
 
         ui.horizontal(|ui| {
@@ -322,11 +318,11 @@ fn directory(ui: &mut egui::Ui, s: &mut State, app: &AsterApp) {
                     .color(c::ON_SURFACE),
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                pill(
+                crate::widgets::pill(
                     ui,
-                    format!("{} shown", visible_count(s)),
-                    c::PRIMARY_CONTAINER,
+                    &format!("{} shown", visible_count(s)),
                     c::PRIMARY,
+                    c::PRIMARY_CONTAINER,
                 );
             });
         });
@@ -390,10 +386,13 @@ fn directory(ui: &mut egui::Ui, s: &mut State, app: &AsterApp) {
                 .inner_margin(3.0)
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.x = 2.0;
-                    if chip(ui, &format!("Active  {active_n}"), !s.show_inactive).clicked() {
+                    if crate::widgets::chip(ui, &format!("Active  {active_n}"), !s.show_inactive)
+                        .clicked()
+                    {
                         s.show_inactive = false;
                     }
-                    if chip(ui, &format!("All  {all_n}"), s.show_inactive).clicked() {
+                    if crate::widgets::chip(ui, &format!("All  {all_n}"), s.show_inactive).clicked()
+                    {
                         s.show_inactive = true;
                     }
                 });
@@ -419,7 +418,23 @@ fn directory(ui: &mut egui::Ui, s: &mut State, app: &AsterApp) {
             .collect();
 
         if idx.is_empty() {
-            empty_state(ui, s);
+            let (title, sub) = if !s.search.trim().is_empty() {
+                (
+                    "No customers match your search",
+                    "Try a different name, phone, GSTIN or city.",
+                )
+            } else if !s.rows.is_empty() {
+                (
+                    "No active customers",
+                    "Switch to “All” to see inactive accounts.",
+                )
+            } else {
+                (
+                    "No customers yet",
+                    "Use the form on the right to add your first customer.",
+                )
+            };
+            crate::widgets::empty_state(ui, title, sub);
             return;
         }
 
@@ -629,47 +644,9 @@ fn customer_row(ui: &mut egui::Ui, c: &CustomerRecord, selected: bool) -> egui::
     resp
 }
 
-fn empty_state(ui: &mut egui::Ui, s: &State) {
-    let (title, sub) = if !s.search.trim().is_empty() {
-        (
-            "No customers match your search",
-            "Try a different name, phone, GSTIN or city.",
-        )
-    } else if !s.rows.is_empty() {
-        (
-            "No active customers",
-            "Switch to “All” to see inactive accounts.",
-        )
-    } else {
-        (
-            "No customers yet",
-            "Use the form on the right to add your first customer.",
-        )
-    };
-    ui.add_space(40.0);
-    ui.vertical_centered(|ui| {
-        let (r, _) = ui.allocate_exact_size(Vec2::splat(48.0), Sense::hover());
-        ui.painter()
-            .circle_filled(r.center(), 24.0, c::PRIMARY_CONTAINER);
-        paint_search_icon(ui.painter(), r.center(), c::PRIMARY);
-        ui.add_space(6.0);
-        ui.label(
-            RichText::new(title)
-                .font(crate::theme::body(14.0))
-                .strong()
-                .color(c::ON_SURFACE),
-        );
-        ui.label(
-            RichText::new(sub)
-                .font(crate::theme::body(12.0))
-                .color(c::ON_SURFACE_VARIANT),
-        );
-    });
-}
-
 // ───────────────────────────── Editor (right) ─────────────────────────────
 fn editor(ui: &mut egui::Ui, s: &mut State, app: &AsterApp) {
-    card(crate::theme::density(ui.ctx()).card_padding()).show(ui, |ui| {
+    crate::widgets::card_frame(crate::theme::density(ui.ctx()).card_padding()).show(ui, |ui| {
         ui.set_min_width(ui.available_width());
         let existing = s.form.id.is_some();
         let dirty = s.dirty();
@@ -712,12 +689,12 @@ fn editor(ui: &mut egui::Ui, s: &mut State, app: &AsterApp) {
                     } else {
                         (c::ERROR_CONTAINER, c::ERROR, "INACTIVE")
                     };
-                    pill(ui, t.into(), bg, fg);
+                    crate::widgets::pill(ui, t, fg, bg);
                     if dirty {
-                        pill(ui, "UNSAVED".into(), c::WARNING_CONTAINER, c::WARNING);
+                        crate::widgets::pill(ui, "UNSAVED", c::WARNING, c::WARNING_CONTAINER);
                     }
                 } else {
-                    pill(ui, "DRAFT".into(), c::PRIMARY_CONTAINER, c::PRIMARY);
+                    crate::widgets::pill(ui, "DRAFT", c::PRIMARY, c::PRIMARY_CONTAINER);
                 }
             });
         });
@@ -796,7 +773,28 @@ fn editor(ui: &mut egui::Ui, s: &mut State, app: &AsterApp) {
                 );
                 ui.columns(2, |c| {
                     field(&mut c[0], "City / town", &mut s.form.city, "e.g. Cuddalore");
-                    state_picker(&mut c[1], &mut s.form);
+                    c[1].horizontal(|ui| {
+                        ui.label(
+                            RichText::new("State")
+                                .font(crate::theme::body(11.5))
+                                .strong()
+                                .color(c::ON_SURFACE_VARIANT),
+                        );
+                        ui.label(
+                            RichText::new("*")
+                                .font(crate::theme::body(11.5))
+                                .color(c::ERROR),
+                        );
+                        if crate::widgets::state_picker(
+                            ui,
+                            "aster_customer_state",
+                            &mut s.form.state_code,
+                        ) {
+                            s.form.state = state_name(&s.form.state_code)
+                                .unwrap_or_default()
+                                .to_owned();
+                        }
+                    });
                 });
                 ui.columns(2, |c| {
                     state_code_display(&mut c[0], &s.form.state_code);
@@ -895,20 +893,20 @@ fn editor(ui: &mut egui::Ui, s: &mut State, app: &AsterApp) {
             } else {
                 "Save customer"
             };
-            if button(ui, label, Kind::Primary).clicked() {
+            if crate::widgets::button_action(ui, label, ActionButtonKind::Primary).clicked() {
                 save(s, app);
             }
-            if button(ui, "Clear", Kind::Secondary).clicked() {
+            if crate::widgets::button_action(ui, "Clear", ActionButtonKind::Secondary).clicked() {
                 s.open_new();
             }
             if existing {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let (label, kind) = if s.form.active {
-                        ("Deactivate", Kind::Danger)
+                        ("Deactivate", ActionButtonKind::Danger)
                     } else {
-                        ("Activate", Kind::Secondary)
+                        ("Activate", ActionButtonKind::Secondary)
                     };
-                    if button(ui, label, kind).clicked() {
+                    if crate::widgets::button_action(ui, label, kind).clicked() {
                         toggle_active(s, app);
                     }
                 });
@@ -1014,26 +1012,6 @@ struct Opts<'a> {
     note: Option<&'a str>,
 }
 
-fn state_picker(ui: &mut egui::Ui, form: &mut Form) {
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 2.0;
-        ui.label(
-            RichText::new("State")
-                .font(crate::theme::body(11.5))
-                .strong()
-                .color(c::ON_SURFACE_VARIANT),
-        );
-        ui.label(
-            RichText::new("*")
-                .font(crate::theme::body(11.5))
-                .color(c::ERROR),
-        );
-    });
-    if crate::widgets::state_picker(ui, "aster_customer_state", &mut form.state_code) {
-        form.state = state_name(&form.state_code).unwrap_or_default().to_owned();
-    }
-}
-
 fn state_code_display(ui: &mut egui::Ui, code: &str) {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 2.0;
@@ -1108,90 +1086,7 @@ fn field_with(ui: &mut egui::Ui, label: &str, value: &mut String, hint: &str, o:
     ui.add_space(4.0);
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum Kind {
-    Primary,
-    Secondary,
-    Danger,
-}
-
-fn button(ui: &mut egui::Ui, label: &str, kind: Kind) -> egui::Response {
-    crate::widgets::button_action(
-        ui,
-        label,
-        match kind {
-            Kind::Primary => crate::widgets::ActionButtonKind::Primary,
-            Kind::Secondary => crate::widgets::ActionButtonKind::Secondary,
-            Kind::Danger => crate::widgets::ActionButtonKind::Danger,
-        },
-    )
-}
-
-fn chip(ui: &mut egui::Ui, text: &str, on: bool) -> egui::Response {
-    crate::widgets::chip(ui, text, on)
-}
-
 // ───────────────────────────── Small pieces ─────────────────────────────
-fn card(margin: f32) -> egui::Frame {
-    crate::widgets::card_frame(margin)
-}
-
-fn stat_card(
-    ui: &mut egui::Ui,
-    w: f32,
-    label: &str,
-    value: String,
-    caption: &str,
-    accent: Color32,
-) {
-    egui::Frame::new()
-        .fill(c::SURFACE)
-        .stroke(Stroke::new(1.0_f32, c::OUTLINE_VARIANT))
-        .corner_radius(10.0)
-        .inner_margin(Margin::symmetric(14, 11))
-        .show(ui, |ui| {
-            // outer width = inner + 2×14 margin + 2×1 stroke
-            ui.set_width((w - 30.0).max(60.0));
-            ui.spacing_mut().item_spacing.y = 2.0;
-            ui.horizontal(|ui| {
-                let (r, _) = ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
-                ui.painter().circle_filled(r.center(), 4.0, accent);
-                ui.label(
-                    RichText::new(label)
-                        .font(crate::theme::body(10.0))
-                        .strong()
-                        .color(c::ON_SURFACE_VARIANT),
-                );
-            });
-            ui.label(
-                RichText::new(value)
-                    .font(crate::theme::body(26.0))
-                    .family(crate::theme::display_family())
-                    .color(c::ON_SURFACE),
-            );
-            ui.label(
-                RichText::new(caption)
-                    .font(crate::theme::body(11.0))
-                    .color(c::ON_SURFACE_VARIANT),
-            );
-        });
-}
-
-fn pill(ui: &mut egui::Ui, text: String, bg: Color32, fg: Color32) {
-    egui::Frame::new()
-        .fill(bg)
-        .corner_radius(20.0)
-        .inner_margin(Margin::symmetric(9, 4))
-        .show(ui, |ui| {
-            ui.label(
-                RichText::new(text)
-                    .font(crate::theme::body(9.5))
-                    .strong()
-                    .color(fg),
-            );
-        });
-}
-
 fn hairline(ui: &mut egui::Ui) {
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
     ui.painter().rect_filled(r, 0.0, c::OUTLINE_VARIANT);

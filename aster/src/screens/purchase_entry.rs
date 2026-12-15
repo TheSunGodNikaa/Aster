@@ -805,10 +805,13 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
                     }
                     if !wide {
                         ui.add_space(4.0);
-                        segmented(
+                        crate::widgets::segmented_value(
                             ui,
                             &mut s.tab,
                             &[(Tab::Entry, "New purchase"), (Tab::Recent, "Recent")],
+                            104.0,
+                            c::SURFACE_HIGH,
+                            "purchase",
                         );
                     }
                 });
@@ -2819,10 +2822,6 @@ fn button(
         ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
     }
     response
-}
-
-fn segmented<T: Copy + PartialEq>(ui: &mut egui::Ui, value: &mut T, options: &[(T, &str)]) {
-    crate::widgets::segmented_value(ui, value, options, 104.0, c::SURFACE_HIGH, "purchase");
 }
 
 // --------------------------------------------------------------------- post
