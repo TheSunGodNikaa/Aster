@@ -419,18 +419,13 @@ fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
     Color32::from_rgb(f(a.r(), b.r()), f(a.g(), b.g()), f(a.b(), b.b()))
 }
 
-fn card(ui: &egui::Ui, margin: f32) -> egui::Frame {
-    egui::Frame::group(ui.style())
-        .fill(c::ON_PRIMARY)
-        .stroke(Stroke::new(1.0_f32, c::OUTLINE_VARIANT))
-        .corner_radius(CornerRadius::same(14))
-        .shadow(egui::epaint::Shadow {
-            offset: [0, 2],
-            blur: 12,
-            spread: 0,
-            color: Color32::from_black_alpha(10),
-        })
-        .inner_margin(margin)
+fn card(_ui: &egui::Ui, margin: f32) -> egui::Frame {
+    crate::widgets::card_frame(margin).shadow(egui::epaint::Shadow {
+        offset: [0, 2],
+        blur: 12,
+        spread: 0,
+        color: Color32::from_black_alpha(10),
+    })
 }
 
 /// One line of text, truncated with an ellipsis.

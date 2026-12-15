@@ -1687,15 +1687,10 @@ fn card(ui: &mut egui::Ui, width: f32, margin: f32, content: impl FnOnce(&mut eg
         Vec2::new(width, 0.0),
         egui::Layout::top_down(Align::Min),
         |ui| {
-            egui::Frame::new()
-                .fill(c::SURFACE)
-                .stroke(Stroke::new(1.0_f32, c::OUTLINE_VARIANT))
-                .corner_radius(8.0)
-                .inner_margin(margin)
-                .show(ui, |ui| {
-                    ui.set_width((width - margin * 2.0 - 2.0).max(0.0));
-                    content(ui);
-                });
+            crate::widgets::card_frame(margin).show(ui, |ui| {
+                ui.set_width((width - margin * 2.0 - 2.0).max(0.0));
+                content(ui);
+            });
         },
     );
 }
