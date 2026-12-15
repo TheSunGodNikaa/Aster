@@ -317,6 +317,80 @@ pub(crate) fn segmented(ui: &mut egui::Ui, labels: &[&str], selected: &mut usize
         });
 }
 
+pub(crate) fn segmented_value<T: Copy + PartialEq>(
+    ui: &mut egui::Ui,
+    value: &mut T,
+    options: &[(T, &str)],
+    segment_width: f32,
+    background: Color32,
+    id_salt: impl std::hash::Hash + std::fmt::Debug + Clone,
+) {
+    let height = crate::theme::density(ui.ctx()).field_height() + 2.0;
+    let segment_height = height - 6.0;
+    let (rect, _) = ui.allocate_exact_size(
+        egui::vec2(segment_width * options.len() as f32 + 6.0, height),
+        egui::Sense::hover(),
+    );
+    ui.painter()
+        .rect_filled(rect, CornerRadius::same(10), background);
+    let ctx = ui.ctx().clone();
+    let selected_index = options
+        .iter()
+        .position(|option| option.0 == *value)
+        .unwrap_or(0);
+    let offset = ctx.animate_value_with_time(
+        egui::Id::unique(("aster_shared_segment", id_salt.clone())),
+        selected_index as f32,
+        crate::theme::anim(&ctx) * 1.6,
+    );
+    let highlight = egui::Rect::from_min_size(
+        egui::pos2(rect.left() + 3.0 + offset * segment_width, rect.top() + 3.0),
+        egui::vec2(segment_width, segment_height),
+    );
+    ui.painter().rect_filled(
+        highlight,
+        CornerRadius::same(8),
+        crate::theme::color::SURFACE,
+    );
+    ui.painter().rect_stroke(
+        highlight,
+        CornerRadius::same(8),
+        Stroke::new(1.0, crate::theme::color::OUTLINE_VARIANT),
+        egui::StrokeKind::Inside,
+    );
+    for (index, (option, label)) in options.iter().enumerate() {
+        let segment = egui::Rect::from_min_size(
+            egui::pos2(
+                rect.left() + 3.0 + index as f32 * segment_width,
+                rect.top() + 3.0,
+            ),
+            egui::vec2(segment_width, segment_height),
+        );
+        let response = ui.interact(
+            segment,
+            egui::Id::unique(("aster_shared_segment_item", id_salt.clone(), index)),
+            egui::Sense::click(),
+        );
+        ui.painter().text(
+            segment.center(),
+            egui::Align2::CENTER_CENTER,
+            label,
+            crate::theme::body(if segment_width >= 100.0 { 12.5 } else { 13.0 }),
+            if *option == *value {
+                crate::theme::color::PRIMARY
+            } else {
+                crate::theme::color::ON_SURFACE_VARIANT
+            },
+        );
+        if response.hovered() {
+            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        if response.clicked() {
+            *value = *option;
+        }
+    }
+}
+
 pub(crate) fn state_picker(
     ui: &mut egui::Ui,
     id_salt: impl std::hash::Hash + std::fmt::Debug,

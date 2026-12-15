@@ -717,55 +717,18 @@ fn toolbar(ui: &mut egui::Ui, view: &mut View, cache: &Cache, search_id: Id) {
 }
 
 fn segmented<T: Copy + PartialEq>(ui: &mut egui::Ui, value: &mut T, options: &[(T, &str)]) {
-    let seg_w = 78.0;
-    let (rect, _) = ui.allocate_exact_size(
-        Vec2::new(seg_w * options.len() as f32 + 6.0, 36.0),
-        Sense::hover(),
+    crate::widgets::segmented_value(
+        ui,
+        value,
+        options,
+        78.0,
+        c::SURFACE_LOW,
+        (
+            "product",
+            options.len(),
+            options.first().map(|option| option.1),
+        ),
     );
-    ui.painter().rect_filled(rect, 10.0, c::SURFACE_LOW);
-    let ctx = ui.ctx().clone();
-    let index = options.iter().position(|o| o.0 == *value).unwrap_or(0) as f32;
-    let x = ctx.animate_value_with_time(
-        Id::unique(("aster_seg", options.len(), options[0].1)),
-        index,
-        anim(&ctx) * 1.6,
-    );
-    let highlight = Rect::from_min_size(
-        Pos2::new(rect.left() + 3.0 + x * seg_w, rect.top() + 3.0),
-        Vec2::new(seg_w, 30.0),
-    );
-    ui.painter().rect_filled(highlight, 8.0, c::SURFACE);
-    ui.painter().rect_stroke(
-        highlight,
-        8.0,
-        Stroke::new(1.0_f32, c::OUTLINE_VARIANT),
-        egui::StrokeKind::Inside,
-    );
-    for (i, (option, label)) in options.iter().enumerate() {
-        let seg = Rect::from_min_size(
-            Pos2::new(rect.left() + 3.0 + i as f32 * seg_w, rect.top() + 3.0),
-            Vec2::new(seg_w, 30.0),
-        );
-        let response = ui.interact(seg, Id::unique(("aster_seg_item", *label)), Sense::click());
-        let selected = *option == *value;
-        ui.painter().text(
-            seg.center(),
-            egui::Align2::CENTER_CENTER,
-            label,
-            FontId::proportional(13.0),
-            if selected {
-                c::PRIMARY
-            } else {
-                c::ON_SURFACE_VARIANT
-            },
-        );
-        if response.hovered() {
-            ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-        }
-        if response.clicked() {
-            *value = *option;
-        }
-    }
 }
 
 // -------------------------------------------------------------------- table
