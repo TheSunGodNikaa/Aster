@@ -234,11 +234,7 @@ impl AsterApp {
                         Color32::from_black_alpha(5),
                     );
                 }
-                ui.painter().rect_filled(
-                    card,
-                    18.0,
-                    Color32::from_rgba_unmultiplied(255, 255, 255, 248),
-                );
+                ui.painter().rect_filled(card, 18.0, c::auth_surface());
 
                 let left = Rect::from_min_max(
                     card.min,

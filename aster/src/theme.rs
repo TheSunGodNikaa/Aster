@@ -35,6 +35,12 @@ pub(crate) mod color {
     // Surfaces / text / outlines
     pub(crate) const BACKGROUND: Color32 = Color32::from_rgb(0xF6, 0xF5, 0xF9);
     pub(crate) const SURFACE: Color32 = Color32::from_rgb(0xFF, 0xFF, 0xFF);
+    pub(crate) fn auth_surface() -> Color32 {
+        Color32::from_rgba_unmultiplied(255, 255, 255, 248)
+    }
+    pub(crate) fn notification_shadow() -> Color32 {
+        Color32::from_rgba_unmultiplied(0x32, 0x2C, 0x38, 92)
+    }
     pub(crate) const SURFACE_LOW: Color32 = Color32::from_rgb(0xFA, 0xF9, 0xFC);
     pub(crate) const SURFACE_CONTAINER_LOW: Color32 = SURFACE_LOW;
     pub(crate) const SURFACE_CONTAINER: Color32 = Color32::from_rgb(0xF6, 0xF5, 0xF9);

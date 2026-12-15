@@ -931,11 +931,8 @@ fn paint_card(ui: &egui::Ui, card: Rect) {
             Color32::from_black_alpha(5),
         );
     }
-    ui.painter().rect_filled(
-        card,
-        18.0,
-        Color32::from_rgba_unmultiplied(255, 255, 255, 248),
-    );
+    ui.painter()
+        .rect_filled(card, 18.0, crate::theme::color::auth_surface());
     ui.painter().rect_stroke(
         card,
         18.0,

@@ -123,9 +123,7 @@ impl WorkspacePage {
 // ------------------------------------------------------------------ helpers
 
 fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
-    let t = t.clamp(0.0, 1.0);
-    let l = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
-    Color32::from_rgb(l(a.r(), b.r()), l(a.g(), b.g()), l(a.b(), b.b()))
+    crate::theme::lerp_color(a, b, t)
 }
 
 /// Global animation duration (0 when the user prefers reduced motion).
@@ -342,7 +340,7 @@ fn show_notification_popover(ctx: &egui::Context, app: &mut AsterApp, anchor: Op
                     offset: [0, 7],
                     blur: 26,
                     spread: 1,
-                    color: egui::Color32::from_rgba_unmultiplied(0x32, 0x2C, 0x38, 92),
+                    color: c::notification_shadow(),
                 })
                 .inner_margin(egui::Margin::same(crate::theme::space::GUTTER_MD as i8))
                 .show(ui, |ui| {
