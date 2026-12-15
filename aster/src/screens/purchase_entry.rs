@@ -16,7 +16,6 @@ use eframe::egui::{
 const RECENT_W: f32 = 336.0;
 const WIDE_BREAKPOINT: f32 = 1120.0;
 const FOOTER_H: f32 = 120.0;
-const COLUMN_GAP: f32 = 18.0;
 
 // -------------------------------------------------------------------- state
 
@@ -826,9 +825,10 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
             .max(420.0);
 
             if wide {
-                let entry_w = total_w - RECENT_W - COLUMN_GAP;
+                let column_gap = crate::theme::density(ui.ctx()).gap() + 2.0;
+                let entry_w = total_w - RECENT_W - column_gap;
                 ui.horizontal_top(|ui| {
-                    ui.spacing_mut().item_spacing.x = COLUMN_GAP;
+                    ui.spacing_mut().item_spacing.x = column_gap;
                     ui.vertical(|ui| {
                         entry_column(ui, &mut s, app, entry_w, body_h, now);
                     });
@@ -879,7 +879,8 @@ fn card<R>(
     height: Option<f32>,
     content: impl FnOnce(&mut egui::Ui) -> R,
 ) -> R {
-    crate::widgets::card_frame_with_margin(Margin::symmetric(18, 16))
+    let padding = crate::theme::density(ui.ctx()).card_padding() as i8;
+    crate::widgets::card_frame_with_margin(Margin::symmetric(padding, padding))
         .shadow(egui::epaint::Shadow {
             offset: [0, 2],
             blur: 10,
@@ -887,9 +888,9 @@ fn card<R>(
             color: Color32::from_black_alpha(10),
         })
         .show(ui, |ui| {
-            ui.set_width(width - 38.0);
+            ui.set_width(width - f32::from(padding * 2));
             if let Some(h) = height {
-                ui.set_height(h - 34.0);
+                ui.set_height(h - f32::from(padding * 2));
             }
             content(ui)
         })

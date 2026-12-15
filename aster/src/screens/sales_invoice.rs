@@ -21,7 +21,6 @@ const T_SMALL: f32 = 12.0;
 const T_CAPTION: f32 = 10.5;
 const T_TOTAL: f32 = 30.0;
 
-const GAP: f32 = 16.0;
 const RAIL_WIDTH: f32 = 320.0;
 const TWO_COLUMN_MIN: f32 = 960.0;
 const TABLE_MIN: f32 = 650.0;
@@ -610,19 +609,21 @@ fn button(
 
 /// White card (no per-card animation: the page-level fade-in handles the entrance).
 fn card(ui: &mut egui::Ui, content: impl FnOnce(&mut egui::Ui)) {
-    crate::widgets::card_frame_with_margin(Margin::same(18))
-        .shadow(Shadow {
-            offset: [0, 2],
-            blur: 10,
-            spread: 0,
-            color: Color32::from_black_alpha(10),
-        })
-        .show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-            content(ui);
-        });
+    crate::widgets::card_frame_with_margin(Margin::same(
+        crate::theme::density(ui.ctx()).card_padding() as i8,
+    ))
+    .shadow(Shadow {
+        offset: [0, 2],
+        blur: 10,
+        spread: 0,
+        color: Color32::from_black_alpha(10),
+    })
+    .show(ui, |ui| {
+        ui.set_min_width(ui.available_width());
+        content(ui);
+    });
 
-    ui.add_space(GAP);
+    ui.add_space(crate::theme::density(ui.ctx()).gap());
 }
 
 fn section_title(ui: &mut egui::Ui, title: &str, subtitle: &str) {
@@ -1072,10 +1073,11 @@ fn show_customer(ui: &mut egui::Ui, app: &AsterApp, state: &mut SalesState) {
     section_title(ui, "Customer and date", "Who is this invoice for?");
 
     let date_width = 160.0;
-    let customer_width = (ui.available_width() - date_width - GAP).max(240.0);
+    let gap = crate::theme::density(ui.ctx()).gap();
+    let customer_width = (ui.available_width() - date_width - gap).max(240.0);
 
     ui.horizontal_top(|ui| {
-        ui.spacing_mut().item_spacing.x = GAP;
+        ui.spacing_mut().item_spacing.x = gap;
 
         ui.allocate_ui_with_layout(
             Vec2::new(customer_width, 0.0),
@@ -2200,7 +2202,7 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
         ui.scope(|ui| {
             apply_field_style(ui);
             show_header(ui, app, &mut state);
-            ui.add_space(GAP);
+            ui.add_space(crate::theme::density(ui.ctx()).gap());
 
             let area = ui.available_rect_before_wrap();
             let height = area.height().max(320.0);
@@ -2209,10 +2211,16 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
                 // Left: the form scrolls. Right: summary scrolls, total stays put.
                 let left = Rect::from_min_size(
                     area.min,
-                    Vec2::new(area.width() - RAIL_WIDTH - GAP, height),
+                    Vec2::new(
+                        area.width() - RAIL_WIDTH - crate::theme::density(ui.ctx()).gap(),
+                        height,
+                    ),
                 );
                 let rail = Rect::from_min_size(
-                    egui::pos2(left.right() + GAP, area.top()),
+                    egui::pos2(
+                        left.right() + crate::theme::density(ui.ctx()).gap(),
+                        area.top(),
+                    ),
                     Vec2::new(RAIL_WIDTH, height),
                 );
                 let dock_height = if state.dock_height > 0.0 {

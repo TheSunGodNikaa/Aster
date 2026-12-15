@@ -695,7 +695,7 @@ fn card(
     subtitle: &str,
     content: impl FnOnce(&mut egui::Ui),
 ) {
-    crate::widgets::card_frame(22.0).show(ui, |ui| {
+    crate::widgets::card_frame(crate::theme::density(ui.ctx()).card_padding()).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.label(
             RichText::new(title)
