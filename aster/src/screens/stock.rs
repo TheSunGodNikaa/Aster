@@ -249,7 +249,11 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
                         .inner_margin(Margin::symmetric(16, 12))
                         .show(ui, |ui| {
                             ui.set_min_width(ui.available_width());
-                            ui.label(RichText::new(&state.error).size(13.5).color(c::ERROR));
+                            ui.label(
+                                RichText::new(&state.error)
+                                    .font(crate::theme::body(13.5))
+                                    .color(c::ERROR),
+                            );
                         });
                     ui.add_space(GAP);
                 }
@@ -358,19 +362,19 @@ fn draw_header(ui: &mut Ui, app: &AsterApp, state: &mut State) {
             ui.spacing_mut().item_spacing.y = 2.0;
             ui.label(
                 RichText::new("INVENTORY CONTROL")
-                    .size(11.0)
+                    .font(crate::theme::body(11.0))
                     .family(crate::theme::label_family())
                     .color(c::PRIMARY),
             );
             ui.label(
-                RichText::new("Stock Overview")
-                    .size(26.0)
+                RichText::new("Stock overview")
+                    .font(crate::theme::body(26.0))
                     .family(crate::theme::display_family())
                     .color(c::ON_SURFACE),
             );
             ui.label(
                 RichText::new("On-hand quantities, batch expiry and valuation")
-                    .size(12.5)
+                    .font(crate::theme::body(12.5))
                     .color(c::MUTED_SOFT),
             );
         });
@@ -409,7 +413,7 @@ fn draw_alert(ui: &mut Ui, state: &mut State, today: i64) {
                         if batches == 1 { "" } else { "es" },
                         format_paise(value)
                     ))
-                    .size(14.0)
+                    .font(crate::theme::body(14.0))
                     .strong()
                     .color(c::ERROR),
                 );
@@ -586,7 +590,9 @@ fn health_card(ui: &mut Ui, state: &mut State, today: i64) {
                         dot(ui, seg.color);
                         let r = ui.add(
                             egui::Button::new(
-                                RichText::new(seg.label).size(14.0).color(c::ON_SURFACE),
+                                RichText::new(seg.label)
+                                    .font(crate::theme::body(14.0))
+                                    .color(c::ON_SURFACE),
                             )
                             .frame(false),
                         );
@@ -597,7 +603,7 @@ fn health_card(ui: &mut Ui, state: &mut State, today: i64) {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             ui.label(
                                 RichText::new(seg.count.to_string())
-                                    .size(14.0)
+                                    .font(crate::theme::body(14.0))
                                     .strong()
                                     .color(c::ON_SURFACE),
                             );
@@ -645,7 +651,7 @@ fn top_value_card(ui: &mut Ui, state: &mut State) {
             let selected = state.selected == Some(*id);
             ui.horizontal(|ui| {
                 let text = RichText::new(truncate(name, 26))
-                    .size(14.0)
+                    .font(crate::theme::body(14.0))
                     .color(if selected { c::PRIMARY } else { c::ON_SURFACE });
                 let text = if selected { text.strong() } else { text };
                 let r = ui.add(egui::Button::new(text).frame(false));
@@ -659,7 +665,7 @@ fn top_value_card(ui: &mut Ui, state: &mut State) {
                             format_paise(*value),
                             *value as f64 / total.max(1) as f64 * 100.0
                         ))
-                        .size(13.5)
+                        .font(crate::theme::body(13.5))
                         .strong()
                         .color(c::ON_SURFACE),
                     );
@@ -839,15 +845,21 @@ fn expiry_card(ui: &mut Ui, state: &State, today: i64) {
             resp.on_hover_ui_at_pointer(|ui| {
                 ui.label(
                     RichText::new(LABELS[i])
-                        .size(14.0)
+                        .font(crate::theme::body(14.0))
                         .strong()
                         .color(colors[i]),
                 );
-                ui.label(RichText::new(format!("Batches: {}", batches[i])).size(13.0));
-                ui.label(RichText::new(format!("Units: {}", format_qty(units[i]))).size(13.0));
+                ui.label(
+                    RichText::new(format!("Batches: {}", batches[i]))
+                        .font(crate::theme::body(13.0)),
+                );
+                ui.label(
+                    RichText::new(format!("Units: {}", format_qty(units[i])))
+                        .font(crate::theme::body(13.0)),
+                );
                 ui.label(
                     RichText::new(format!("Value at cost: {}", format_paise(value[i])))
-                        .size(13.0)
+                        .font(crate::theme::body(13.0))
                         .strong(),
                 );
             });
@@ -953,7 +965,9 @@ fn draw_register(ui: &mut Ui, state: &mut State, today: i64, table_h: f32) {
                 ui.label(caps("SORT BY"));
                 egui::ComboBox::from_id_salt("stock_sort")
                     .width(230.0)
-                    .selected_text(RichText::new(sort_label(state.sort)).size(14.0))
+                    .selected_text(
+                        RichText::new(sort_label(state.sort)).font(crate::theme::body(14.0)),
+                    )
                     .show_ui(ui, |ui| {
                         for s in [SortBy::Name, SortBy::Value, SortBy::QtyLow, SortBy::Expiry] {
                             ui.selectable_value(&mut state.sort, s, sort_label(s));
@@ -1157,13 +1171,13 @@ fn draw_register(ui: &mut Ui, state: &mut State, today: i64, table_h: f32) {
                     view.len(),
                     state.rows.len()
                 ))
-                .size(12.5)
+                .font(crate::theme::body(12.5))
                 .color(c::ON_SURFACE_VARIANT),
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.label(
                     RichText::new(format!("Value in view: {}", format_paise(shown_value)))
-                        .size(13.0)
+                        .font(crate::theme::body(13.0))
                         .strong()
                         .color(c::ON_SURFACE),
                 );
@@ -1188,7 +1202,7 @@ fn stock_row(ui: &mut Ui, row: &StockRow, today: i64, w: &[f32; 6]) {
         ui.add(
             egui::Label::new(
                 RichText::new(&row.product.name)
-                    .size(15.0)
+                    .font(crate::theme::body(15.0))
                     .color(c::ON_SURFACE),
             )
             .truncate(),
@@ -1200,7 +1214,7 @@ fn stock_row(ui: &mut Ui, row: &StockRow, today: i64, w: &[f32; 6]) {
                 } else {
                     &row.product.brand
                 })
-                .size(12.0)
+                .font(crate::theme::body(12.0))
                 .color(c::MUTED_SOFT),
             )
             .truncate(),
@@ -1214,7 +1228,7 @@ fn stock_row(ui: &mut Ui, row: &StockRow, today: i64, w: &[f32; 6]) {
     cell(ui, w[2], 58.0, Align::Max, |ui| {
         ui.label(
             RichText::new(format!("{} {}", format_qty(row.qty), row.product.unit))
-                .size(14.0)
+                .font(crate::theme::body(14.0))
                 .strong()
                 .color(if row.is_low() {
                     c::WARNING
@@ -1225,7 +1239,7 @@ fn stock_row(ui: &mut Ui, row: &StockRow, today: i64, w: &[f32; 6]) {
         if row.product.reorder > 0.0 {
             ui.label(
                 RichText::new(format!("reorder at {}", format_qty(row.product.reorder)))
-                    .size(11.5)
+                    .font(crate::theme::body(11.5))
                     .color(c::ON_SURFACE_VARIANT),
             );
         }
@@ -1234,7 +1248,7 @@ fn stock_row(ui: &mut Ui, row: &StockRow, today: i64, w: &[f32; 6]) {
     cell(ui, w[3], 58.0, Align::Max, |ui| {
         ui.label(
             RichText::new(row.batches.len().to_string())
-                .size(14.0)
+                .font(crate::theme::body(14.0))
                 .color(c::ON_SURFACE),
         );
     });
@@ -1243,16 +1257,24 @@ fn stock_row(ui: &mut Ui, row: &StockRow, today: i64, w: &[f32; 6]) {
         match row.next_expiry(today) {
             Some((date, days)) => {
                 let (color, _) = expiry_tone(days);
-                ui.label(RichText::new(date).size(13.5).color(c::ON_SURFACE));
+                ui.label(
+                    RichText::new(date)
+                        .font(crate::theme::body(13.5))
+                        .color(c::ON_SURFACE),
+                );
                 ui.label(
                     RichText::new(expiry_text(days))
-                        .size(12.0)
+                        .font(crate::theme::body(12.0))
                         .strong()
                         .color(color),
                 );
             }
             None => {
-                ui.label(RichText::new("—").size(14.0).color(c::ON_SURFACE_VARIANT));
+                ui.label(
+                    RichText::new("—")
+                        .font(crate::theme::body(14.0))
+                        .color(c::ON_SURFACE_VARIANT),
+                );
             }
         }
     });
@@ -1260,7 +1282,7 @@ fn stock_row(ui: &mut Ui, row: &StockRow, today: i64, w: &[f32; 6]) {
     cell(ui, w[5], 58.0, Align::Max, |ui| {
         ui.label(
             RichText::new(format_paise(row.stock_value))
-                .size(14.0)
+                .font(crate::theme::body(14.0))
                 .strong()
                 .color(c::ON_SURFACE),
         );
@@ -1285,13 +1307,13 @@ fn draw_detail(ui: &mut Ui, state: &mut State, today: i64) {
                 ui.label(caps("PRODUCT REPORT"));
                 ui.label(
                     RichText::new(&row.product.name)
-                        .size(22.0)
+                        .font(crate::theme::body(22.0))
                         .color(c::ON_SURFACE),
                 );
                 if !row.product.brand.is_empty() {
                     ui.label(
                         RichText::new(&row.product.brand)
-                            .size(13.5)
+                            .font(crate::theme::body(13.5))
                             .color(c::ON_SURFACE_VARIANT),
                     );
                 }
@@ -1374,7 +1396,7 @@ fn draw_detail(ui: &mut Ui, state: &mut State, today: i64) {
                     format_qty(row.qty),
                     format_qty(row.product.reorder)
                 ))
-                .size(12.5)
+                .font(crate::theme::body(12.5))
                 .color(if row.is_low() {
                     c::WARNING
                 } else {
@@ -1430,7 +1452,7 @@ fn draw_detail(ui: &mut Ui, state: &mut State, today: i64) {
                             ui.horizontal(|ui| {
                                 ui.label(
                                     RichText::new(format!("Batch {}", batch.batch))
-                                        .size(14.5)
+                                        .font(crate::theme::body(14.5))
                                         .strong()
                                         .color(c::ON_SURFACE),
                                 );
@@ -1451,7 +1473,7 @@ fn draw_detail(ui: &mut Ui, state: &mut State, today: i64) {
                                     format_qty(batch.qty),
                                     format_qty(batch.free_qty)
                                 ))
-                                .size(13.0)
+                                .font(crate::theme::body(13.0))
                                 .color(c::ON_SURFACE),
                             );
                             let (rect, _) = ui.allocate_exact_size(
@@ -1479,7 +1501,7 @@ fn draw_detail(ui: &mut Ui, state: &mut State, today: i64) {
                             ui.columns(3, |cols| {
                                 cols[0].label(
                                     RichText::new(format!("MRP  {}", format_paise(batch.mrp)))
-                                        .size(12.5)
+                                        .font(crate::theme::body(12.5))
                                         .color(c::ON_SURFACE_VARIANT),
                                 );
                                 cols[1].label(
@@ -1487,12 +1509,12 @@ fn draw_detail(ui: &mut Ui, state: &mut State, today: i64) {
                                         "Sale  {}",
                                         format_paise(batch.sale_rate)
                                     ))
-                                    .size(12.5)
+                                    .font(crate::theme::body(12.5))
                                     .color(c::ON_SURFACE_VARIANT),
                                 );
                                 cols[2].label(
                                     RichText::new(format!("Cost  {}", format_paise(batch.cost)))
-                                        .size(12.5)
+                                        .font(crate::theme::body(12.5))
                                         .color(c::ON_SURFACE_VARIANT),
                                 );
                             });
@@ -1502,7 +1524,7 @@ fn draw_detail(ui: &mut Ui, state: &mut State, today: i64) {
                                         "Value  {}",
                                         format_paise(batch.value())
                                     ))
-                                    .size(13.0)
+                                    .font(crate::theme::body(13.0))
                                     .strong()
                                     .color(c::ON_SURFACE),
                                 );
@@ -1513,7 +1535,7 @@ fn draw_detail(ui: &mut Ui, state: &mut State, today: i64) {
                                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                         ui.label(
                                             RichText::new(format!("Margin {margin:.1}%"))
-                                                .size(13.0)
+                                                .font(crate::theme::body(13.0))
                                                 .strong()
                                                 .color(if margin >= 0.0 {
                                                     c::SUCCESS_TEXT
@@ -1671,18 +1693,24 @@ fn apply_style(ui: &mut Ui) {
 }
 
 fn caps(text: &str) -> RichText {
-    RichText::new(text).size(10.5).color(c::MUTED_SOFT)
+    RichText::new(text)
+        .font(crate::theme::body(10.5))
+        .color(c::MUTED_SOFT)
 }
 
 fn section_title(ui: &mut Ui, title: &str, subtitle: &str) {
     ui.label(
         RichText::new(title)
-            .size(16.0)
+            .font(crate::theme::body(16.0))
             .family(crate::theme::heading_family())
             .color(c::ON_SURFACE),
     );
     ui.add_space(2.0);
-    ui.label(RichText::new(subtitle).size(12.0).color(c::MUTED_SOFT));
+    ui.label(
+        RichText::new(subtitle)
+            .font(crate::theme::body(12.0))
+            .color(c::MUTED_SOFT),
+    );
 }
 
 fn metric(ui: &mut Ui, label: &str, value: &str, hint: &str, accent: Color32) -> Response {
@@ -1695,12 +1723,16 @@ fn metric(ui: &mut Ui, label: &str, value: &str, hint: &str, accent: Color32) ->
         ui.add_space(6.0);
         ui.label(
             RichText::new(value)
-                .size(26.0)
+                .font(crate::theme::body(26.0))
                 .family(crate::theme::display_family())
                 .color(c::ON_SURFACE),
         );
         ui.add_space(2.0);
-        ui.label(RichText::new(hint).size(12.0).color(c::MUTED_SOFT))
+        ui.label(
+            RichText::new(hint)
+                .font(crate::theme::body(12.0))
+                .color(c::MUTED_SOFT),
+        )
     })
 }
 
@@ -1868,13 +1900,13 @@ fn mini_stat(ui: &mut Ui, label: &str, value: &str, color: Color32) {
             ui.set_min_width(ui.available_width());
             ui.label(
                 RichText::new(label)
-                    .size(10.5)
+                    .font(crate::theme::body(10.5))
                     .strong()
                     .color(c::ON_SURFACE_VARIANT),
             );
             ui.label(
                 RichText::new(value)
-                    .size(16.0)
+                    .font(crate::theme::body(16.0))
                     .family(crate::theme::heading_family())
                     .color(color),
             );
@@ -1906,14 +1938,14 @@ fn empty(ui: &mut Ui, title: &str, subtitle: &str) {
         ui.add_space(14.0);
         ui.label(
             RichText::new(title)
-                .size(15.0)
+                .font(crate::theme::body(15.0))
                 .strong()
                 .color(c::ON_SURFACE),
         );
         ui.add_space(4.0);
         ui.label(
             RichText::new(subtitle)
-                .size(13.0)
+                .font(crate::theme::body(13.0))
                 .color(c::ON_SURFACE_VARIANT),
         );
         ui.add_space(14.0);

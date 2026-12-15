@@ -274,14 +274,14 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
             ui.vertical(|ui| {
                 ui.label(
                     RichText::new("MASTERS")
-                        .size(11.0)
+                        .font(crate::theme::body(11.0))
                         .family(crate::theme::label_family())
                         .color(c::OUTLINE),
                 );
                 ui.add_space(4.0);
                 ui.label(
                     RichText::new("Company settings")
-                        .size(26.0)
+                        .font(crate::theme::body(26.0))
                         .family(crate::theme::display_family())
                         .color(c::ON_SURFACE),
                 );
@@ -291,7 +291,7 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
                     "Business details for financial year {year}–{}. Fields marked * are required.",
                     year + 1
                 ))
-                    .size(14.5)
+                    .font(crate::theme::body(14.5))
                     .color(c::ON_SURFACE_VARIANT),
                 );
             });
@@ -312,7 +312,7 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
                 if t > 0.0 {
                     ui.label(
                         RichText::new("Unsaved changes")
-                            .size(12.0)
+                            .font(crate::theme::body(12.0))
                             .color(c::WARNING.gamma_multiply(t)),
                     );
                     let (r, _) = ui.allocate_exact_size(Vec2::new(8.0, 20.0), Sense::hover());
@@ -593,10 +593,15 @@ fn card_invoice(ui: &mut egui::Ui, s: &mut CompanySettings, submitted: bool) {
             ui.horizontal(|ui| {
                 ui.label(
                     RichText::new("First invoice number:")
-                        .size(12.5)
+                        .font(crate::theme::body(12.5))
                         .color(c::ON_SURFACE_VARIANT),
                 );
-                ui.label(RichText::new(sample).size(12.5).strong().color(c::PRIMARY));
+                ui.label(
+                    RichText::new(sample)
+                        .font(crate::theme::body(12.5))
+                        .strong()
+                        .color(c::PRIMARY),
+                );
             });
         },
     );
@@ -694,14 +699,14 @@ fn card(
         ui.set_width(ui.available_width());
         ui.label(
             RichText::new(title)
-                .size(16.0)
+                .font(crate::theme::body(16.0))
                 .family(crate::theme::heading_family())
                 .color(c::ON_SURFACE),
         );
         ui.add_space(2.0);
         ui.label(
             RichText::new(subtitle)
-                .size(12.5)
+                .font(crate::theme::body(12.5))
                 .color(c::ON_SURFACE_VARIANT),
         );
         ui.add_space(10.0);
@@ -716,14 +721,23 @@ fn label_row(ui: &mut egui::Ui, label: &str, required: bool) {
         ui.spacing_mut().item_spacing.x = 3.0;
         ui.label(
             RichText::new(label)
-                .size(12.0)
+                .font(crate::theme::body(12.0))
                 .strong()
                 .color(c::ON_SURFACE_VARIANT),
         );
         if required {
-            ui.label(RichText::new("*").size(12.0).strong().color(c::ERROR));
+            ui.label(
+                RichText::new("*")
+                    .font(crate::theme::body(12.0))
+                    .strong()
+                    .color(c::ERROR),
+            );
         } else {
-            ui.label(RichText::new("(optional)").size(11.0).color(c::OUTLINE));
+            ui.label(
+                RichText::new("(optional)")
+                    .font(crate::theme::body(11.0))
+                    .color(c::OUTLINE),
+            );
         }
     });
     ui.add_space(3.0);
@@ -744,7 +758,11 @@ fn error_line(ui: &mut egui::Ui, label: &str, error: &Option<String>, show: bool
         ui.vertical(|ui| {
             ui.set_opacity(t);
             ui.add_space(3.0 * t);
-            ui.label(RichText::new(message).size(12.0).color(c::ERROR));
+            ui.label(
+                RichText::new(message)
+                    .font(crate::theme::body(12.0))
+                    .color(c::ERROR),
+            );
         });
     }
 }

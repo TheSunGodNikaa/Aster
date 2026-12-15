@@ -614,13 +614,13 @@ fn draw_header(ui: &mut egui::Ui, app: &AsterApp, state: &mut ReportState) {
             ui.spacing_mut().item_spacing.y = 2.0;
             ui.label(
                 RichText::new("BUSINESS INTELLIGENCE")
-                    .size(11.0)
+                    .font(crate::theme::body(11.0))
                     .family(crate::theme::label_family())
                     .color(c::PRIMARY),
             );
             ui.label(
                 RichText::new("Reports")
-                    .size(26.0)
+                    .font(crate::theme::body(26.0))
                     .family(crate::theme::display_family())
                     .color(c::ON_SURFACE),
             );
@@ -631,7 +631,7 @@ fn draw_header(ui: &mut egui::Ui, app: &AsterApp, state: &mut ReportState) {
                     app.selected_year + 1,
                     state.kind.description()
                 ))
-                .size(12.5)
+                .font(crate::theme::body(12.5))
                 .color(c::MUTED_SOFT),
             );
         });
@@ -669,7 +669,11 @@ fn draw_header(ui: &mut egui::Ui, app: &AsterApp, state: &mut ReportState) {
             .inner_margin(Margin::symmetric(14, 6))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(&state.notice).size(12.5).color(color));
+                    ui.label(
+                        RichText::new(&state.notice)
+                            .font(crate::theme::body(12.5))
+                            .color(color),
+                    );
                     dismiss = action(ui, "", Icon::Close, Look::Chip(false), true).clicked();
                 });
             });
@@ -770,7 +774,7 @@ fn draw_filters(ui: &mut egui::Ui, app: &AsterApp, state: &mut ReportState) {
 
         ui.label(
             RichText::new("Period")
-                .size(16.0)
+                .font(crate::theme::body(16.0))
                 .family(crate::theme::heading_family())
                 .color(c::ON_SURFACE),
         );
@@ -842,7 +846,11 @@ fn draw_filters(ui: &mut egui::Ui, app: &AsterApp, state: &mut ReportState) {
         };
         if let Some(note) = note {
             ui.add_space(6.0);
-            ui.label(RichText::new(note).size(11.5).color(c::MUTED_SOFT));
+            ui.label(
+                RichText::new(note)
+                    .font(crate::theme::body(11.5))
+                    .color(c::MUTED_SOFT),
+            );
         }
     });
 
@@ -887,7 +895,7 @@ fn draw_error(ui: &mut egui::Ui, app: &AsterApp, state: &mut ReportState) {
             ui.set_min_width(ui.available_width());
             ui.label(
                 RichText::new("Unable to load this report")
-                    .size(17.0)
+                    .font(crate::theme::body(17.0))
                     .color(c::ERROR),
             );
             ui.add_space(6.0);
@@ -895,14 +903,14 @@ fn draw_error(ui: &mut egui::Ui, app: &AsterApp, state: &mut ReportState) {
             if let Some(error) = &state.error {
                 ui.label(
                     RichText::new(&error.summary)
-                        .size(13.0)
+                        .font(crate::theme::body(13.0))
                         .color(c::ON_SURFACE),
                 );
                 if !error.detail.is_empty() {
                     ui.add_space(6.0);
                     egui::CollapsingHeader::new(
                         RichText::new("Technical details")
-                            .size(11.5)
+                            .font(crate::theme::body(11.5))
                             .color(c::ON_SURFACE_VARIANT),
                     )
                     .id_salt("aster_reports_error_details")
@@ -911,7 +919,7 @@ fn draw_error(ui: &mut egui::Ui, app: &AsterApp, state: &mut ReportState) {
                             Label::new(
                                 RichText::new(&error.detail)
                                     .monospace()
-                                    .size(11.0)
+                                    .font(crate::theme::body(11.0))
                                     .color(c::ON_SURFACE_VARIANT),
                             )
                             .selectable(true),
@@ -948,18 +956,22 @@ fn draw_metrics(ui: &mut egui::Ui, state: &ReportState) {
                         ui.set_min_height(86.0);
                         ui.label(
                             RichText::new(&metric.label)
-                                .size(12.0)
+                                .font(crate::theme::body(12.0))
                                 .color(c::ON_SURFACE_VARIANT),
                         );
                         ui.add_space(6.0);
                         ui.label(
                             RichText::new(&metric.value)
-                                .size(26.0)
+                                .font(crate::theme::body(26.0))
                                 .family(crate::theme::display_family())
                                 .color(c::ON_SURFACE),
                         );
                         ui.add_space(2.0);
-                        ui.label(RichText::new(&metric.note).size(11.0).color(c::MUTED_SOFT));
+                        ui.label(
+                            RichText::new(&metric.note)
+                                .font(crate::theme::body(11.0))
+                                .color(c::MUTED_SOFT),
+                        );
                     })
                     .response
                     .rect;
@@ -998,12 +1010,12 @@ fn draw_breakdown(ui: &mut egui::Ui, state: &ReportState) {
         ui.set_min_width(ui.available_width());
         ui.label(
             RichText::new(&breakdown.title)
-                .size(18.0)
+                .font(crate::theme::body(18.0))
                 .color(c::ON_SURFACE),
         );
         ui.label(
             RichText::new("Hover to see each share")
-                .size(11.5)
+                .font(crate::theme::body(11.5))
                 .color(c::MUTED_SOFT),
         );
         ui.add_space(16.0);
@@ -1011,7 +1023,7 @@ fn draw_breakdown(ui: &mut egui::Ui, state: &ReportState) {
         if breakdown.total <= 0 {
             ui.label(
                 RichText::new("Nothing to chart for this period.")
-                    .size(13.0)
+                    .font(crate::theme::body(13.0))
                     .color(c::ON_SURFACE_VARIANT),
             );
             return;
@@ -1269,7 +1281,7 @@ fn draw_table(ui: &mut egui::Ui, state: &mut ReportState) {
         ui.horizontal(|ui| {
             ui.label(
                 RichText::new(state.kind.heading())
-                    .size(16.0)
+                    .font(crate::theme::body(16.0))
                     .family(crate::theme::heading_family())
                     .color(c::ON_SURFACE),
             );
@@ -1307,7 +1319,11 @@ fn draw_table(ui: &mut egui::Ui, state: &mut ReportState) {
         } else {
             format!("{total_rows} of {} records", state.rows.len())
         };
-        ui.label(RichText::new(count).size(11.5).color(c::MUTED_SOFT));
+        ui.label(
+            RichText::new(count)
+                .font(crate::theme::body(11.5))
+                .color(c::MUTED_SOFT),
+        );
         ui.add_space(12.0);
 
         if state.columns.is_empty() {
@@ -1529,12 +1545,16 @@ fn draw_table(ui: &mut egui::Ui, state: &mut ReportState) {
                 } else {
                     format!("No records match “{}”", state.search.trim())
                 };
-                ui.label(RichText::new(headline).size(15.0).color(c::ON_SURFACE));
+                ui.label(
+                    RichText::new(headline)
+                        .font(crate::theme::body(15.0))
+                        .color(c::ON_SURFACE),
+                );
                 ui.label(
                     RichText::new(
                         "Try a different date range, a period preset or clear the search.",
                     )
-                    .size(12.0)
+                    .font(crate::theme::body(12.0))
                     .color(c::MUTED_SOFT),
                 );
             });
@@ -1562,7 +1582,7 @@ fn draw_table(ui: &mut egui::Ui, state: &mut ReportState) {
                 }
                 ui.label(
                     RichText::new(format!("Page {} of {}", page + 1, pages))
-                        .size(12.0)
+                        .font(crate::theme::body(12.0))
                         .color(c::ON_SURFACE_VARIANT),
                 );
                 if action(ui, "Prev", Icon::Left, Look::Secondary, page > 0).clicked() {
@@ -1576,7 +1596,7 @@ fn draw_table(ui: &mut egui::Ui, state: &mut ReportState) {
         ui.add_space(8.0);
         ui.label(
             RichText::new(&state.footnote)
-                .size(11.0)
+                .font(crate::theme::body(11.0))
                 .color(c::MUTED_SOFT),
         );
     }
