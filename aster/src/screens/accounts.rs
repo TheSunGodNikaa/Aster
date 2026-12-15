@@ -1378,7 +1378,8 @@ fn draw_documents(ui: &mut Ui, app: &AsterApp, state: &mut State, account: &Acco
 }
 
 fn document_row(ui: &mut Ui, doc: &Document, customers: bool, w: &[f32]) {
-    cell(ui, w[0], 40.0, Align::Min, |ui| {
+    let row_height = crate::theme::density(ui.ctx()).table_row_height();
+    cell(ui, w[0], row_height, Align::Min, |ui| {
         ui.label(
             RichText::new(&doc.number)
                 .font(crate::theme::mono(14.0))
@@ -1386,7 +1387,7 @@ fn document_row(ui: &mut Ui, doc: &Document, customers: bool, w: &[f32]) {
                 .color(c::ON_SURFACE),
         );
     });
-    cell(ui, w[1], 40.0, Align::Min, |ui| {
+    cell(ui, w[1], row_height, Align::Min, |ui| {
         ui.label(
             RichText::new(&doc.date)
                 .font(crate::theme::body(13.5))
@@ -1395,14 +1396,14 @@ fn document_row(ui: &mut Ui, doc: &Document, customers: bool, w: &[f32]) {
     });
 
     if customers {
-        cell(ui, w[2], 40.0, Align::Min, |ui| {
+        cell(ui, w[2], row_height, Align::Min, |ui| {
             ui.label(
                 RichText::new(&doc.mode)
                     .font(crate::theme::body(13.5))
                     .color(c::ON_SURFACE_VARIANT),
             );
         });
-        cell(ui, w[3], 40.0, Align::Min, |ui| {
+        cell(ui, w[3], row_height, Align::Min, |ui| {
             if doc.is_paid() {
                 badge(ui, "Paid", c::SUCCESS_TEXT, c::SUCCESS_CONTAINER);
             } else if doc.received > 0 {
@@ -1411,21 +1412,21 @@ fn document_row(ui: &mut Ui, doc: &Document, customers: bool, w: &[f32]) {
                 badge(ui, "Unpaid", c::ERROR, c::ERROR_CONTAINER);
             }
         });
-        cell(ui, w[4], 40.0, Align::Max, |ui| {
+        cell(ui, w[4], row_height, Align::Max, |ui| {
             ui.label(
                 RichText::new(format_paise(doc.total))
                     .font(crate::theme::mono(14.0))
                     .color(c::ON_SURFACE),
             );
         });
-        cell(ui, w[5], 40.0, Align::Max, |ui| {
+        cell(ui, w[5], row_height, Align::Max, |ui| {
             ui.label(
                 RichText::new(format_paise(doc.received))
                     .font(crate::theme::mono(14.0))
                     .color(c::SUCCESS_TEXT),
             );
         });
-        cell(ui, w[6], 40.0, Align::Max, |ui| {
+        cell(ui, w[6], row_height, Align::Max, |ui| {
             let due = doc.due();
             ui.label(
                 RichText::new(format_paise(due))
@@ -1439,7 +1440,7 @@ fn document_row(ui: &mut Ui, doc: &Document, customers: bool, w: &[f32]) {
             );
         });
     } else {
-        cell(ui, w[2], 40.0, Align::Max, |ui| {
+        cell(ui, w[2], row_height, Align::Max, |ui| {
             ui.label(
                 RichText::new(format_paise(doc.total))
                     .font(crate::theme::body(14.0))
@@ -1989,8 +1990,13 @@ fn cell(ui: &mut Ui, width: f32, height: f32, align: Align, add: impl FnOnce(&mu
 }
 
 fn account_item(ui: &mut Ui, account: &Account, selected: bool, kind: AccountType) -> Response {
-    let (rect, resp) =
-        ui.allocate_exact_size(Vec2::new(ui.available_width(), 66.0), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(
+        Vec2::new(
+            ui.available_width(),
+            crate::theme::density(ui.ctx()).row_height() + 6.0,
+        ),
+        Sense::click(),
+    );
     let resp = resp.on_hover_cursor(CursorIcon::PointingHand);
 
     let fill = if selected {

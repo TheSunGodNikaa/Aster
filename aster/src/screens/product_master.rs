@@ -1959,10 +1959,14 @@ fn toggle_switch(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
 }
 
 fn stat_chip(ui: &mut egui::Ui, label: &str, count: usize, fg: Color32, bg: Color32) {
+    let density = crate::theme::density(ui.ctx());
     egui::Frame::new()
         .fill(bg)
         .corner_radius(10.0)
-        .inner_margin(Margin::symmetric(12, 6))
+        .inner_margin(Margin::symmetric(
+            (density.card_padding() * 0.6) as i8,
+            density.small_gap() as i8,
+        ))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
