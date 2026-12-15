@@ -1175,6 +1175,9 @@ impl AsterApp {
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(c::BACKGROUND).inner_margin(margin))
             .show(ui, |ui| {
+                if self.workspace_page != WorkspacePage::Dashboard {
+                    crate::theme::apply_density(ui);
+                }
                 let available = ui.available_width();
                 let width = available.min(CONTENT_MAX_WIDTH);
                 let pad = ((available - width) / 2.0).max(0.0);

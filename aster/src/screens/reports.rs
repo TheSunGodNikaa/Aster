@@ -351,17 +351,18 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
         // No ScrollArea here: the app already scrolls this screen.
         ui.scope(|ui| {
             ui.set_width(ui.available_width() - 10.0);
-            ui.spacing_mut().item_spacing = Vec2::new(10.0, 8.0);
+            crate::theme::apply_density(ui);
+            let section_gap = crate::theme::density(ui.ctx()).gap() + 2.0;
             let opened = state.opened_at;
 
             reveal(ui, opened, 0, |ui| draw_header(ui, app, &mut state));
-            ui.add_space(SECTION_GAP);
+            ui.add_space(section_gap);
             reveal(ui, opened, 1, |ui| {
                 draw_report_selector(ui, app, &mut state)
             });
             ui.add_space(14.0);
             reveal(ui, opened, 2, |ui| draw_filters(ui, app, &mut state));
-            ui.add_space(SECTION_GAP);
+            ui.add_space(section_gap);
 
             let data = state.data_at;
             if state.error.is_some() {
@@ -369,7 +370,7 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
             } else {
                 reveal(ui, data, 1, |ui| draw_metrics(ui, &state));
                 reveal(ui, data, 2, |ui| draw_breakdown(ui, &state));
-                ui.add_space(SECTION_GAP);
+                ui.add_space(section_gap);
                 reveal(ui, data, 3, |ui| draw_table(ui, &mut state));
             }
 
@@ -382,7 +383,6 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
 
 // ───────────────────────────── ui helpers ─────────────────────────────
 
-const SECTION_GAP: f32 = 18.0;
 const SERIES: [Color32; 6] = [
     c::PRIMARY,
     c::CHART_BLUE,
@@ -418,13 +418,15 @@ fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
     crate::theme::lerp_color(a, b, t)
 }
 
-fn card(_ui: &egui::Ui, margin: f32) -> egui::Frame {
-    crate::widgets::card_frame(margin).shadow(egui::epaint::Shadow {
-        offset: [0, 2],
-        blur: 12,
-        spread: 0,
-        color: Color32::from_black_alpha(10),
-    })
+fn card(ui: &egui::Ui, _margin: f32) -> egui::Frame {
+    crate::widgets::card_frame(crate::theme::density(ui.ctx()).card_padding()).shadow(
+        egui::epaint::Shadow {
+            offset: [0, 2],
+            blur: 12,
+            spread: 0,
+            color: Color32::from_black_alpha(10),
+        },
+    )
 }
 
 /// One line of text, truncated with an ellipsis.
@@ -1001,7 +1003,7 @@ fn draw_breakdown(ui: &mut egui::Ui, state: &ReportState) {
         return;
     }
 
-    ui.add_space(SECTION_GAP - 4.0);
+    ui.add_space(crate::theme::density(ui.ctx()).gap() - 2.0);
     card(ui, 22.0).show(ui, |ui| {
         ui.set_min_width(ui.available_width());
         ui.label(
@@ -1459,9 +1461,10 @@ fn draw_table(ui: &mut egui::Ui, state: &mut ReportState) {
                 }
 
                 // current page
+                let row_height = crate::theme::density(ui.ctx()).table_row_height();
                 for (n, row) in rows[start..end].iter().enumerate() {
                     let (line, _) =
-                        ui.allocate_exact_size(Vec2::new(table_w, 42.0), Sense::hover());
+                        ui.allocate_exact_size(Vec2::new(table_w, row_height), Sense::hover());
                     if !ui.is_rect_visible(line) {
                         continue;
                     }
