@@ -357,29 +357,12 @@ fn reload(app: &AsterApp, state: &mut State) {
 
 // ───────────────────────── Page sections ─────────────────────────
 fn draw_header(ui: &mut Ui, app: &AsterApp, state: &mut State) {
-    ui.horizontal(|ui| {
-        ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = 2.0;
-            ui.label(
-                RichText::new("INVENTORY CONTROL")
-                    .font(crate::theme::body(11.0))
-                    .family(crate::theme::label_family())
-                    .color(c::PRIMARY),
-            );
-            ui.label(
-                RichText::new("Stock overview")
-                    .font(crate::theme::body(26.0))
-                    .family(crate::theme::display_family())
-                    .color(c::ON_SURFACE),
-            );
-            ui.label(
-                RichText::new("On-hand quantities, batch expiry and valuation")
-                    .font(crate::theme::body(12.5))
-                    .color(c::MUTED_SOFT),
-            );
-        });
-
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+    crate::widgets::page_header(
+        ui,
+        "Inventory",
+        "Stock overview",
+        "On-hand quantities, batch expiry and valuation",
+        |ui| {
             if crate::theme::refresh_button(ui, "stock_refresh", "Refresh").clicked() {
                 let now = ui.input(|i| i.time);
                 state.year = app.selected_year;
@@ -388,8 +371,8 @@ fn draw_header(ui: &mut Ui, app: &AsterApp, state: &mut State) {
                 reload(app, state);
                 state.refreshed_at = state.error.is_empty().then_some(now);
             }
-        });
-    });
+        },
+    );
 }
 
 fn draw_alert(ui: &mut Ui, state: &mut State, today: i64) {

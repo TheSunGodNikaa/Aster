@@ -609,52 +609,29 @@ fn arc_points(center: Pos2, radius: f32, a0: f32, a1: f32) -> Vec<Pos2> {
 // ───────────────────────────── sections ─────────────────────────────
 
 fn draw_header(ui: &mut egui::Ui, app: &AsterApp, state: &mut ReportState) {
-    ui.horizontal(|ui| {
-        ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = 2.0;
-            ui.label(
-                RichText::new("BUSINESS INTELLIGENCE")
-                    .font(crate::theme::body(11.0))
-                    .family(crate::theme::label_family())
-                    .color(c::PRIMARY),
-            );
-            ui.label(
-                RichText::new("Reports")
-                    .font(crate::theme::body(26.0))
-                    .family(crate::theme::display_family())
-                    .color(c::ON_SURFACE),
-            );
-            ui.label(
-                RichText::new(format!(
-                    "Financial year {}–{}  ·  {}",
-                    app.selected_year,
-                    app.selected_year + 1,
-                    state.kind.description()
-                ))
-                .font(crate::theme::body(12.5))
-                .color(c::MUTED_SOFT),
-            );
-        });
-
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if action(ui, "Export CSV", Icon::Download, Look::Primary, true).clicked() {
-                match export_csv(state) {
-                    Ok(path) => {
-                        state.notice = format!("Exported to {path}");
-                        state.notice_is_error = false;
-                    }
-                    Err(error) => {
-                        state.notice = error;
-                        state.notice_is_error = true;
-                    }
+    let subtitle = format!(
+        "Financial year {}–{} · {}",
+        app.selected_year,
+        app.selected_year + 1,
+        state.kind.description()
+    );
+    crate::widgets::page_header(ui, "Reports", "Reports", &subtitle, |ui| {
+        if action(ui, "Export CSV", Icon::Download, Look::Primary, true).clicked() {
+            match export_csv(state) {
+                Ok(path) => {
+                    state.notice = format!("Exported to {path}");
+                    state.notice_is_error = false;
+                }
+                Err(error) => {
+                    state.notice = error;
+                    state.notice_is_error = true;
                 }
             }
-            if crate::theme::refresh_button(ui, "reports_refresh", "Refresh").clicked() {
-                load_report(app, state);
-            }
-        });
+        }
+        if crate::theme::refresh_button(ui, "reports_refresh", "Refresh").clicked() {
+            load_report(app, state);
+        }
     });
-
     if !state.notice.is_empty() {
         ui.add_space(8.0);
         let (color, fill) = if state.notice_is_error {

@@ -7,24 +7,12 @@ use crate::theme::color as c;
 pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
     crate::theme::page_fade_in(ui, "settings", |ui| {
         // ── page header ─────────────────────────────────────────────
-        ui.label(
-            RichText::new("SYSTEM")
-                .font(crate::theme::body(11.0))
-                .family(crate::theme::label_family())
-                .color(c::PRIMARY),
-        );
-        ui.add_space(4.0);
-        ui.heading(
-            RichText::new("System settings")
-                .font(crate::theme::body(26.0))
-                .family(crate::theme::display_family())
-                .color(c::ON_SURFACE),
-        );
-        ui.add_space(2.0);
-        ui.label(
-            RichText::new("Manage application preferences, database information and maintenance.")
-                .font(crate::theme::body(12.5))
-                .color(c::ON_SURFACE_VARIANT),
+        crate::widgets::page_header(
+            ui,
+            "System",
+            "System settings",
+            "Manage application preferences, database information and maintenance.",
+            |_| {},
         );
         ui.add_space(16.0);
 
