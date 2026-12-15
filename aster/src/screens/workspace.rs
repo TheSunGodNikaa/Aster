@@ -1791,21 +1791,7 @@ fn secondary_button(ui: &mut egui::Ui, label: &str, enabled: bool) -> egui::Resp
 
 /// Animated on/off switch.
 fn toggle_switch(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(40.0, 22.0), Sense::click());
-    if response.clicked() {
-        *on = !*on;
-    }
-    let ctx = ui.ctx().clone();
-    let t = ctx.animate_bool_with_time(response.id, *on, anim(&ctx) * 1.3);
-    ui.painter()
-        .rect_filled(rect, 11.0, mix(c::OUTLINE_MEDIUM, c::PRIMARY, t));
-    let knob_x = egui::lerp((rect.left() + 11.0)..=(rect.right() - 11.0), t);
-    ui.painter()
-        .circle_filled(Pos2::new(knob_x, rect.center().y), 8.0, c::SURFACE);
-    if response.hovered() {
-        ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-    }
-    response
+    crate::widgets::toggle_switch(ui, on)
 }
 
 // ---------------------------------------------------------------- dashboard

@@ -1946,52 +1946,11 @@ fn schedule_picker(ui: &mut egui::Ui, schedule: &mut String) {
 }
 
 fn chip(ui: &mut egui::Ui, label: &str, selected: bool) -> egui::Response {
-    let galley =
-        ui.painter()
-            .layout_no_wrap(label.to_owned(), FontId::proportional(12.0), c::ON_SURFACE);
-    let (rect, response) =
-        ui.allocate_exact_size(Vec2::new(galley.size().x + 20.0, 24.0), Sense::click());
-    let ctx = ui.ctx().clone();
-    let t = ctx.animate_bool_with_time(response.id, selected, anim(&ctx));
-    let hover = ctx.animate_bool_with_time(response.id.with("h"), response.hovered(), anim(&ctx));
-    ui.painter().rect_filled(
-        rect,
-        12.0,
-        mix(
-            mix(c::SURFACE_CONTAINER, c::PRIMARY_CONTAINER, hover),
-            c::PRIMARY,
-            t,
-        ),
-    );
-    ui.painter().text(
-        rect.center(),
-        egui::Align2::CENTER_CENTER,
-        label,
-        FontId::proportional(12.0),
-        mix(c::ON_SURFACE_VARIANT, c::SURFACE, t),
-    );
-    if response.hovered() {
-        ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-    }
-    response
+    crate::widgets::chip(ui, label, selected)
 }
 
 fn toggle_switch(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(42.0, 24.0), Sense::click());
-    if response.clicked() {
-        *on = !*on;
-    }
-    let ctx = ui.ctx().clone();
-    let t = ctx.animate_bool_with_time(response.id, *on, anim(&ctx) * 1.3);
-    ui.painter()
-        .rect_filled(rect, 12.0, mix(c::OUTLINE_MEDIUM, c::PRIMARY, t));
-    let knob_x = egui::lerp((rect.left() + 12.0)..=(rect.right() - 12.0), t);
-    ui.painter()
-        .circle_filled(Pos2::new(knob_x, rect.center().y), 9.0, c::SURFACE);
-    if response.hovered() {
-        ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-    }
-    response
+    crate::widgets::toggle_switch(ui, on)
 }
 
 fn stat_chip(ui: &mut egui::Ui, label: &str, count: usize, fg: Color32, bg: Color32) {
