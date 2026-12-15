@@ -16,7 +16,6 @@ use eframe::egui::{
 const RECENT_W: f32 = 336.0;
 const WIDE_BREAKPOINT: f32 = 1120.0;
 const FOOTER_H: f32 = 120.0;
-const RECENT_ROW_H: f32 = 64.0;
 const COLUMN_GAP: f32 = 18.0;
 
 // -------------------------------------------------------------------- state
@@ -2537,11 +2536,16 @@ fn recent_panel(ui: &mut egui::Ui, s: &State, w: f32, h: f32) {
                 egui::ScrollArea::vertical()
                     .id_salt("pe_recent_scroll")
                     .auto_shrink([false, false])
-                    .show_rows(ui, RECENT_ROW_H, s.recent.len(), |ui, range| {
-                        for r in &s.recent[range] {
-                            recent_row(ui, r);
-                        }
-                    });
+                    .show_rows(
+                        ui,
+                        crate::theme::density(ui.ctx()).row_height(),
+                        s.recent.len(),
+                        |ui, range| {
+                            for r in &s.recent[range] {
+                                recent_row(ui, r);
+                            }
+                        },
+                    );
             });
         });
     });
@@ -2549,7 +2553,10 @@ fn recent_panel(ui: &mut egui::Ui, s: &State, w: f32, h: f32) {
 
 fn recent_row(ui: &mut egui::Ui, r: &PurchaseSummary) {
     let (rect, response) = ui.allocate_exact_size(
-        Vec2::new(ui.available_width(), RECENT_ROW_H),
+        Vec2::new(
+            ui.available_width(),
+            crate::theme::density(ui.ctx()).row_height(),
+        ),
         Sense::hover(),
     );
     let ctx = ui.ctx().clone();

@@ -16,7 +16,6 @@ const MONTHS: [&str; 12] = [
 ];
 
 /// Height of one register row, and how many are visible before scrolling.
-const ROW_H: f32 = 48.0;
 const VISIBLE_ROWS: usize = 10;
 const ACTIONS_W: f32 = 322.0;
 
@@ -1368,18 +1367,19 @@ fn register_card(
                     return;
                 }
 
-                let visible_h = total_rows.min(VISIBLE_ROWS) as f32 * ROW_H;
+                let row_height = crate::theme::density(ui.ctx()).row_height();
+                let visible_h = total_rows.min(VISIBLE_ROWS) as f32 * row_height;
                 ScrollArea::vertical()
                     .id_salt("invoice_register_rows")
                     .auto_shrink([false, false])
                     .min_scrolled_height(visible_h)
                     .max_height(visible_h)
-                    .show_rows(ui, ROW_H, total_rows, |ui, range| {
+                    .show_rows(ui, row_height, total_rows, |ui, range| {
                         for idx in range {
                             let invoice = filtered[idx];
                             let width = ui.available_width();
-                            let (rect, resp) =
-                                ui.allocate_exact_size(Vec2::new(width, ROW_H), Sense::click());
+                            let (rect, resp) = ui
+                                .allocate_exact_size(Vec2::new(width, row_height), Sense::click());
 
                             let hovering = ui.rect_contains_pointer(rect);
                             let hot = ctx.animate_bool_with_time(
@@ -1399,7 +1399,7 @@ fn register_card(
                             );
                             if hot > 0.01 {
                                 ui.painter().rect_filled(
-                                    Rect::from_min_size(rect.min, Vec2::new(3.0, ROW_H)),
+                                    Rect::from_min_size(rect.min, Vec2::new(3.0, row_height)),
                                     0.0,
                                     c::PRIMARY.gamma_multiply(hot),
                                 );
@@ -1421,7 +1421,7 @@ fn register_card(
                             row.spacing_mut().item_spacing.y = 0.0;
                             let row = &mut row;
 
-                            cell(row, w[0], ROW_H, Align::Min, |ui| {
+                            cell(row, w[0], row_height, Align::Min, |ui| {
                                 ui.label(
                                     RichText::new(&invoice.number)
                                         .font(crate::theme::body(14.0))
@@ -1429,14 +1429,14 @@ fn register_card(
                                         .color(c::ON_SURFACE),
                                 );
                             });
-                            cell(row, w[1], ROW_H, Align::Min, |ui| {
+                            cell(row, w[1], row_height, Align::Min, |ui| {
                                 ui.label(
                                     RichText::new(&invoice.date)
                                         .font(crate::theme::body(13.5))
                                         .color(c::ON_SURFACE_VARIANT),
                                 );
                             });
-                            cell(row, w[2], ROW_H, Align::Min, |ui| {
+                            cell(row, w[2], row_height, Align::Min, |ui| {
                                 let max_chars = ((w[2] / 7.6) as usize).max(8);
                                 let r = ui.add(
                                     egui::Button::new(
@@ -1455,7 +1455,7 @@ fn register_card(
                                     state.customer = Some(invoice.customer.clone());
                                 }
                             });
-                            cell(row, w[3], ROW_H, Align::Min, |ui| {
+                            cell(row, w[3], row_height, Align::Min, |ui| {
                                 let (text, fg, bg) = invoice.status();
                                 badge(ui, text, fg, bg);
                                 // tiny collected-progress bar under the badge
@@ -1480,21 +1480,21 @@ fn register_card(
                                     );
                                 }
                             });
-                            cell(row, w[4], ROW_H, Align::Max, |ui| {
+                            cell(row, w[4], row_height, Align::Max, |ui| {
                                 ui.label(
                                     RichText::new(format_paise(invoice.total))
                                         .font(crate::theme::body(13.5))
                                         .color(c::ON_SURFACE),
                                 );
                             });
-                            cell(row, w[5], ROW_H, Align::Max, |ui| {
+                            cell(row, w[5], row_height, Align::Max, |ui| {
                                 ui.label(
                                     RichText::new(format_paise(invoice.received))
                                         .font(crate::theme::body(13.5))
                                         .color(c::SUCCESS_TEXT),
                                 );
                             });
-                            cell(row, w[6], ROW_H, Align::Max, |ui| {
+                            cell(row, w[6], row_height, Align::Max, |ui| {
                                 ui.label(
                                     RichText::new(format_paise(invoice.balance()))
                                         .font(crate::theme::body(13.5))
@@ -1508,7 +1508,7 @@ fn register_card(
                             });
 
                             row.allocate_ui_with_layout(
-                                Vec2::new(ACTIONS_W, ROW_H),
+                                Vec2::new(ACTIONS_W, row_height),
                                 Layout::right_to_left(Align::Center),
                                 |ui| {
                                     ui.spacing_mut().item_spacing.x = 6.0;

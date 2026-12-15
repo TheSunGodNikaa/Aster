@@ -25,8 +25,6 @@ const GAP: f32 = 16.0;
 const RAIL_WIDTH: f32 = 320.0;
 const TWO_COLUMN_MIN: f32 = 960.0;
 const TABLE_MIN: f32 = 650.0;
-const ROW_HEIGHT: f32 = 60.0;
-const FIELD_HEIGHT: f32 = 34.0;
 const MAX_SUGGESTIONS: usize = 8;
 
 fn enter_secs(ctx: &egui::Context) -> f64 {
@@ -1400,7 +1398,10 @@ fn number_field(
     hint: &str,
     outline: Option<Color32>,
 ) -> egui::Response {
-    let rect = Rect::from_center_size(rect.center(), Vec2::new(rect.width(), FIELD_HEIGHT));
+    let rect = Rect::from_center_size(
+        rect.center(),
+        Vec2::new(rect.width(), crate::theme::density(ui.ctx()).field_height()),
+    );
     let response = ui.put(
         rect,
         egui::TextEdit::singleline(value)
@@ -1514,7 +1515,11 @@ fn show_items(ui: &mut egui::Ui, app: &mut AsterApp, state: &mut SalesState) {
     let mut number = 0;
 
     for (position, line) in state.lines.iter_mut().enumerate() {
-        let full_height = if wide { ROW_HEIGHT } else { 112.0 };
+        let full_height = if wide {
+            crate::theme::density(ui.ctx()).row_height()
+        } else {
+            112.0
+        };
 
         if let Some(at) = line.removing_at {
             // Collapse and fade out.
@@ -1602,7 +1607,7 @@ fn show_items(ui: &mut egui::Ui, app: &mut AsterApp, state: &mut SalesState) {
             let field = |i: f32| {
                 Rect::from_min_size(
                     egui::pos2(inner.left() + i * (field_width + 8.0), inner.top() + 58.0),
-                    Vec2::new(field_width, FIELD_HEIGHT),
+                    Vec2::new(field_width, crate::theme::density(ui.ctx()).field_height()),
                 )
             };
             let fields = [field(0.0), field(1.0), field(2.0), field(3.0)];
