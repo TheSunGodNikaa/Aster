@@ -311,7 +311,7 @@ fn page(ui: &mut egui::Ui, s: &mut State, app: &AsterApp) {
 
 // ───────────────────────────── Directory (left) ─────────────────────────────
 fn directory(ui: &mut egui::Ui, s: &mut State, app: &AsterApp) {
-    card(14.0).show(ui, |ui| {
+    card(crate::theme::density(ui.ctx()).card_padding()).show(ui, |ui| {
         ui.set_min_width(ui.available_width());
 
         ui.horizontal(|ui| {
@@ -669,7 +669,7 @@ fn empty_state(ui: &mut egui::Ui, s: &State) {
 
 // ───────────────────────────── Editor (right) ─────────────────────────────
 fn editor(ui: &mut egui::Ui, s: &mut State, app: &AsterApp) {
-    card(16.0).show(ui, |ui| {
+    card(crate::theme::density(ui.ctx()).card_padding()).show(ui, |ui| {
         ui.set_min_width(ui.available_width());
         let existing = s.form.id.is_some();
         let dirty = s.dirty();

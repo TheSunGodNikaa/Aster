@@ -572,188 +572,193 @@ fn stats(ui: &mut egui::Ui, s: &State) {
 
 // ───────────────────────────── Directory ─────────────────────────────
 fn directory(ui: &mut egui::Ui, s: &mut State, app: &AsterApp, h: f32, now: f64) {
-    card_sized(ui, 14.0, h, |ui| {
-        let shown = s
-            .rows
-            .iter()
-            .filter(|r| s.show_inactive || r.active)
-            .count();
-        ui.horizontal(|ui| {
-            ui.label(
-                RichText::new("Supplier directory")
-                    .font(crate::theme::body(16.0))
-                    .family(crate::theme::heading_family())
-                    .color(c::ON_SURFACE),
-            );
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                pill(
-                    ui,
-                    format!("{shown} shown"),
-                    c::PRIMARY_CONTAINER,
-                    c::PRIMARY,
-                );
-            });
-        });
-        ui.add_space(6.0);
-
-        // Search box
-        let search_id = Id::unique("supplier-master-search");
-        let focused = ui.memory(|m| m.has_focus(search_id));
-        let focus_t = ease(ui.ctx(), Id::unique("supplier-search-focus"), focused);
-        egui::Frame::new()
-            .fill(c::BACKGROUND)
-            .stroke(Stroke::new(
-                1.0_f32,
-                c::OUTLINE.lerp_to_gamma(c::PRIMARY, focus_t),
-            ))
-            .corner_radius(9.0)
-            .inner_margin(Margin::symmetric(10, 6))
-            .show(ui, |ui| {
-                ui.set_min_width(ui.available_width());
-                ui.horizontal(|ui| {
-                    let (r, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
-                    paint_search_icon(
-                        ui.painter(),
-                        r.center(),
-                        c::ON_SURFACE_VARIANT.lerp_to_gamma(c::PRIMARY, focus_t),
-                    );
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if !s.search.is_empty()
-                            && ui
-                                .add(
-                                    egui::Button::new(
-                                        RichText::new("×")
-                                            .font(crate::theme::body(17.0))
-                                            .color(c::ON_SURFACE_VARIANT),
-                                    )
-                                    .frame(false),
-                                )
-                                .on_hover_cursor(CursorIcon::PointingHand)
-                                .clicked()
-                        {
-                            s.search.clear();
-                            reload_rows(s, app, now);
-                        }
-                        let r = ui.add(
-                            egui::TextEdit::singleline(&mut s.search)
-                                .id(search_id)
-                                .frame(egui::Frame::NONE)
-                                .hint_text("Search supplier, contact, phone, GSTIN…")
-                                .desired_width(f32::INFINITY),
-                        );
-                        if r.changed() {
-                            reload_rows(s, app, now);
-                        }
-                        if r.has_focus()
-                            && !s.search.is_empty()
-                            && ui.input(|i| i.key_pressed(Key::Escape))
-                        {
-                            s.search.clear();
-                            reload_rows(s, app, now);
-                        }
-                    });
-                });
-            });
-        ui.add_space(6.0);
-
-        // Filter chips
-        ui.horizontal(|ui| {
-            let active_n = s.rows.iter().filter(|r| r.active).count();
-            let all_n = s.rows.len();
-            egui::Frame::new()
-                .fill(c::PRIMARY_CONTAINER)
-                .corner_radius(9.0)
-                .inner_margin(3.0)
-                .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.x = 2.0;
-                    if chip(ui, &format!("Active  {active_n}"), !s.show_inactive).clicked() {
-                        s.show_inactive = false;
-                    }
-                    if chip(ui, &format!("All  {all_n}"), s.show_inactive).clicked() {
-                        s.show_inactive = true;
-                    }
-                });
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+    card_sized(
+        ui,
+        crate::theme::density(ui.ctx()).card_padding(),
+        h,
+        |ui| {
+            let shown = s
+                .rows
+                .iter()
+                .filter(|r| s.show_inactive || r.active)
+                .count();
+            ui.horizontal(|ui| {
                 ui.label(
-                    RichText::new("Click a row to edit")
-                        .font(crate::theme::body(11.0))
-                        .color(c::OUTLINE),
-                );
-            });
-        });
-        ui.add_space(6.0);
-        hairline(ui);
-        ui.add_space(4.0);
-
-        let idx: Vec<usize> = s
-            .rows
-            .iter()
-            .enumerate()
-            .filter(|(_, r)| s.show_inactive || r.active)
-            .map(|(i, _)| i)
-            .collect();
-
-        if idx.is_empty() {
-            let (t, sub) = if !s.search.trim().is_empty() {
-                (
-                    "No suppliers match your search",
-                    "Try a different name, phone or GSTIN.",
-                )
-            } else if !s.rows.is_empty() {
-                (
-                    "No active suppliers",
-                    "Switch to “All” to see inactive suppliers.",
-                )
-            } else {
-                ("No suppliers yet", "Use the form on the right to add one.")
-            };
-            ui.add_space(40.0);
-            ui.vertical_centered(|ui| {
-                let (r, _) = ui.allocate_exact_size(Vec2::splat(48.0), Sense::hover());
-                ui.painter()
-                    .circle_filled(r.center(), 24.0, c::PRIMARY_CONTAINER);
-                paint_search_icon(ui.painter(), r.center(), c::PRIMARY);
-                ui.add_space(8.0);
-                ui.label(
-                    RichText::new(t)
-                        .font(crate::theme::body(14.0))
-                        .strong()
+                    RichText::new("Supplier directory")
+                        .font(crate::theme::body(16.0))
+                        .family(crate::theme::heading_family())
                         .color(c::ON_SURFACE),
                 );
-                ui.label(
-                    RichText::new(sub)
-                        .font(crate::theme::body(12.0))
-                        .color(c::ON_SURFACE_VARIANT),
-                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    pill(
+                        ui,
+                        format!("{shown} shown"),
+                        c::PRIMARY_CONTAINER,
+                        c::PRIMARY,
+                    );
+                });
             });
-            return;
-        }
+            ui.add_space(6.0);
 
-        let mut clicked: Option<i64> = None;
-        ui.scope(|ui| {
-            ui.spacing_mut().item_spacing.y = 2.0;
-            ScrollArea::vertical()
-                .id_salt("supplier-directory")
-                .auto_shrink([false, false])
-                .show_rows(
-                    ui,
-                    crate::theme::density(ui.ctx()).row_height(),
-                    idx.len(),
-                    |ui, range| {
-                        for i in range {
-                            let r = &s.rows[idx[i]];
-                            if supplier_row(ui, r, s.selected == Some(r.id)).clicked() {
-                                clicked = Some(r.id);
+            // Search box
+            let search_id = Id::unique("supplier-master-search");
+            let focused = ui.memory(|m| m.has_focus(search_id));
+            let focus_t = ease(ui.ctx(), Id::unique("supplier-search-focus"), focused);
+            egui::Frame::new()
+                .fill(c::BACKGROUND)
+                .stroke(Stroke::new(
+                    1.0_f32,
+                    c::OUTLINE.lerp_to_gamma(c::PRIMARY, focus_t),
+                ))
+                .corner_radius(9.0)
+                .inner_margin(Margin::symmetric(10, 6))
+                .show(ui, |ui| {
+                    ui.set_min_width(ui.available_width());
+                    ui.horizontal(|ui| {
+                        let (r, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
+                        paint_search_icon(
+                            ui.painter(),
+                            r.center(),
+                            c::ON_SURFACE_VARIANT.lerp_to_gamma(c::PRIMARY, focus_t),
+                        );
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if !s.search.is_empty()
+                                && ui
+                                    .add(
+                                        egui::Button::new(
+                                            RichText::new("×")
+                                                .font(crate::theme::body(17.0))
+                                                .color(c::ON_SURFACE_VARIANT),
+                                        )
+                                        .frame(false),
+                                    )
+                                    .on_hover_cursor(CursorIcon::PointingHand)
+                                    .clicked()
+                            {
+                                s.search.clear();
+                                reload_rows(s, app, now);
                             }
+                            let r = ui.add(
+                                egui::TextEdit::singleline(&mut s.search)
+                                    .id(search_id)
+                                    .frame(egui::Frame::NONE)
+                                    .hint_text("Search supplier, contact, phone, GSTIN…")
+                                    .desired_width(f32::INFINITY),
+                            );
+                            if r.changed() {
+                                reload_rows(s, app, now);
+                            }
+                            if r.has_focus()
+                                && !s.search.is_empty()
+                                && ui.input(|i| i.key_pressed(Key::Escape))
+                            {
+                                s.search.clear();
+                                reload_rows(s, app, now);
+                            }
+                        });
+                    });
+                });
+            ui.add_space(6.0);
+
+            // Filter chips
+            ui.horizontal(|ui| {
+                let active_n = s.rows.iter().filter(|r| r.active).count();
+                let all_n = s.rows.len();
+                egui::Frame::new()
+                    .fill(c::PRIMARY_CONTAINER)
+                    .corner_radius(9.0)
+                    .inner_margin(3.0)
+                    .show(ui, |ui| {
+                        ui.spacing_mut().item_spacing.x = 2.0;
+                        if chip(ui, &format!("Active  {active_n}"), !s.show_inactive).clicked() {
+                            s.show_inactive = false;
                         }
-                    },
-                );
-        });
-        if let Some(id) = clicked {
-            request_nav(s, app, Nav::Open(id), now);
-            ui.ctx().request_repaint();
-        }
-    });
+                        if chip(ui, &format!("All  {all_n}"), s.show_inactive).clicked() {
+                            s.show_inactive = true;
+                        }
+                    });
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.label(
+                        RichText::new("Click a row to edit")
+                            .font(crate::theme::body(11.0))
+                            .color(c::OUTLINE),
+                    );
+                });
+            });
+            ui.add_space(6.0);
+            hairline(ui);
+            ui.add_space(4.0);
+
+            let idx: Vec<usize> = s
+                .rows
+                .iter()
+                .enumerate()
+                .filter(|(_, r)| s.show_inactive || r.active)
+                .map(|(i, _)| i)
+                .collect();
+
+            if idx.is_empty() {
+                let (t, sub) = if !s.search.trim().is_empty() {
+                    (
+                        "No suppliers match your search",
+                        "Try a different name, phone or GSTIN.",
+                    )
+                } else if !s.rows.is_empty() {
+                    (
+                        "No active suppliers",
+                        "Switch to “All” to see inactive suppliers.",
+                    )
+                } else {
+                    ("No suppliers yet", "Use the form on the right to add one.")
+                };
+                ui.add_space(40.0);
+                ui.vertical_centered(|ui| {
+                    let (r, _) = ui.allocate_exact_size(Vec2::splat(48.0), Sense::hover());
+                    ui.painter()
+                        .circle_filled(r.center(), 24.0, c::PRIMARY_CONTAINER);
+                    paint_search_icon(ui.painter(), r.center(), c::PRIMARY);
+                    ui.add_space(8.0);
+                    ui.label(
+                        RichText::new(t)
+                            .font(crate::theme::body(14.0))
+                            .strong()
+                            .color(c::ON_SURFACE),
+                    );
+                    ui.label(
+                        RichText::new(sub)
+                            .font(crate::theme::body(12.0))
+                            .color(c::ON_SURFACE_VARIANT),
+                    );
+                });
+                return;
+            }
+
+            let mut clicked: Option<i64> = None;
+            ui.scope(|ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                ScrollArea::vertical()
+                    .id_salt("supplier-directory")
+                    .auto_shrink([false, false])
+                    .show_rows(
+                        ui,
+                        crate::theme::density(ui.ctx()).row_height(),
+                        idx.len(),
+                        |ui, range| {
+                            for i in range {
+                                let r = &s.rows[idx[i]];
+                                if supplier_row(ui, r, s.selected == Some(r.id)).clicked() {
+                                    clicked = Some(r.id);
+                                }
+                            }
+                        },
+                    );
+            });
+            if let Some(id) = clicked {
+                request_nav(s, app, Nav::Open(id), now);
+                ui.ctx().request_repaint();
+            }
+        },
+    );
 }
 
 fn supplier_row(ui: &mut egui::Ui, r: &SupplierRecord, selected: bool) -> egui::Response {
@@ -881,21 +886,26 @@ fn editor(ui: &mut egui::Ui, s: &mut State, app: &AsterApp, h: f32, now: f64) {
         s.err = None;
     }
 
-    card_sized(ui, 16.0, h, |ui| {
-        // Footer is laid out first (bottom-up) so it is always reachable and the
-        // scrolling body gets exactly the space that is left.
-        ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
-            footer(ui, s, app, now);
-            ui.with_layout(Layout::top_down(Align::Min), |ui| {
-                editor_header(ui, s);
-                ui.add_space(10.0);
-                hairline(ui);
-                ui.add_space(6.0);
-                pending_banner(ui, s, app, now);
-                editor_body(ui, s, app, now);
+    card_sized(
+        ui,
+        crate::theme::density(ui.ctx()).card_padding(),
+        h,
+        |ui| {
+            // Footer is laid out first (bottom-up) so it is always reachable and the
+            // scrolling body gets exactly the space that is left.
+            ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
+                footer(ui, s, app, now);
+                ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                    editor_header(ui, s);
+                    ui.add_space(10.0);
+                    hairline(ui);
+                    ui.add_space(6.0);
+                    pending_banner(ui, s, app, now);
+                    editor_body(ui, s, app, now);
+                });
             });
-        });
-    });
+        },
+    );
 }
 
 fn editor_header(ui: &mut egui::Ui, s: &State) {
