@@ -163,6 +163,7 @@ impl AsterApp {
     // ---------------------------------------------------------------- sign in
 
     pub(crate) fn show_login(&mut self, ui: &mut egui::Ui) {
+        crate::theme::apply_density(ui);
         let ctx = ui.ctx().clone();
         ctx.data_mut(|d| {
             d.insert_temp(
@@ -623,6 +624,7 @@ impl AsterApp {
     // ------------------------------------------------------ create account
 
     pub(crate) fn show_first_run_setup(&mut self, ui: &mut egui::Ui) {
+        crate::theme::apply_density(ui);
         let ctx = ui.ctx().clone();
         ctx.data_mut(|d| {
             d.insert_temp(

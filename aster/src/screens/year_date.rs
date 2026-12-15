@@ -149,6 +149,7 @@ fn anim(ctx: &egui::Context) -> f32 {
 
 impl AsterApp {
     pub(crate) fn show_year_and_date(&mut self, ui: &mut egui::Ui) {
+        crate::theme::apply_density(ui);
         let ctx = ui.ctx().clone();
         let now = ctx.input(|i| i.time);
         let today = today();
