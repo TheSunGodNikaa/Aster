@@ -777,14 +777,14 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
                     ui.spacing_mut().item_spacing.y = 2.0;
                     ui.label(
                         RichText::new("TRANSACTIONS  ·  INVENTORY INWARD")
-                            .size(11.0)
+                            .font(crate::theme::body(11.0))
                             .family(crate::theme::label_family())
                             .color(c::PRIMARY),
                     );
                     ui.add_space(4.0);
                     ui.label(
-                        RichText::new("Purchase Entry")
-                            .size(26.0)
+                        RichText::new("Purchase entry")
+                            .font(crate::theme::body(26.0))
                             .family(crate::theme::display_family())
                             .color(c::ON_SURFACE),
                     );
@@ -795,7 +795,7 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
                             app.selected_year + 1,
                             working_date_dmy(&app.date_text)
                         ))
-                        .size(12.5)
+                        .font(crate::theme::body(12.5))
                         .color(c::ON_SURFACE_VARIANT),
                     );
                 });
@@ -902,12 +902,17 @@ fn label(ui: &mut egui::Ui, text: &str, required: bool) {
         ui.spacing_mut().item_spacing.x = 3.0;
         ui.label(
             RichText::new(text)
-                .size(10.0)
+                .font(crate::theme::body(10.0))
                 .strong()
                 .color(c::ON_SURFACE_VARIANT),
         );
         if required {
-            ui.label(RichText::new("*").size(10.0).strong().color(c::ERROR));
+            ui.label(
+                RichText::new("*")
+                    .font(crate::theme::body(10.0))
+                    .strong()
+                    .color(c::ERROR),
+            );
         }
     });
 }
@@ -936,13 +941,13 @@ fn invoice_card(ui: &mut egui::Ui, s: &mut State, app: &AsterApp, w: f32, _now: 
 
         ui.label(
             RichText::new("Invoice details")
-                .size(16.0)
+                .font(crate::theme::body(16.0))
                 .family(crate::theme::heading_family())
                 .color(c::ON_SURFACE),
         );
         ui.label(
             RichText::new("Supplier and bill information")
-                .size(12.0)
+                .font(crate::theme::body(12.0))
                 .color(c::OUTLINE),
         );
         ui.add_space(12.0);
@@ -1171,7 +1176,7 @@ fn items_card(ui: &mut egui::Ui, s: &mut State, app: &AsterApp, w: f32, now: f64
             ui.vertical(|ui| {
                 ui.label(
                     RichText::new("Items & taxation")
-                        .size(16.0)
+                        .font(crate::theme::body(16.0))
                         .family(crate::theme::heading_family())
                         .color(c::ON_SURFACE),
                 );
@@ -1179,7 +1184,7 @@ fn items_card(ui: &mut egui::Ui, s: &mut State, app: &AsterApp, w: f32, now: f64
                     RichText::new(
                         "Search a medicine, or create it on the spot, then enter batch, expiry, quantity and rates.",
                     )
-                    .size(12.0)
+                    .font(crate::theme::body(12.0))
                     .color(c::ON_SURFACE_VARIANT),
                 );
             });
@@ -1201,7 +1206,7 @@ fn items_card(ui: &mut egui::Ui, s: &mut State, app: &AsterApp, w: f32, now: f64
                 let n = s.lines.len();
                 ui.label(
                     RichText::new(format!("{n} item{}", if n == 1 { "" } else { "s" }))
-                        .size(11.5)
+                        .font(crate::theme::body(11.5))
                         .color(c::ON_SURFACE_VARIANT),
                 );
             });
@@ -1272,7 +1277,7 @@ fn items_card(ui: &mut egui::Ui, s: &mut State, app: &AsterApp, w: f32, now: f64
                 RichText::new(
                     "No active products found. Use “New product” on a line to create one here.",
                 )
-                .size(12.0)
+                .font(crate::theme::body(12.0))
                 .color(c::WARNING),
             );
         }
@@ -1363,7 +1368,7 @@ fn render_new_product_dialog(ctx: &egui::Context, s: &mut State, now: f64) {
                 ui.horizontal(|ui| {
                     ui.label(
                         RichText::new("Create product for this purchase")
-                            .size(15.0)
+                            .font(crate::theme::body(15.0))
                             .strong()
                             .color(c::ON_SURFACE),
                     );
@@ -1391,7 +1396,7 @@ fn render_new_product_dialog(ctx: &egui::Context, s: &mut State, now: f64) {
 
                 ui.label(
                     RichText::new("Register the medicine once, then receive its batch below.")
-                        .size(12.0)
+                        .font(crate::theme::body(12.0))
                         .color(c::ON_SURFACE_VARIANT),
                 );
                 ui.add_space(6.0);
@@ -1528,7 +1533,7 @@ fn render_new_product_dialog(ctx: &egui::Context, s: &mut State, now: f64) {
                                         RichText::new(
                                             "Created and stocked only when this purchase is posted.",
                                         )
-                                        .size(11.0)
+                                        .font(crate::theme::body(11.0))
                                         .color(c::SUCCESS_TEXT),
                                     );
                                 });
@@ -1541,12 +1546,12 @@ fn render_new_product_dialog(ctx: &egui::Context, s: &mut State, now: f64) {
                         RichText::new(
                             "A manufacturer and unit are required. Add the missing master data first, then reopen this form.",
                         )
-                        .size(11.5)
+                        .font(crate::theme::body(11.5))
                         .color(c::WARNING),
                     );
                 }
                 if !form.error.is_empty() {
-                    ui.label(RichText::new(&form.error).size(11.5).color(c::ERROR));
+                    ui.label(RichText::new(&form.error).font(crate::theme::body(11.5)).color(c::ERROR));
                 }
 
                 ui.add_space(6.0);
@@ -1770,7 +1775,11 @@ fn line_card(
                         } else {
                             "Pricing"
                         };
-                        ui.label(RichText::new(group).size(12.5).color(c::PRIMARY));
+                        ui.label(
+                            RichText::new(group)
+                                .font(crate::theme::body(12.5))
+                                .color(c::PRIMARY),
+                        );
                         ui.add_space(2.0);
                     }
                     ui.horizontal_top(|ui| {
@@ -1836,7 +1845,7 @@ fn line_card(
                     if let Some(message) = &errors.first {
                         ui.label(
                             RichText::new(format!("Line {}: {message}", index + 1))
-                                .size(11.5)
+                                .font(crate::theme::body(11.5))
                                 .color(c::ERROR),
                         );
                     }
@@ -1877,7 +1886,7 @@ fn line_field(
         ui.set_width(width);
         ui.label(
             RichText::new(title)
-                .size(9.5)
+                .font(crate::theme::body(9.5))
                 .strong()
                 .color(c::ON_SURFACE_VARIANT),
         );
@@ -1927,7 +1936,7 @@ fn product_search(
 
     ui.label(
         RichText::new("PRODUCT / MEDICINE *")
-            .size(9.5)
+            .font(crate::theme::body(9.5))
             .strong()
             .color(c::ON_SURFACE_VARIANT),
     );
@@ -2035,7 +2044,7 @@ fn product_search(
                             ui.add_space(4.0);
                             ui.label(
                                 RichText::new("No matching active products.")
-                                    .size(12.0)
+                                    .font(crate::theme::body(12.0))
                                     .color(c::WARNING),
                             );
                             ui.add_space(4.0);
@@ -2327,7 +2336,11 @@ fn line_summary(
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = Vec2::new(16.0, 2.0);
                     for (text, color) in notes {
-                        ui.label(RichText::new(text).size(11.5).color(color));
+                        ui.label(
+                            RichText::new(text)
+                                .font(crate::theme::body(11.5))
+                                .color(color),
+                        );
                     }
                 });
             }
@@ -2335,8 +2348,16 @@ fn line_summary(
 }
 
 fn kv(ui: &mut egui::Ui, key: &str, value: &str, color: Color32) {
-    ui.label(RichText::new(key).size(11.0).color(c::OUTLINE));
-    ui.label(RichText::new(value).size(14.5).color(color));
+    ui.label(
+        RichText::new(key)
+            .font(crate::theme::body(11.0))
+            .color(c::OUTLINE),
+    );
+    ui.label(
+        RichText::new(value)
+            .font(crate::theme::body(14.5))
+            .color(color),
+    );
 }
 
 // ------------------------------------------------------------------ footer
@@ -2368,13 +2389,13 @@ fn footer_card(ui: &mut egui::Ui, s: &mut State, app: &mut AsterApp, w: f32, now
                     ui.vertical(|ui| {
                         ui.label(
                             RichText::new("INVOICE TOTAL (ESTIMATE)")
-                                .size(10.0)
+                                .font(crate::theme::body(10.0))
                                 .strong()
                                 .color(c::ON_SURFACE_VARIANT),
                         );
                         ui.label(
                             RichText::new(crate::utils::currency::format_paise(shown_total))
-                                .size(26.0).family(crate::theme::display_family()).color(c::PRIMARY_DEEP),
+                                .font(crate::theme::body(26.0)).family(crate::theme::display_family()).color(c::PRIMARY_DEEP),
                         );
                     });
                 });
@@ -2448,8 +2469,16 @@ fn footer_card(ui: &mut egui::Ui, s: &mut State, app: &mut AsterApp, w: f32, now
 
 fn stat(ui: &mut egui::Ui, title: &str, value: &str) {
     ui.vertical(|ui| {
-        ui.label(RichText::new(title).size(10.0).color(c::OUTLINE));
-        ui.label(RichText::new(value).size(16.0).color(c::ON_SURFACE));
+        ui.label(
+            RichText::new(title)
+                .font(crate::theme::body(10.0))
+                .color(c::OUTLINE),
+        );
+        ui.label(
+            RichText::new(value)
+                .font(crate::theme::body(16.0))
+                .color(c::ON_SURFACE),
+        );
     });
 }
 
@@ -2464,12 +2493,12 @@ fn recent_panel(ui: &mut egui::Ui, s: &State, w: f32, h: f32) {
                 ui.vertical(|ui| {
                     ui.label(
                         RichText::new("Recent purchases")
-                            .size(17.0)
+                            .font(crate::theme::body(17.0))
                             .color(c::ON_SURFACE),
                     );
                     ui.label(
                         RichText::new("Latest invoices in this financial year")
-                            .size(12.0)
+                            .font(crate::theme::body(12.0))
                             .color(c::ON_SURFACE_VARIANT),
                     );
                 });

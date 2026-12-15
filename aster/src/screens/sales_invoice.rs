@@ -642,14 +642,18 @@ fn card(ui: &mut egui::Ui, content: impl FnOnce(&mut egui::Ui)) {
 fn section_title(ui: &mut egui::Ui, title: &str, subtitle: &str) {
     ui.label(
         RichText::new(title)
-            .size(16.0)
+            .font(crate::theme::body(16.0))
             .family(crate::theme::heading_family())
             .color(c::ON_SURFACE),
     );
 
     if !subtitle.is_empty() {
         ui.add_space(2.0);
-        ui.label(RichText::new(subtitle).size(T_SMALL).color(c::OUTLINE));
+        ui.label(
+            RichText::new(subtitle)
+                .font(crate::theme::body(T_SMALL))
+                .color(c::OUTLINE),
+        );
     }
 
     ui.add_space(14.0);
@@ -658,7 +662,7 @@ fn section_title(ui: &mut egui::Ui, title: &str, subtitle: &str) {
 fn field_label(ui: &mut egui::Ui, text: &str) {
     ui.label(
         RichText::new(text)
-            .size(11.0)
+            .font(crate::theme::body(11.0))
             .family(crate::theme::label_family())
             .color(c::OUTLINE),
     );
@@ -854,7 +858,11 @@ fn suggestions(
                     ui.set_width(width);
 
                     if !picker.error.is_empty() {
-                        ui.label(RichText::new(&picker.error).size(T_SMALL).color(c::ERROR));
+                        ui.label(
+                            RichText::new(&picker.error)
+                                .font(crate::theme::body(T_SMALL))
+                                .color(c::ERROR),
+                        );
                         return;
                     }
 
@@ -863,7 +871,7 @@ fn suggestions(
                         ui.vertical_centered(|ui| {
                             ui.label(
                                 RichText::new(empty_text)
-                                    .size(T_SMALL)
+                                    .font(crate::theme::body(T_SMALL))
                                     .color(c::ON_SURFACE_VARIANT),
                             );
                         });
@@ -964,7 +972,11 @@ fn suggestions(
                     } else {
                         "Arrow keys to move, Enter to select, Esc to close".to_owned()
                     };
-                    ui.label(RichText::new(footer).size(T_CAPTION).color(c::OUTLINE));
+                    ui.label(
+                        RichText::new(footer)
+                            .font(crate::theme::body(T_CAPTION))
+                            .color(c::OUTLINE),
+                    );
                 });
         });
 
@@ -1049,13 +1061,13 @@ fn show_header(ui: &mut egui::Ui, app: &mut AsterApp, state: &mut SalesState) {
             ui.spacing_mut().item_spacing.y = 2.0;
             ui.label(
                 RichText::new("TRANSACTIONS  /  SALES")
-                    .size(11.0)
+                    .font(crate::theme::body(11.0))
                     .family(crate::theme::label_family())
                     .color(c::PRIMARY),
             );
             ui.label(
                 RichText::new("New sales invoice")
-                    .size(T_PAGE)
+                    .font(crate::theme::body(T_PAGE))
                     .family(crate::theme::display_family())
                     .color(c::ON_SURFACE),
             );
@@ -1131,7 +1143,7 @@ fn show_customer(ui: &mut egui::Ui, app: &AsterApp, state: &mut SalesState) {
                 if indian_date_to_iso(&state.invoice_date).is_err() {
                     ui.label(
                         RichText::new("Use DD/MM/YYYY")
-                            .size(T_CAPTION)
+                            .font(crate::theme::body(T_CAPTION))
                             .color(c::ERROR),
                     );
                 }
@@ -1233,7 +1245,7 @@ fn selected_customer(ui: &mut egui::Ui, state: &mut SalesState, customer: &Custo
                     ui.with_layout(egui::Layout::top_down(Align::Min), |ui| {
                         ui.label(
                             RichText::new(&customer.name)
-                                .size(15.0)
+                                .font(crate::theme::body(15.0))
                                 .color(c::ON_SURFACE),
                         );
 
@@ -1245,7 +1257,7 @@ fn selected_customer(ui: &mut egui::Ui, state: &mut SalesState, customer: &Custo
                         if !contact.is_empty() {
                             ui.label(
                                 RichText::new(contact)
-                                    .size(T_SMALL)
+                                    .font(crate::theme::body(T_SMALL))
                                     .color(c::ON_SURFACE_VARIANT),
                             );
                         }
@@ -1261,7 +1273,11 @@ fn selected_customer(ui: &mut egui::Ui, state: &mut SalesState, customer: &Custo
                         .collect::<Vec<_>>()
                         .join(", ");
                         if !address.is_empty() {
-                            ui.label(RichText::new(address).size(11.0).color(c::OUTLINE));
+                            ui.label(
+                                RichText::new(address)
+                                    .font(crate::theme::body(11.0))
+                                    .color(c::OUTLINE),
+                            );
                         }
                     });
                 });
@@ -1441,13 +1457,13 @@ fn show_items(ui: &mut egui::Ui, app: &mut AsterApp, state: &mut SalesState) {
                 ui.vertical_centered(|ui| {
                     ui.label(
                         RichText::new("No items added yet")
-                            .size(15.0)
+                            .font(crate::theme::body(15.0))
                             .color(c::ON_SURFACE),
                     );
                     ui.add_space(4.0);
                     ui.label(
                         RichText::new("Pick a product above, enter its rate, then press Enter.")
-                            .size(T_SMALL)
+                            .font(crate::theme::body(T_SMALL))
                             .color(c::ON_SURFACE_VARIANT),
                     );
                 });
@@ -1784,7 +1800,7 @@ fn show_items(ui: &mut egui::Ui, app: &mut AsterApp, state: &mut SalesState) {
         ui.horizontal(|ui| {
             ui.label(
                 RichText::new(format!("{} removed.", line.name))
-                    .size(T_SMALL)
+                    .font(crate::theme::body(T_SMALL))
                     .color(c::ON_SURFACE_VARIANT),
             );
             if button(ui, "Undo", ButtonKind::Ghost, Vec2::new(0.0, 28.0), true).clicked() {
@@ -1809,11 +1825,15 @@ fn amount_row(ui: &mut egui::Ui, label: &str, value: String, color: Color32) {
     ui.horizontal(|ui| {
         ui.label(
             RichText::new(label)
-                .size(T_SMALL)
+                .font(crate::theme::body(T_SMALL))
                 .color(c::ON_SURFACE_VARIANT),
         );
         ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-            ui.label(RichText::new(value).size(T_BODY).color(color));
+            ui.label(
+                RichText::new(value)
+                    .font(crate::theme::body(T_BODY))
+                    .color(color),
+            );
         });
     });
     ui.add_space(3.0);
@@ -1838,7 +1858,7 @@ fn show_summary(ui: &mut egui::Ui, state: &mut SalesState) {
     ui.horizontal(|ui| {
         ui.label(
             RichText::new("Additional discount %")
-                .size(T_SMALL)
+                .font(crate::theme::body(T_SMALL))
                 .color(c::ON_SURFACE_VARIANT),
         );
         ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
@@ -1855,7 +1875,7 @@ fn show_summary(ui: &mut egui::Ui, state: &mut SalesState) {
     if !valid_percent(&state.overall_discount) {
         ui.label(
             RichText::new("Enter a value from 0 to 100")
-                .size(T_CAPTION)
+                .font(crate::theme::body(T_CAPTION))
                 .color(c::ERROR),
         );
     }
@@ -1882,7 +1902,7 @@ fn show_summary(ui: &mut egui::Ui, state: &mut SalesState) {
     );
     ui.label(
         RichText::new("Same state: CGST + SGST  ·  Other states: IGST")
-            .size(T_CAPTION)
+            .font(crate::theme::body(T_CAPTION))
             .color(c::OUTLINE),
     );
 }
@@ -1940,7 +1960,7 @@ fn show_payment(ui: &mut egui::Ui, state: &mut SalesState) {
     if !valid_money(&state.amount_received) {
         ui.label(
             RichText::new("Enter a valid amount")
-                .size(T_CAPTION)
+                .font(crate::theme::body(T_CAPTION))
                 .color(c::ERROR),
         );
     }
@@ -1978,7 +1998,7 @@ fn show_dock(ui: &mut egui::Ui, app: &mut AsterApp, state: &mut SalesState) {
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
 
-            ui.label(RichText::new("TOTAL PAYABLE").size(T_CAPTION).color(c::PRIMARY));
+            ui.label(RichText::new("TOTAL PAYABLE").font(crate::theme::body(T_CAPTION)).color(c::PRIMARY));
 
             // Count smoothly towards the new total.
             let target = state.total();
@@ -1990,7 +2010,7 @@ fn show_dock(ui: &mut egui::Ui, app: &mut AsterApp, state: &mut SalesState) {
             } else {
                 shown as f64
             };
-            ui.label(RichText::new(crate::utils::currency::format_inr(value)).size(T_TOTAL).color(c::PRIMARY_DEEP));
+            ui.label(RichText::new(crate::utils::currency::format_inr(value)).font(crate::theme::body(T_TOTAL)).color(c::PRIMARY_DEEP));
             ui.add_space(8.0);
 
             let problems = state.problems();
@@ -2072,13 +2092,13 @@ fn show_dock(ui: &mut egui::Ui, app: &mut AsterApp, state: &mut SalesState) {
                 ui.horizontal(|ui| {
                     ui.spinner();
                     ui.label(RichText::new("Creating the Excel workbook and PDF in the background…")
-                        .size(11.0)
+                        .font(crate::theme::body(11.0))
                         .color(c::PRIMARY));
                 });
             } else if app.invoice_export.can_retry() {
                 ui.label(
                     RichText::new("Document export needs attention. Retry it before posting another invoice.")
-                        .size(11.0)
+                        .font(crate::theme::body(11.0))
                         .color(c::ERROR),
                 );
                 if ui.button("Retry document export").clicked() {
@@ -2091,16 +2111,16 @@ fn show_dock(ui: &mut egui::Ui, app: &mut AsterApp, state: &mut SalesState) {
             if app.db.is_none() {
                 ui.label(
                     RichText::new("Database is unavailable.")
-                        .size(11.0)
+                        .font(crate::theme::body(11.0))
                         .color(c::ERROR),
                 );
             } else if ready {
-                ui.label(RichText::new("Ready to post").size(11.0).color(c::SUCCESS_TEXT));
+                ui.label(RichText::new("Ready to post").font(crate::theme::body(11.0)).color(c::SUCCESS_TEXT));
             } else {
                 for problem in problems.iter().take(3) {
                     ui.label(
                         RichText::new(format!("•  {problem}"))
-                            .size(11.0)
+                            .font(crate::theme::body(11.0))
                             .color(c::ON_SURFACE_VARIANT),
                     );
                 }
@@ -2109,7 +2129,7 @@ fn show_dock(ui: &mut egui::Ui, app: &mut AsterApp, state: &mut SalesState) {
             if !state.last_posted.is_empty() {
                 ui.label(
                     RichText::new(format!("Last posted: {}", state.last_posted))
-                        .size(11.0)
+                        .font(crate::theme::body(11.0))
                         .color(c::OUTLINE),
                 );
             }
