@@ -166,7 +166,7 @@ pub(crate) fn civil_from_days(days_since_epoch: i64) -> (i32, u32, u32) {
     let mut year = year_of_era + era * 400;
     let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
     let month_prime = (5 * day_of_year + 2) / 153;
-    let day = day_of_era - (153 * month_prime + 2) / 5 + 1;
+    let day = day_of_year - (153 * month_prime + 2) / 5 + 1;
     let month = month_prime + if month_prime < 10 { 3 } else { -9 };
     year += i64::from(month <= 2);
     (year as i32, month as u32, day as u32)
@@ -174,7 +174,7 @@ pub(crate) fn civil_from_days(days_since_epoch: i64) -> (i32, u32, u32) {
 
 #[cfg(test)]
 mod tests {
-    use super::{format_dmy, format_iso, parse_dmy, parse_iso};
+    use super::{civil_from_days, days_from_civil, format_dmy, format_iso, parse_dmy, parse_iso};
 
     #[test]
     fn indian_and_iso_formats_round_trip() {
@@ -187,5 +187,19 @@ mod tests {
     fn invalid_calendar_dates_are_rejected() {
         assert_eq!(parse_dmy("29/02/2023"), None);
         assert_eq!(parse_iso("2024-13-01"), None);
+    }
+
+    #[test]
+    fn civil_days_round_trip() {
+        for (y, m, d) in [
+            (1970, 1, 1),
+            (2024, 2, 29),
+            (2026, 11, 30),
+            (2026, 12, 31),
+            (2027, 3, 31),
+        ] {
+            let n = days_from_civil(y.into(), m.into(), d.into());
+            assert_eq!(civil_from_days(n), (y, m as u32, d as u32));
+        }
     }
 }
