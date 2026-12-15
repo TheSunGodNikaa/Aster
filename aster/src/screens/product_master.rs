@@ -476,14 +476,14 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
             ui.vertical(|ui| {
                 ui.label(
                     RichText::new("MASTERS  /  INVENTORY")
-                        .size(11.0)
+                        .font(crate::theme::body(11.0))
                         .family(crate::theme::label_family())
                         .color(c::PRIMARY),
                 );
                 ui.add_space(4.0);
                 ui.label(
                     RichText::new("Products / medicines")
-                        .size(26.0)
+                        .font(crate::theme::body(26.0))
                         .family(crate::theme::display_family())
                         .color(c::ON_SURFACE),
                 );
@@ -493,7 +493,7 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
                         "Product master for financial year {year}–{}",
                         year + 1
                     ))
-                    .size(12.5)
+                    .font(crate::theme::body(12.5))
                     .color(c::ON_SURFACE_VARIANT),
                 );
             });
@@ -1529,7 +1529,11 @@ fn drawer(
             let _ = gst;
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
-                ui.label(RichText::new("Quick pick").size(11.5).color(c::OUTLINE));
+                ui.label(
+                    RichText::new("Quick pick")
+                        .font(crate::theme::body(11.5))
+                        .color(c::OUTLINE),
+                );
                 for rate in ["0", "5", "18"] {
                     let selected = form
                         .gst_percent
@@ -1568,13 +1572,13 @@ fn drawer(
                 ui.vertical(|ui| {
                     ui.label(
                         RichText::new("Active")
-                            .size(13.5)
+                            .font(crate::theme::body(13.5))
                             .strong()
                             .color(c::ON_SURFACE),
                     );
                     ui.label(
                         RichText::new("Inactive products are hidden from billing")
-                            .size(12.0)
+                            .font(crate::theme::body(12.0))
                             .color(c::ON_SURFACE_VARIANT),
                     );
                 });
@@ -1731,7 +1735,7 @@ fn section(ui: &mut egui::Ui, title: &str) {
     ui.add_space(6.0);
     ui.label(
         RichText::new(title.to_uppercase())
-            .size(10.5)
+            .font(crate::theme::body(10.5))
             .strong()
             .color(c::OUTLINE),
     );
@@ -1743,14 +1747,23 @@ fn label_row(ui: &mut egui::Ui, label: &str, required: bool) {
         ui.spacing_mut().item_spacing.x = 3.0;
         ui.label(
             RichText::new(label)
-                .size(12.0)
+                .font(crate::theme::body(12.0))
                 .strong()
                 .color(c::ON_SURFACE_VARIANT),
         );
         if required {
-            ui.label(RichText::new("*").size(12.0).strong().color(c::ERROR));
+            ui.label(
+                RichText::new("*")
+                    .font(crate::theme::body(12.0))
+                    .strong()
+                    .color(c::ERROR),
+            );
         } else {
-            ui.label(RichText::new("(optional)").size(11.0).color(c::OUTLINE));
+            ui.label(
+                RichText::new("(optional)")
+                    .font(crate::theme::body(11.0))
+                    .color(c::OUTLINE),
+            );
         }
     });
     ui.add_space(3.0);
@@ -1771,7 +1784,11 @@ fn error_line(ui: &mut egui::Ui, label: &str, error: &Option<String>, show: bool
         ui.vertical(|ui| {
             ui.set_opacity(t);
             ui.add_space(3.0 * t);
-            ui.label(RichText::new(message).size(12.0).color(c::ERROR));
+            ui.label(
+                RichText::new(message)
+                    .font(crate::theme::body(12.0))
+                    .color(c::ERROR),
+            );
         });
     }
 }
@@ -1921,7 +1938,7 @@ fn schedule_picker(ui: &mut egui::Ui, schedule: &mut String) {
             RichText::new(
                 "Sold only against a valid prescription. Keep records as required by your licence.",
             )
-            .size(11.5)
+            .font(crate::theme::body(11.5))
             .color(c::WARNING_TEXT),
         );
     }
@@ -1987,18 +2004,27 @@ fn stat_chip(ui: &mut egui::Ui, label: &str, count: usize, fg: Color32, bg: Colo
                 ui.spacing_mut().item_spacing.x = 8.0;
                 ui.label(
                     RichText::new(count.to_string())
-                        .size(15.0)
+                        .font(crate::theme::body(15.0))
                         .strong()
                         .color(fg),
                 );
-                ui.label(RichText::new(label).size(12.5).color(fg));
+                ui.label(
+                    RichText::new(label)
+                        .font(crate::theme::body(12.5))
+                        .color(fg),
+                );
             });
         });
 }
 
 fn link(ui: &mut egui::Ui, label: &str) -> egui::Response {
     let response = ui.add(
-        egui::Label::new(RichText::new(label).size(12.5).color(c::PRIMARY)).sense(Sense::click()),
+        egui::Label::new(
+            RichText::new(label)
+                .font(crate::theme::body(12.5))
+                .color(c::PRIMARY),
+        )
+        .sense(Sense::click()),
     );
     if response.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);

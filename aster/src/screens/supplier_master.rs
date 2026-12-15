@@ -515,20 +515,20 @@ fn header(ui: &mut egui::Ui, s: &mut State, app: &AsterApp, now: f64) {
             ui.spacing_mut().item_spacing.y = 2.0;
             ui.label(
                 RichText::new("MASTERS  /  ACCOUNTS PAYABLE")
-                    .size(11.0)
+                    .font(crate::theme::body(11.0))
                     .family(crate::theme::label_family())
                     .color(c::PRIMARY),
             );
             ui.add_space(4.0);
             ui.label(
                 RichText::new("Supplier Master")
-                    .size(26.0)
+                    .font(crate::theme::body(26.0))
                     .family(crate::theme::display_family())
                     .color(c::ON_SURFACE),
             );
             ui.label(
                 RichText::new("Manage distributors, manufacturers and the medicines they supply.")
-                    .size(12.5)
+                    .font(crate::theme::body(12.5))
                     .color(c::ON_SURFACE_VARIANT),
             );
         });
@@ -583,7 +583,7 @@ fn directory(ui: &mut egui::Ui, s: &mut State, app: &AsterApp, h: f32, now: f64)
         ui.horizontal(|ui| {
             ui.label(
                 RichText::new("Supplier directory")
-                    .size(16.0)
+                    .font(crate::theme::body(16.0))
                     .family(crate::theme::heading_family())
                     .color(c::ON_SURFACE),
             );
@@ -624,7 +624,9 @@ fn directory(ui: &mut egui::Ui, s: &mut State, app: &AsterApp, h: f32, now: f64)
                             && ui
                                 .add(
                                     egui::Button::new(
-                                        RichText::new("×").size(17.0).color(c::ON_SURFACE_VARIANT),
+                                        RichText::new("×")
+                                            .font(crate::theme::body(17.0))
+                                            .color(c::ON_SURFACE_VARIANT),
                                     )
                                     .frame(false),
                                 )
@@ -676,7 +678,7 @@ fn directory(ui: &mut egui::Ui, s: &mut State, app: &AsterApp, h: f32, now: f64)
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.label(
                     RichText::new("Click a row to edit")
-                        .size(11.0)
+                        .font(crate::theme::body(11.0))
                         .color(c::OUTLINE),
                 );
             });
@@ -714,8 +716,17 @@ fn directory(ui: &mut egui::Ui, s: &mut State, app: &AsterApp, h: f32, now: f64)
                     .circle_filled(r.center(), 24.0, c::PRIMARY_CONTAINER);
                 paint_search_icon(ui.painter(), r.center(), c::PRIMARY);
                 ui.add_space(8.0);
-                ui.label(RichText::new(t).size(14.0).strong().color(c::ON_SURFACE));
-                ui.label(RichText::new(sub).size(12.0).color(c::ON_SURFACE_VARIANT));
+                ui.label(
+                    RichText::new(t)
+                        .font(crate::theme::body(14.0))
+                        .strong()
+                        .color(c::ON_SURFACE),
+                );
+                ui.label(
+                    RichText::new(sub)
+                        .font(crate::theme::body(12.0))
+                        .color(c::ON_SURFACE_VARIANT),
+                );
             });
             return;
         }
@@ -895,7 +906,7 @@ fn editor_header(ui: &mut egui::Ui, s: &State) {
                     } else {
                         name
                     })
-                    .size(16.5)
+                    .font(crate::theme::body(16.5))
                     .strong()
                     .color(c::ON_SURFACE),
                 )
@@ -911,8 +922,12 @@ fn editor_header(ui: &mut egui::Ui, s: &State) {
                 (None, _, _) => "New supplier  ·  not yet saved".into(),
             };
             ui.add(
-                egui::Label::new(RichText::new(sub).size(11.5).color(c::ON_SURFACE_VARIANT))
-                    .truncate(),
+                egui::Label::new(
+                    RichText::new(sub)
+                        .font(crate::theme::body(11.5))
+                        .color(c::ON_SURFACE_VARIANT),
+                )
+                .truncate(),
             );
         });
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -951,13 +966,13 @@ fn pending_banner(ui: &mut egui::Ui, s: &mut State, app: &AsterApp, now: f64) {
                 ui.set_min_width(ui.available_width());
                 ui.label(
                     RichText::new("You have unsaved changes")
-                        .size(12.5)
+                        .font(crate::theme::body(12.5))
                         .strong()
                         .color(c::WARNING_TEXT),
                 );
                 ui.label(
                     RichText::new("Continuing will discard them.")
-                        .size(11.5)
+                        .font(crate::theme::body(11.5))
                         .color(c::ON_SURFACE_VARIANT),
                 );
                 ui.add_space(4.0);
@@ -1231,7 +1246,7 @@ fn manufacturers_section(ui: &mut egui::Ui, s: &mut State, app: &AsterApp, now: 
 
     ui.label(
         RichText::new("Type to search, press Enter or “Add” to create a new one, tick to link.")
-            .size(11.0)
+            .font(crate::theme::body(11.0))
             .color(c::ON_SURFACE_VARIANT),
     );
     ui.add_space(4.0);
@@ -1342,7 +1357,7 @@ fn products_section(ui: &mut egui::Ui, s: &mut State) {
     section(ui, "PRODUCTS SUPPLIED", &sub);
     ui.label(
         RichText::new("Pick from Product Master. One product can have several suppliers.")
-            .size(11.0)
+            .font(crate::theme::body(11.0))
             .color(c::ON_SURFACE_VARIANT),
     );
     ui.add_space(4.0);
@@ -1463,7 +1478,11 @@ fn empty_box(ui: &mut egui::Ui, msg: &str) {
         .inner_margin(Margin::symmetric(12, 14))
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
-            ui.label(RichText::new(msg).size(11.5).color(c::ON_SURFACE_VARIANT));
+            ui.label(
+                RichText::new(msg)
+                    .font(crate::theme::body(11.5))
+                    .color(c::ON_SURFACE_VARIANT),
+            );
         });
 }
 
@@ -1670,15 +1689,19 @@ fn section(ui: &mut egui::Ui, title: &str, subtitle: &str) {
         ui.painter().rect_filled(r, 2.0, c::PRIMARY);
         ui.label(
             RichText::new(title)
-                .size(10.5)
+                .font(crate::theme::body(10.5))
                 .strong()
                 .color(c::ON_SURFACE),
         );
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if !subtitle.is_empty() {
                 ui.add(
-                    egui::Label::new(RichText::new(subtitle).size(10.5).color(c::OUTLINE))
-                        .truncate(),
+                    egui::Label::new(
+                        RichText::new(subtitle)
+                            .font(crate::theme::body(10.5))
+                            .color(c::OUTLINE),
+                    )
+                    .truncate(),
                 );
             }
         });
@@ -1703,11 +1726,15 @@ fn state_picker(ui: &mut egui::Ui, form: &mut Form) {
         ui.spacing_mut().item_spacing.x = 2.0;
         ui.label(
             RichText::new("State")
-                .size(11.5)
+                .font(crate::theme::body(11.5))
                 .strong()
                 .color(c::ON_SURFACE_VARIANT),
         );
-        ui.label(RichText::new("*").size(11.5).color(c::ERROR));
+        ui.label(
+            RichText::new("*")
+                .font(crate::theme::body(11.5))
+                .color(c::ERROR),
+        );
     });
     if crate::widgets::state_picker(ui, "aster_supplier_state", &mut form.state_code) {
         form.state = state_name(&form.state_code).unwrap_or_default().to_owned();
@@ -1720,7 +1747,7 @@ fn state_code_display(ui: &mut egui::Ui, code: &str) {
         ui.spacing_mut().item_spacing.x = 2.0;
         ui.label(
             RichText::new("GST state code")
-                .size(11.5)
+                .font(crate::theme::body(11.5))
                 .strong()
                 .color(c::ON_SURFACE_VARIANT),
         );
@@ -1749,12 +1776,16 @@ fn field_with(ui: &mut egui::Ui, label: &str, value: &mut String, hint: &str, o:
         ui.spacing_mut().item_spacing.x = 2.0;
         ui.label(
             RichText::new(label)
-                .size(11.5)
+                .font(crate::theme::body(11.5))
                 .strong()
                 .color(c::ON_SURFACE_VARIANT),
         );
         if o.required {
-            ui.label(RichText::new("*").size(11.5).color(c::ERROR));
+            ui.label(
+                RichText::new("*")
+                    .font(crate::theme::body(11.5))
+                    .color(c::ERROR),
+            );
         }
     });
     ui.add_space(2.0);
@@ -1783,11 +1814,15 @@ fn field_with(ui: &mut egui::Ui, label: &str, value: &mut String, hint: &str, o:
     });
     if let Some(n) = o.note.as_deref() {
         ui.add_space(2.0);
-        ui.label(RichText::new(n).size(11.0).color(if o.note_error {
-            c::ERROR
-        } else {
-            c::WARNING_TEXT
-        }));
+        ui.label(
+            RichText::new(n)
+                .font(crate::theme::body(11.0))
+                .color(if o.note_error {
+                    c::ERROR
+                } else {
+                    c::WARNING_TEXT
+                }),
+        );
     }
     ui.add_space(6.0);
 }
@@ -1807,8 +1842,12 @@ fn switch(ui: &mut egui::Ui, salt: &str, on: &mut bool, label: &str) {
         let knob = pos2(rect.left() + 9.0 + 16.0 * t, rect.center().y);
         p.circle_filled(knob, 7.0, c::SURFACE);
         let lab = ui.add(
-            egui::Label::new(RichText::new(label).size(12.5).color(c::ON_SURFACE))
-                .sense(Sense::click()),
+            egui::Label::new(
+                RichText::new(label)
+                    .font(crate::theme::body(12.5))
+                    .color(c::ON_SURFACE),
+            )
+            .sense(Sense::click()),
         );
         if lab.clicked() {
             *on = !*on;
@@ -1856,9 +1895,14 @@ fn button(ui: &mut egui::Ui, label: &str, kind: Kind) -> egui::Response {
         v.widgets.hovered.bg_stroke = hover_stroke;
         v.widgets.active.bg_stroke = hover_stroke;
         ui.add(
-            egui::Button::new(RichText::new(label).size(13.0).strong().color(fg))
-                .min_size(vec2(0.0, 34.0))
-                .corner_radius(8.0),
+            egui::Button::new(
+                RichText::new(label)
+                    .font(crate::theme::body(13.0))
+                    .strong()
+                    .color(fg),
+            )
+            .min_size(vec2(0.0, 34.0))
+            .corner_radius(8.0),
         )
         .on_hover_cursor(CursorIcon::PointingHand)
     })
@@ -1867,7 +1911,13 @@ fn button(ui: &mut egui::Ui, label: &str, kind: Kind) -> egui::Response {
 
 fn link_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
     ui.add(
-        egui::Button::new(RichText::new(text).size(11.5).strong().color(c::PRIMARY)).frame(false),
+        egui::Button::new(
+            RichText::new(text)
+                .font(crate::theme::body(11.5))
+                .strong()
+                .color(c::PRIMARY),
+        )
+        .frame(false),
     )
     .on_hover_cursor(CursorIcon::PointingHand)
 }
@@ -1879,10 +1929,15 @@ fn chip(ui: &mut egui::Ui, text: &str, on: bool) -> egui::Response {
         (Color32::TRANSPARENT, c::ON_SURFACE_VARIANT)
     };
     ui.add(
-        egui::Button::new(RichText::new(text).size(12.0).strong().color(fg))
-            .fill(fill)
-            .stroke(Stroke::NONE)
-            .corner_radius(7.0),
+        egui::Button::new(
+            RichText::new(text)
+                .font(crate::theme::body(12.0))
+                .strong()
+                .color(fg),
+        )
+        .fill(fill)
+        .stroke(Stroke::NONE)
+        .corner_radius(7.0),
     )
     .on_hover_cursor(CursorIcon::PointingHand)
 }
@@ -1923,14 +1978,14 @@ fn stat_card(ui: &mut egui::Ui, w: f32, label: &str, value: String, accent: Colo
                 ui.painter().circle_filled(r.center(), 4.0, accent);
                 ui.label(
                     RichText::new(label)
-                        .size(10.0)
+                        .font(crate::theme::body(10.0))
                         .strong()
                         .color(c::ON_SURFACE_VARIANT),
                 );
             });
             ui.label(
                 RichText::new(value)
-                    .size(26.0)
+                    .font(crate::theme::body(26.0))
                     .family(crate::theme::display_family())
                     .color(c::ON_SURFACE),
             );
@@ -1943,7 +1998,12 @@ fn pill(ui: &mut egui::Ui, text: String, bg: Color32, fg: Color32) {
         .corner_radius(20.0)
         .inner_margin(Margin::symmetric(9, 4))
         .show(ui, |ui| {
-            ui.label(RichText::new(text).size(9.5).strong().color(fg));
+            ui.label(
+                RichText::new(text)
+                    .font(crate::theme::body(9.5))
+                    .strong()
+                    .color(fg),
+            );
         });
 }
 
