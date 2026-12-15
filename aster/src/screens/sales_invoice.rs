@@ -452,6 +452,9 @@ fn indian_date_to_iso(date_text: &str) -> Result<String, String> {
 
 /// Eased 0..1 progress since `start`; keeps repainting until it finishes.
 fn progress(ctx: &egui::Context, start: f64, duration: f64) -> f32 {
+    if crate::theme::motion::reduced_motion(ctx) {
+        return 1.0;
+    }
     let t = ((ctx.input(|i| i.time) - start) / duration).clamp(0.0, 1.0) as f32;
     if t < 1.0 {
         ctx.request_repaint();
@@ -536,7 +539,7 @@ fn button(
     let hover = ui.ctx().animate_bool_with_time(
         response.id.with("hover"),
         enabled && response.hovered(),
-        0.14,
+        crate::theme::anim(ui.ctx()),
     );
 
     let (mut fill, text, stroke) = match kind {
@@ -884,7 +887,7 @@ fn suggestions(
                                 let glow = ui.ctx().animate_bool_with_time(
                                     id.with(("row", index)),
                                     active,
-                                    0.10,
+                                    crate::theme::anim(ui.ctx()),
                                 );
                                 let painter = ui.painter();
 
@@ -1537,7 +1540,7 @@ fn show_items(ui: &mut egui::Ui, app: &mut AsterApp, state: &mut SalesState) {
         let glow = ui.ctx().animate_bool_with_time(
             Id::unique(("sales_row_hover", line.product_id)),
             hovered,
-            0.12,
+            crate::theme::anim(ui.ctx()),
         );
         let background = mix(
             mix(c::SURFACE, c::SURFACE_LOW, glow),
@@ -1995,7 +1998,11 @@ fn show_dock(ui: &mut egui::Ui, app: &mut AsterApp, state: &mut SalesState) {
             let target = state.total();
             let shown =
                 ui.ctx()
-                    .animate_value_with_time(Id::unique("sales_total_anim"), target as f32, 0.25);
+                    .animate_value_with_time(
+                        Id::unique("sales_total_anim"),
+                        target as f32,
+                        crate::theme::anim(ui.ctx()),
+                    );
             let value = if (shown - target as f32).abs() < 0.01 {
                 target
             } else {

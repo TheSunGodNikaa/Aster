@@ -46,26 +46,12 @@ type Ymd = (i32, i32, i32);
 
 fn days_from_civil(date: Ymd) -> i64 {
     let (year, month, day) = date;
-    let y = year as i64 - if month <= 2 { 1 } else { 0 };
-    let era = (if y >= 0 { y } else { y - 399 }) / 400;
-    let yoe = y - era * 400;
-    let mp = (month as i64 + 9) % 12;
-    let doy = (153 * mp + 2) / 5 + day as i64 - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe - 719_468
+    crate::date::days_from_civil(year.into(), month.into(), day.into())
 }
 
 fn civil_from_days(days: i64) -> Ymd {
-    let z = days + 719_468;
-    let era = (if z >= 0 { z } else { z - 146_096 }) / 146_097;
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    ((y + if m <= 2 { 1 } else { 0 }) as i32, m as i32, d as i32)
+    let (year, month, day) = crate::date::civil_from_days(days);
+    (year, month as i32, day as i32)
 }
 
 fn add_days(date: Ymd, delta: i64) -> Ymd {
@@ -74,7 +60,7 @@ fn add_days(date: Ymd, delta: i64) -> Ymd {
 
 /// 0 = Monday … 6 = Sunday.
 fn weekday_mon0(date: Ymd) -> usize {
-    (days_from_civil(date) + 3).rem_euclid(7) as usize
+    crate::date::weekday_monday_first(date.0, date.1 as u32, date.2 as u32)
 }
 
 fn fy_of(date: Ymd) -> i32 {

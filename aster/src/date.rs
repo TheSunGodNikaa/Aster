@@ -157,7 +157,7 @@ pub(crate) fn local_date() -> (i32, u32, u32) {
     civil_from_days(days as i64)
 }
 
-fn civil_from_days(days_since_epoch: i64) -> (i32, u32, u32) {
+pub(crate) fn civil_from_days(days_since_epoch: i64) -> (i32, u32, u32) {
     let z = days_since_epoch + 719_468;
     let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
     let day_of_era = z - era * 146_097;
