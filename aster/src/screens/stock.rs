@@ -1724,9 +1724,11 @@ fn clickable(ui: &mut Ui, card: Response, salt: &str) -> Response {
         .interact(card.rect, Id::unique(salt), Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand)
         .on_hover_text("Show these in the stock register");
-    let t = ui
-        .ctx()
-        .animate_bool_with_time(response.id.with("hover"), response.hovered(), 0.15);
+    let t = ui.ctx().animate_bool_with_time(
+        response.id.with("hover"),
+        response.hovered(),
+        crate::theme::anim(ui.ctx()),
+    );
     if t > 0.0 {
         ui.painter().rect_stroke(
             card.rect,
@@ -1793,9 +1795,11 @@ fn action(ui: &mut Ui, label: &str, icon: Option<Icon>, kind: Kind) -> Response 
     };
     let width = (text_w + icon_w + 28.0).max(height);
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
-    let t = ui
-        .ctx()
-        .animate_bool_with_time(response.id.with("hover"), response.hovered(), 0.14);
+    let t = ui.ctx().animate_bool_with_time(
+        response.id.with("hover"),
+        response.hovered(),
+        crate::theme::anim(ui.ctx()),
+    );
 
     let dark = c::PRIMARY_DEEP;
     let (fill, border, fg) = match kind {

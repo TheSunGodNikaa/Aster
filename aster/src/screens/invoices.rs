@@ -278,6 +278,12 @@ fn tween_money(
     now: f64,
     first_start: f64,
 ) -> i64 {
+    if crate::theme::motion::reduced_motion(ctx) {
+        ctx.data_mut(|d| {
+            d.insert_temp(Id::unique(("inv_tween", epoch, key)), (target, target, now))
+        });
+        return target;
+    }
     let id = Id::unique(("inv_tween", epoch, key));
     let (mut from, mut to, mut start): (i64, i64, f64) =
         ctx.data(|d| d.get_temp(id))
@@ -864,7 +870,11 @@ fn top_customers_card(ui: &mut Ui, state: &mut State, scoped: &[Invoice], grow: 
 
             // Bars ease towards new values and grow in with a small stagger.
             let target = *amount as f32 / max as f32;
-            let eased = ctx.animate_value_with_time(Id::unique(("inv_topbar", name)), target, 0.3);
+            let eased = ctx.animate_value_with_time(
+                Id::unique(("inv_topbar", name)),
+                target,
+                crate::theme::anim(&ctx),
+            );
             let stagger = ease_out((grow * 1.5 - rank as f32 * 0.14).clamp(0.0, 1.0));
             let (rect, _) =
                 ui.allocate_exact_size(Vec2::new(ui.available_width(), 8.0), Sense::hover());
@@ -982,10 +992,16 @@ fn monthly_card(ui: &mut Ui, year: i32, scoped: &[Invoice], grow: f32) {
         let last: usize = ctx.data(|d| d.get_temp(last_id)).unwrap_or(0);
         let target_idx = hovered.unwrap_or(last);
         ctx.data_mut(|d| d.insert_temp(last_id, target_idx));
-        let band_x =
-            ctx.animate_value_with_time(Id::unique("inv_month_band_x"), target_idx as f32, 0.12);
-        let band_a =
-            ctx.animate_bool_with_time(Id::unique("inv_month_band_a"), hovered.is_some(), 0.12);
+        let band_x = ctx.animate_value_with_time(
+            Id::unique("inv_month_band_x"),
+            target_idx as f32,
+            crate::theme::anim(&ctx),
+        );
+        let band_a = ctx.animate_bool_with_time(
+            Id::unique("inv_month_band_a"),
+            hovered.is_some(),
+            crate::theme::anim(&ctx),
+        );
         if band_a > 0.01 {
             let cx = plot.left() + group_w * (band_x + 0.5);
             painter.rect_filled(
@@ -1231,7 +1247,11 @@ fn register_card(
                     .filter(|i| matches_filter(i, filter))
                     .count();
                 let selected = state.filter == filter;
-                let t = ctx.animate_bool_with_time(Id::unique(("inv_chip", label)), selected, 0.15);
+                let t = ctx.animate_bool_with_time(
+                    Id::unique(("inv_chip", label)),
+                    selected,
+                    crate::theme::anim(&ctx),
+                );
                 let button = egui::Button::new(
                     RichText::new(format!("{label}   {n}"))
                         .font(crate::theme::body(13.0))
@@ -1395,7 +1415,7 @@ fn register_card(
                             let hot = ctx.animate_bool_with_time(
                                 Id::unique(("inv_row_hover", invoice.id)),
                                 hovering,
-                                0.12,
+                                crate::theme::anim(&ctx),
                             );
                             let base = if idx % 2 == 0 {
                                 c::SURFACE
@@ -1802,7 +1822,7 @@ fn payment_window(
                     let t = ui.ctx().animate_bool_with_time(
                         Id::unique(("inv_mode_chip", i)),
                         selected,
-                        0.15,
+                        crate::theme::anim(ui.ctx()),
                     );
                     let button = egui::Button::new(
                         RichText::new(*mode)
@@ -2197,7 +2217,7 @@ fn donut(ui: &mut Ui, rect: Rect, resp: &Response, segs: &[Seg], count: usize, g
             let extra = ctx.animate_value_with_time(
                 Id::unique(("inv_donut_seg", i)),
                 if hovered == Some(i) { 5.0 } else { 0.0 },
-                0.12,
+                crate::theme::anim(&ctx),
             );
             if seg.value > 0.0 && sweep > 0.001 {
                 let a0 = start + gap / 2.0;

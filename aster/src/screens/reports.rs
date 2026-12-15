@@ -398,6 +398,9 @@ fn ease(t: f32) -> f32 {
 
 /// Eased 0..1 since `start`, repainting until finished.
 fn progress(ui: &egui::Ui, start: f64, duration: f64) -> f32 {
+    if crate::theme::motion::reduced_motion(ui.ctx()) {
+        return 1.0;
+    }
     let t = ((ui.input(|i| i.time) - start) / duration).clamp(0.0, 1.0) as f32;
     if t < 1.0 {
         ui.ctx().request_repaint();
