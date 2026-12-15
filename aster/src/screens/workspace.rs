@@ -60,7 +60,7 @@ const NAV: &[(&str, &[(WorkspacePage, &str)])] = &[
             (WorkspacePage::Company, "Company settings"),
             (WorkspacePage::Customers, "Customers"),
             (WorkspacePage::Suppliers, "Suppliers"),
-            (WorkspacePage::Products, "Products / Medicines"),
+            (WorkspacePage::Products, "Products and medicines"),
         ],
     ),
     (
@@ -842,7 +842,7 @@ impl AsterApp {
                             );
                             ui.label(
                                 RichText::new("Billing")
-                                    .size(9.0)
+                                    .font(crate::theme::body(9.0))
                                     .strong()
                                     .color(c::OUTLINE),
                             );
@@ -885,7 +885,9 @@ impl AsterApp {
                         ui.add_space(6.0);
 
                         let menu = ui.menu_button(
-                            RichText::new("   ").size(22.0).color(Color32::TRANSPARENT),
+                            RichText::new("   ")
+                                .font(crate::theme::body(22.0))
+                                .color(Color32::TRANSPARENT),
                             |ui| {
                                 ui.set_min_width(248.0);
                                 ui.spacing_mut().item_spacing.y = 4.0;
@@ -1064,7 +1066,7 @@ impl AsterApp {
                         } else {
                             "Database unavailable"
                         })
-                        .size(12.0)
+                        .font(crate::theme::body(12.0))
                         .color(c::ON_SURFACE_VARIANT),
                     );
                     ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
@@ -1076,7 +1078,7 @@ impl AsterApp {
                                 self.selected_year + 1,
                                 self.date_text
                             ))
-                            .size(12.0)
+                            .font(crate::theme::body(12.0))
                             .color(c::ON_SURFACE_VARIANT),
                         );
                     });
@@ -1125,7 +1127,7 @@ impl AsterApp {
                         ui.add_space(22.0);
                         ui.label(
                             RichText::new("NAVIGATION")
-                                .size(11.0)
+                                .font(crate::theme::body(11.0))
                                 .strong()
                                 .color(c::OUTLINE),
                         );
@@ -1561,7 +1563,12 @@ fn nav_group(ui: &mut egui::Ui, label: &str, collapsed: bool) {
         ui.add_space(14.0);
         ui.horizontal(|ui| {
             ui.add_space(22.0);
-            ui.label(RichText::new(label).size(10.5).strong().color(c::OUTLINE));
+            ui.label(
+                RichText::new(label)
+                    .font(crate::theme::body(10.5))
+                    .strong()
+                    .color(c::OUTLINE),
+            );
         });
         ui.add_space(4.0);
     }
@@ -1659,14 +1666,14 @@ fn draw_icon(ui: &mut egui::Ui, center: Pos2, icon: NavIcon, color: Color32) {
 fn page_header(ui: &mut egui::Ui, eyebrow: &str, title: &str, subtitle: &str) {
     ui.label(
         RichText::new(eyebrow)
-            .size(11.0)
+            .font(crate::theme::body(11.0))
             .family(crate::theme::label_family())
             .color(c::PRIMARY),
     );
     ui.add_space(4.0);
     ui.label(
         RichText::new(title)
-            .size(26.0)
+            .font(crate::theme::body(26.0))
             .family(crate::theme::display_family())
             .color(c::ON_SURFACE),
     );
@@ -1674,7 +1681,7 @@ fn page_header(ui: &mut egui::Ui, eyebrow: &str, title: &str, subtitle: &str) {
         ui.add_space(2.0);
         ui.label(
             RichText::new(subtitle)
-                .size(12.5)
+                .font(crate::theme::body(12.5))
                 .color(c::ON_SURFACE_VARIANT),
         );
     }
@@ -1701,7 +1708,12 @@ fn pill(ui: &mut egui::Ui, text: &str, fg: Color32, bg: Color32) {
         .corner_radius(20.0)
         .inner_margin(Margin::symmetric(9, 3))
         .show(ui, |ui| {
-            ui.label(RichText::new(text).size(11.0).strong().color(fg));
+            ui.label(
+                RichText::new(text)
+                    .font(crate::theme::body(11.0))
+                    .strong()
+                    .color(fg),
+            );
         });
 }
 
@@ -1959,14 +1971,23 @@ fn text_field(
         ui.spacing_mut().item_spacing.x = 3.0;
         ui.label(
             RichText::new(field.label)
-                .size(12.0)
+                .font(crate::theme::body(12.0))
                 .strong()
                 .color(c::ON_SURFACE_VARIANT),
         );
         if field.required {
-            ui.label(RichText::new("*").size(12.0).strong().color(c::ERROR));
+            ui.label(
+                RichText::new("*")
+                    .font(crate::theme::body(12.0))
+                    .strong()
+                    .color(c::ERROR),
+            );
         } else {
-            ui.label(RichText::new("(optional)").size(11.0).color(c::OUTLINE));
+            ui.label(
+                RichText::new("(optional)")
+                    .font(crate::theme::body(11.0))
+                    .color(c::OUTLINE),
+            );
         }
     });
     ui.add_space(3.0);
@@ -2039,7 +2060,11 @@ fn text_field(
         ui.vertical(|ui| {
             ui.set_opacity(t);
             ui.add_space(3.0 * t);
-            ui.label(RichText::new(message).size(12.0).color(c::ERROR));
+            ui.label(
+                RichText::new(message)
+                    .font(crate::theme::body(12.0))
+                    .color(c::ERROR),
+            );
         });
     }
     ui.add_space(10.0);
@@ -2061,14 +2086,14 @@ fn section_card(
             ui.set_width(ui.available_width());
             ui.label(
                 RichText::new(title)
-                    .size(16.5)
+                    .font(crate::theme::body(16.5))
                     .strong()
                     .color(c::ON_SURFACE),
             );
             ui.add_space(2.0);
             ui.label(
                 RichText::new(subtitle)
-                    .size(12.5)
+                    .font(crate::theme::body(12.5))
                     .color(c::ON_SURFACE_VARIANT),
             );
             ui.add_space(10.0);
@@ -2080,11 +2105,15 @@ fn section_card(
 
 fn readonly_row(ui: &mut egui::Ui, label: &str, value: &str) {
     ui.horizontal(|ui| {
-        ui.label(RichText::new(label).size(12.5).color(c::ON_SURFACE_VARIANT));
+        ui.label(
+            RichText::new(label)
+                .font(crate::theme::body(12.5))
+                .color(c::ON_SURFACE_VARIANT),
+        );
         ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
             ui.label(
                 RichText::new(value)
-                    .size(13.0)
+                    .font(crate::theme::body(13.0))
                     .strong()
                     .color(c::ON_SURFACE),
             );
@@ -2110,11 +2139,16 @@ fn strength_meter(ui: &mut egui::Ui, password: &str) {
     ui.horizontal(|ui| {
         ui.label(
             RichText::new("Password strength")
-                .size(12.0)
+                .font(crate::theme::body(12.0))
                 .color(c::ON_SURFACE_VARIANT),
         );
         ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-            ui.label(RichText::new(label).size(12.0).strong().color(color));
+            ui.label(
+                RichText::new(label)
+                    .font(crate::theme::body(12.0))
+                    .strong()
+                    .color(color),
+            );
         });
     });
     ui.add_space(4.0);
@@ -2177,7 +2211,7 @@ fn strength_meter(ui: &mut egui::Ui, password: &str) {
             }
             ui.label(
                 RichText::new(*text)
-                    .size(12.5)
+                    .font(crate::theme::body(12.5))
                     .color(mix(c::OUTLINE, c::SUCCESS_TEXT, t)),
             );
         });
@@ -2230,11 +2264,14 @@ fn show_user_preferences(ui: &mut egui::Ui, app: &mut AsterApp) {
                                     app.display_name.clone()
                                 };
                                 ui.label(
-                                    RichText::new(name).size(16.0).strong().color(c::ON_SURFACE),
+                                    RichText::new(name)
+                                        .font(crate::theme::body(16.0))
+                                        .strong()
+                                        .color(c::ON_SURFACE),
                                 );
                                 ui.label(
                                     RichText::new(format!("@{}", app.current_user))
-                                        .size(12.5)
+                                        .font(crate::theme::body(12.5))
                                         .color(c::ON_SURFACE_VARIANT),
                                 );
                                 ui.add_space(4.0);
@@ -2322,7 +2359,7 @@ fn show_user_preferences(ui: &mut egui::Ui, app: &mut AsterApp) {
                                     );
                                     ui.label(
                                         RichText::new("Unsaved changes")
-                                            .size(12.0)
+                                            .font(crate::theme::body(12.0))
                                             .color(c::WARNING_TEXT.gamma_multiply(dirty_t)),
                                     );
                                 }
@@ -2509,13 +2546,13 @@ fn toggle_row(ui: &mut egui::Ui, title: &str, description: &str, value: &mut boo
         ui.vertical(|ui| {
             ui.label(
                 RichText::new(title)
-                    .size(13.5)
+                    .font(crate::theme::body(13.5))
                     .strong()
                     .color(c::ON_SURFACE),
             );
             ui.label(
                 RichText::new(description)
-                    .size(12.0)
+                    .font(crate::theme::body(12.0))
                     .color(c::ON_SURFACE_VARIANT),
             );
         });
@@ -2542,14 +2579,14 @@ fn show_module_intro(ui: &mut egui::Ui, page: WorkspacePage) {
             ui.add_space(14.0);
             ui.label(
                 RichText::new(format!("{} workspace", page.title()))
-                    .size(19.0)
+                    .font(crate::theme::body(19.0))
                     .strong()
                     .color(c::ON_SURFACE),
             );
             ui.add_space(6.0);
             ui.label(
                 RichText::new("This screen is being prepared for a later implementation phase.")
-                    .size(13.5)
+                    .font(crate::theme::body(13.5))
                     .color(c::ON_SURFACE_VARIANT),
             );
         });

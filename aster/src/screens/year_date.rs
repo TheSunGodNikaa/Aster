@@ -431,13 +431,13 @@ impl AsterApp {
             ui.spacing_mut().item_spacing.x = 6.0;
             ui.label(
                 RichText::new("ASTER")
-                    .size(20.0)
+                    .font(crate::theme::body(20.0))
                     .family(crate::theme::heading_family())
                     .color(c::PRIMARY),
             );
             ui.label(
                 RichText::new("BILLING")
-                    .size(10.5)
+                    .font(crate::theme::body(10.5))
                     .strong()
                     .color(c::OUTLINE),
             );
@@ -445,14 +445,14 @@ impl AsterApp {
         ui.add_space(18.0);
         ui.label(
             RichText::new("Set your working period")
-                .size(22.0)
+                .font(crate::theme::body(22.0))
                 .strong()
                 .color(c::ON_SURFACE),
         );
         ui.add_space(3.0);
         ui.label(
             RichText::new("Choose the financial year and the date you are billing for.")
-                .size(13.0)
+                .font(crate::theme::body(13.0))
                 .color(c::ON_SURFACE_VARIANT),
         );
         ui.add_space(18.0);
@@ -460,7 +460,7 @@ impl AsterApp {
         // ---- financial year list
         ui.label(
             RichText::new("FINANCIAL YEAR")
-                .size(10.5)
+                .font(crate::theme::body(10.5))
                 .strong()
                 .color(c::OUTLINE),
         );
@@ -549,7 +549,7 @@ impl AsterApp {
                         RichText::new(
                             "A backup will be created and its original data folder archived.",
                         )
-                        .size(12.0)
+                        .font(crate::theme::body(12.0))
                         .color(c::ON_SURFACE_VARIANT),
                     );
 
@@ -634,7 +634,7 @@ impl AsterApp {
         ui.add_space(12.0);
         ui.label(
             RichText::new("WORKING DATE")
-                .size(10.5)
+                .font(crate::theme::body(10.5))
                 .strong()
                 .color(c::OUTLINE),
         );
@@ -703,12 +703,16 @@ impl AsterApp {
         ui.add_space(5.0);
         match problem {
             Some(text) => {
-                ui.label(RichText::new(text).size(12.0).color(c::ERROR));
+                ui.label(
+                    RichText::new(text)
+                        .font(crate::theme::body(12.0))
+                        .color(c::ERROR),
+                );
             }
             None => {
                 ui.label(
                     RichText::new("Financial year runs from 1 April to 31 March.")
-                        .size(12.0)
+                        .font(crate::theme::body(12.0))
                         .color(c::OUTLINE),
                 );
             }
@@ -1099,10 +1103,14 @@ fn fy_row(
 fn fy_delete_button(ui: &mut egui::Ui) -> egui::Response {
     ui.add_sized(
         [28.0, 30.0],
-        egui::Button::new(RichText::new("×").size(20.0).color(c::ERROR))
-            .fill(c::ERROR_CONTAINER)
-            .stroke(Stroke::new(1.0_f32, c::OUTLINE_VARIANT))
-            .corner_radius(8.0),
+        egui::Button::new(
+            RichText::new("×")
+                .font(crate::theme::body(20.0))
+                .color(c::ERROR),
+        )
+        .fill(c::ERROR_CONTAINER)
+        .stroke(Stroke::new(1.0_f32, c::OUTLINE_VARIANT))
+        .corner_radius(8.0),
     )
     .on_hover_text("Delete financial year")
 }

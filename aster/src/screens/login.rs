@@ -246,7 +246,7 @@ impl AsterApp {
                     ui.add_space(22.0);
                     ui.label(
                         RichText::new("Welcome back")
-                            .size(26.0)
+                            .font(crate::theme::body(26.0))
                             .family(crate::theme::display_family())
                             .color(c::ON_SURFACE),
                     );
@@ -255,11 +255,15 @@ impl AsterApp {
                         ui.spacing_mut().item_spacing.x = 8.0;
                         ui.label(
                             RichText::new("Signing in to")
-                                .size(13.5)
+                                .font(crate::theme::body(13.5))
                                 .color(c::ON_SURFACE_VARIANT),
                         );
                         year_pill(ui, self.selected_year);
-                        ui.label(RichText::new(&self.date_text).size(13.0).color(c::OUTLINE));
+                        ui.label(
+                            RichText::new(&self.date_text)
+                                .font(crate::theme::body(13.0))
+                                .color(c::OUTLINE),
+                        );
                     });
                     ui.add_space(22.0);
 
@@ -382,7 +386,7 @@ impl AsterApp {
                                         ui.spacing_mut().item_spacing.y = 2.0;
                                         ui.label(
                                             RichText::new("SUGGESTED USERS")
-                                                .size(10.0)
+                                                .font(crate::theme::body(10.0))
                                                 .strong()
                                                 .color(c::OUTLINE),
                                         );
@@ -439,7 +443,7 @@ impl AsterApp {
                                 ui.spacing_mut().item_spacing.y = 1.0;
                                 ui.label(
                                     RichText::new("Remember my password on this PC")
-                                        .size(13.0)
+                                        .font(crate::theme::body(13.0))
                                         .color(c::ON_SURFACE),
                                 );
                                 let (note, note_color) = if ls.cred_note.is_empty() {
@@ -452,7 +456,11 @@ impl AsterApp {
                                 } else {
                                     (ls.cred_note.clone(), c::SUCCESS)
                                 };
-                                ui.label(RichText::new(note).size(11.5).color(note_color));
+                                ui.label(
+                                    RichText::new(note)
+                                        .font(crate::theme::body(11.5))
+                                        .color(note_color),
+                                );
                             });
                         });
                     } else {
@@ -672,14 +680,14 @@ impl AsterApp {
                 };
                 ui.label(
                     RichText::new(title)
-                        .size(26.0)
+                        .font(crate::theme::body(26.0))
                         .family(crate::theme::display_family())
                         .color(c::ON_SURFACE),
                 );
                 ui.add_space(6.0);
                 ui.label(
                     RichText::new(subtitle)
-                        .size(13.5)
+                        .font(crate::theme::body(13.5))
                         .color(c::ON_SURFACE_VARIANT),
                 );
                 ui.add_space(22.0);
@@ -716,7 +724,7 @@ impl AsterApp {
                     if ls.needs_auth {
                         ui.label(
                             RichText::new(format!("Approved by {}", ls.auth_user))
-                                .size(12.5)
+                                .font(crate::theme::body(12.5))
                                 .color(c::SUCCESS),
                         );
                         ui.add_space(10.0);
@@ -777,7 +785,7 @@ impl AsterApp {
                             } else {
                                 "Passwords do not match yet"
                             })
-                            .size(12.0)
+                            .font(crate::theme::body(12.0))
                             .color(if matches {
                                 c::SUCCESS
                             } else {
@@ -944,13 +952,13 @@ fn brand(ui: &mut egui::Ui, logo: Option<&egui::TextureHandle>) {
         }
         ui.label(
             RichText::new("ASTER")
-                .size(20.0)
+                .font(crate::theme::body(20.0))
                 .family(crate::theme::heading_family())
                 .color(c::PRIMARY),
         );
         ui.label(
             RichText::new("BILLING")
-                .size(10.5)
+                .font(crate::theme::body(10.5))
                 .strong()
                 .color(c::OUTLINE),
         );
@@ -1013,7 +1021,7 @@ fn year_pill(ui: &mut egui::Ui, year: i32) {
         .show(ui, |ui| {
             ui.label(
                 RichText::new(format!("FY {} – {}", year, year + 1))
-                    .size(12.0)
+                    .font(crate::theme::body(12.0))
                     .strong()
                     .color(c::PRIMARY),
             );
@@ -1023,7 +1031,7 @@ fn year_pill(ui: &mut egui::Ui, year: i32) {
 fn field_label(ui: &mut egui::Ui, label: &str) {
     ui.label(
         RichText::new(label)
-            .size(11.0)
+            .font(crate::theme::body(11.0))
             .family(crate::theme::label_family())
             .color(c::ON_SURFACE_VARIANT),
     );
@@ -1051,7 +1059,11 @@ fn error_banner(ui: &mut egui::Ui, message: &str, t: f32) {
                         FontId::proportional(9.0),
                         c::SURFACE,
                     );
-                    ui.label(RichText::new(message).size(12.5).color(c::ERROR));
+                    ui.label(
+                        RichText::new(message)
+                            .font(crate::theme::body(12.5))
+                            .color(c::ERROR),
+                    );
                 });
             });
     });
@@ -1208,7 +1220,11 @@ fn strength_bar(ui: &mut egui::Ui, password: &str) {
         );
     }
     ui.add_space(4.0);
-    ui.label(RichText::new(label).size(12.0).color(color));
+    ui.label(
+        RichText::new(label)
+            .font(crate::theme::body(12.0))
+            .color(color),
+    );
 }
 
 fn suggestion_row(ui: &mut egui::Ui, name: &str, query: &str, highlighted: bool) -> egui::Response {
