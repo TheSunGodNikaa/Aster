@@ -1264,7 +1264,7 @@ fn stock_row(ui: &mut Ui, row: &StockRow, today: i64, w: &[f32; 6]) {
     cell(ui, w[5], 58.0, Align::Max, |ui| {
         ui.label(
             RichText::new(format_paise(row.stock_value))
-                .font(crate::theme::body(14.0))
+                .font(crate::theme::mono(14.0))
                 .strong()
                 .color(c::ON_SURFACE),
         );

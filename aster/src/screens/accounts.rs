@@ -1348,19 +1348,19 @@ fn draw_documents(ui: &mut Ui, app: &AsterApp, state: &mut State, account: &Acco
                         let due = (total - received).max(0);
                         ui.label(
                             RichText::new(format!("Due {}", format_paise(due)))
-                                .font(crate::theme::body(13.0))
+                                .font(crate::theme::mono(13.0))
                                 .strong()
                                 .color(if due > 0 { c::WARNING } else { c::SUCCESS_TEXT }),
                         );
                         ui.label(
                             RichText::new(format!("Received {}  ·", format_paise(received)))
-                                .font(crate::theme::body(13.0))
+                                .font(crate::theme::mono(13.0))
                                 .color(c::SUCCESS_TEXT),
                         );
                     }
                     ui.label(
                         RichText::new(format!("Total {}  ·", format_paise(total)))
-                            .font(crate::theme::body(13.0))
+                            .font(crate::theme::mono(13.0))
                             .strong()
                             .color(c::ON_SURFACE),
                     );
@@ -1381,7 +1381,7 @@ fn document_row(ui: &mut Ui, doc: &Document, customers: bool, w: &[f32]) {
     cell(ui, w[0], 40.0, Align::Min, |ui| {
         ui.label(
             RichText::new(&doc.number)
-                .font(crate::theme::body(14.0))
+                .font(crate::theme::mono(14.0))
                 .strong()
                 .color(c::ON_SURFACE),
         );
@@ -1414,14 +1414,14 @@ fn document_row(ui: &mut Ui, doc: &Document, customers: bool, w: &[f32]) {
         cell(ui, w[4], 40.0, Align::Max, |ui| {
             ui.label(
                 RichText::new(format_paise(doc.total))
-                    .font(crate::theme::body(14.0))
+                    .font(crate::theme::mono(14.0))
                     .color(c::ON_SURFACE),
             );
         });
         cell(ui, w[5], 40.0, Align::Max, |ui| {
             ui.label(
                 RichText::new(format_paise(doc.received))
-                    .font(crate::theme::body(14.0))
+                    .font(crate::theme::mono(14.0))
                     .color(c::SUCCESS_TEXT),
             );
         });
@@ -1429,7 +1429,7 @@ fn document_row(ui: &mut Ui, doc: &Document, customers: bool, w: &[f32]) {
             let due = doc.due();
             ui.label(
                 RichText::new(format_paise(due))
-                    .font(crate::theme::body(14.0))
+                    .font(crate::theme::mono(14.0))
                     .strong()
                     .color(if due > 0 {
                         c::WARNING

@@ -972,6 +972,7 @@ fn invoice_card(ui: &mut egui::Ui, s: &mut State, app: &AsterApp, w: f32, _now: 
                     egui::TextEdit::singleline(&mut s.supplier_invoice_no)
                         .id(Id::unique("pe_inv_no"))
                         .hint_text("As printed on invoice")
+                        .font(crate::theme::mono(13.0))
                         .margin(Margin::symmetric(10, 7))
                         .desired_width(widths[1]),
                 );
