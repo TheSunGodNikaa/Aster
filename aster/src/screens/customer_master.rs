@@ -1155,23 +1155,7 @@ fn button(ui: &mut egui::Ui, label: &str, kind: Kind) -> egui::Response {
 }
 
 fn chip(ui: &mut egui::Ui, text: &str, on: bool) -> egui::Response {
-    let (fill, fg) = if on {
-        (c::SURFACE, c::PRIMARY)
-    } else {
-        (Color32::TRANSPARENT, c::ON_SURFACE_VARIANT)
-    };
-    ui.add(
-        egui::Button::new(
-            RichText::new(text)
-                .font(crate::theme::body(12.0))
-                .strong()
-                .color(fg),
-        )
-        .fill(fill)
-        .stroke(Stroke::NONE)
-        .corner_radius(7.0),
-    )
-    .on_hover_cursor(CursorIcon::PointingHand)
+    crate::widgets::chip(ui, text, on)
 }
 
 // ───────────────────────────── Small pieces ─────────────────────────────
