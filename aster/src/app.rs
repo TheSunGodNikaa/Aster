@@ -165,31 +165,21 @@ impl AsterApp {
 
     pub(crate) fn set_stage(&mut self, stage: Stage, ctx: &egui::Context) {
         self.stage = stage;
-        match self.stage {
-            Stage::SelectYearAndDate => {
-                self.resize_small(ctx, "ASTER · Financial Year and Date", [800.0, 500.0])
-            }
-            Stage::FirstRunSetup => {
-                self.resize_small(ctx, "ASTER · Administrator Setup", [520.0, 640.0])
-            }
-            Stage::Login => self.resize_small(ctx, "ASTER · Sign In", [520.0, 560.0]),
+        let title = match self.stage {
+            Stage::SelectYearAndDate => "ASTER · Financial Year and Date",
+            Stage::FirstRunSetup => "ASTER · Administrator Setup",
+            Stage::Login => "ASTER · Sign In",
             Stage::Main => {
                 let now = ctx.input(|i| i.time);
-                ctx.data_mut(|d| {
-                    d.insert_temp(Id::unique("aster_main_entered_at"), now);
-                });
-                ctx.send_viewport_cmd(egui::ViewportCommand::Title(
-                    "ASTER Billing · Workspace".into(),
-                ));
-                ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(egui::Vec2::new(
-                    MAIN_MIN_SIZE[0],
-                    MAIN_MIN_SIZE[1],
-                )));
-                ctx.send_viewport_cmd(egui::ViewportCommand::Resizable(true));
-                ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
+                ctx.data_mut(|d| d.insert_temp(Id::unique("aster_main_entered_at"), now));
+                "ASTER Billing · Workspace"
             }
-            Stage::Error(_) => self.resize_small(ctx, "ASTER · Startup Error", [540.0, 300.0]),
-        }
+            Stage::Error(_) => {
+                self.resize_small(ctx, "ASTER · Startup Error", [540.0, 300.0]);
+                return;
+            }
+        };
+        ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.into()));
     }
 
     fn resize_small(&mut self, ctx: &egui::Context, title: &str, size: [f32; 2]) {

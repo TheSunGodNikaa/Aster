@@ -5,7 +5,7 @@ use eframe::egui::{
     Vec2,
 };
 
-use crate::app::{AsterApp, MAIN_MIN_SIZE};
+use crate::app::AsterApp;
 use crate::theme::color as c;
 
 const HEADER_HEIGHT: f32 = 56.0;
@@ -148,7 +148,17 @@ fn notification_accent(event_type: &str) -> Color32 {
     }
 }
 
-/// Screen a notification opens when its row is clicked.
+/// Sign-in wallpaper and logo used by the workspace entrance fade.
+fn paint_enter_backdrop(ui: &egui::Ui, app: &AsterApp) {
+    ui.painter()
+        .rect_filled(ui.max_rect(), 0.0, c::SURFACE_SUBTLE);
+    super::paint_wallpaper(ui, app);
+    if let Some(logo) = &app.logo {
+        let rect = egui::Rect::from_center_size(ui.max_rect().center(), egui::Vec2::splat(72.0));
+        egui::Image::new(logo).paint_at(ui, rect);
+    }
+}
+
 fn notification_target(event_type: &str) -> Option<WorkspacePage> {
     let kind = event_type.to_ascii_lowercase();
     if kind.contains("sale") || kind.contains("invoice") {
@@ -706,29 +716,8 @@ impl AsterApp {
     pub(crate) fn show_main(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
 
-        // Login -> workspace: the window is maximised by the OS, which takes a
-        // few frames. Keep showing the sign-in backdrop (wallpaper) until it has
-        // reached workspace size (never longer than 0.8 s), then fade the
-        // workspace in over that same backdrop, so nothing flashes or squishes.
-        let entered_id = Id::unique("aster_main_entered_at");
-        let ready_id = Id::unique("aster_main_ready_at");
+        let ready_id = Id::unique("aster_main_entered_at");
         let now = ctx.input(|i| i.time);
-        if let Some(entered) = ctx.data(|d| d.get_temp::<f64>(entered_id)) {
-            let at_size = ctx.input(|i| i.viewport().inner_rect).is_some_and(|rect| {
-                rect.width() >= MAIN_MIN_SIZE[0] && rect.height() >= MAIN_MIN_SIZE[1]
-            });
-            if !at_size && now - entered < 0.8 {
-                ui.painter()
-                    .rect_filled(ui.max_rect(), 0.0, c::SURFACE_SUBTLE);
-                super::paint_wallpaper(ui, self);
-                ctx.request_repaint();
-                return;
-            }
-            ctx.data_mut(|d| {
-                d.remove::<f64>(entered_id);
-                d.insert_temp(ready_id, now);
-            });
-        }
         if let Some(ready) = ctx.data(|d| d.get_temp::<f64>(ready_id)) {
             let t = if self.reduced_motion {
                 1.0
@@ -752,7 +741,7 @@ impl AsterApp {
                 cover
                     .painter()
                     .rect_filled(cover.max_rect(), 0.0, c::SURFACE_SUBTLE);
-                super::paint_wallpaper(&cover, self);
+                paint_enter_backdrop(&cover, self);
                 ctx.request_repaint();
             }
         }

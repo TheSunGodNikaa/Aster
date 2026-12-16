@@ -28,10 +28,11 @@ fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("ASTER · Select date and financial year")
-            .with_inner_size([540.0, 360.0])
-            .with_min_inner_size([500.0, 330.0])
+            .with_inner_size(app::MAIN_MIN_SIZE)
+            .with_maximized(true)
+            .with_min_inner_size(app::MAIN_MIN_SIZE)
             .with_icon(app_icon())
-            .with_resizable(false),
+            .with_resizable(true),
         ..Default::default()
     };
 
