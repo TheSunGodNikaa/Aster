@@ -570,6 +570,8 @@ const DARK: Palette = Palette {
 
 pub(crate) fn set_light_theme(ctx: &egui::Context) {
     ctx.set_zoom_factor(1.05);
+    // egui's default is 40 px per wheel notch, which feels slow on long lists.
+    ctx.options_mut(|options| options.input_options.line_scroll_speed = 96.0);
     install_fonts(ctx);
     egui_extras::install_image_loaders(ctx);
     apply(ctx, &LIGHT);

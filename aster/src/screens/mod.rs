@@ -1,4 +1,5 @@
 pub(crate) mod dashboard;
+mod header;
 mod login;
 mod workspace;
 mod year_date;

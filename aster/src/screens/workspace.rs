@@ -132,68 +132,6 @@ fn anim(ctx: &egui::Context) -> f32 {
         .unwrap_or(0.14)
 }
 
-fn notification_bell(ui: &mut egui::Ui, unread: i64) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(38.0, 36.0), Sense::click());
-
-    let background = if response.is_pointer_button_down_on() {
-        crate::theme::color::PRIMARY_CONTAINER
-    } else if response.hovered() {
-        crate::theme::color::BACKGROUND
-    } else {
-        Color32::TRANSPARENT
-    };
-
-    ui.painter().rect_filled(
-        rect,
-        CornerRadius::same(crate::theme::radius::MD),
-        background,
-    );
-
-    let icon_color = if response.hovered() {
-        crate::theme::color::PRIMARY
-    } else {
-        crate::theme::color::ON_SURFACE_VARIANT
-    };
-    ui.put(
-        Rect::from_center_size(rect.center(), Vec2::splat(20.0)),
-        egui_lucide::Lucide::Bell
-            .size(20.0)
-            .color(icon_color)
-            .stroke_width(2.25)
-            .image(),
-    );
-
-    if unread > 0 {
-        let label = if unread > 9 {
-            "9+".to_string()
-        } else {
-            unread.to_string()
-        };
-
-        let width = if unread > 9 { 23.0 } else { 17.0 };
-        let badge = Rect::from_center_size(
-            Pos2::new(rect.right() - 1.0, rect.top() + 3.0),
-            Vec2::new(width, 17.0),
-        );
-
-        ui.painter().rect_filled(
-            badge,
-            CornerRadius::same(crate::theme::radius::LG),
-            crate::theme::color::ERROR,
-        );
-
-        ui.painter().text(
-            badge.center(),
-            egui::Align2::CENTER_CENTER,
-            label,
-            FontId::proportional(9.0),
-            crate::theme::color::SURFACE,
-        );
-    }
-
-    response
-}
-
 fn notification_accent(event_type: &str) -> Color32 {
     let kind = event_type.to_ascii_lowercase();
 
@@ -207,6 +145,20 @@ fn notification_accent(event_type: &str) -> Color32 {
         crate::theme::color::ERROR
     } else {
         crate::theme::color::ON_SURFACE_VARIANT
+    }
+}
+
+/// Screen a notification opens when its row is clicked.
+fn notification_target(event_type: &str) -> Option<WorkspacePage> {
+    let kind = event_type.to_ascii_lowercase();
+    if kind.contains("sale") || kind.contains("invoice") {
+        Some(WorkspacePage::Invoices)
+    } else if kind.contains("purchase") {
+        Some(WorkspacePage::Purchase)
+    } else if kind.contains("stock") || kind.contains("expir") {
+        Some(WorkspacePage::Stock)
+    } else {
+        None
     }
 }
 
@@ -530,147 +482,170 @@ fn show_notification_popover(ctx: &egui::Context, app: &mut AsterApp, anchor: Op
                                         )
                                     };
 
-                                    egui::Frame::new()
-                                        .fill(background)
-                                        .corner_radius(CornerRadius::same(crate::theme::radius::MD))
-                                        .inner_margin(Margin::symmetric(12, 10))
-                                        .show(ui, |ui| {
-                                            ui.horizontal_top(|ui| {
-                                                let (icon_rect, _) = ui.allocate_exact_size(
-                                                    Vec2::splat(32.0),
-                                                    Sense::hover(),
-                                                );
-
-                                                ui.painter().rect_filled(
-                                                    icon_rect,
-                                                    9.0,
-                                                    crate::theme::lerp_color(
-                                                        crate::theme::color::SURFACE,
-                                                        accent,
-                                                        0.16,
-                                                    ),
-                                                );
-                                                ui.put(
-                                                    Rect::from_center_size(
-                                                        icon_rect.center(),
-                                                        Vec2::splat(17.0),
-                                                    ),
-                                                    notification_icon(&item.event_type)
-                                                        .size(17.0)
-                                                        .color(accent)
-                                                        .stroke_width(2.25)
-                                                        .image(),
-                                                );
-
-                                                ui.add_space(10.0);
-
-                                                ui.vertical(|ui| {
-                                                    ui.set_width(ui.available_width());
-
-                                                    ui.horizontal(|ui| {
-                                                        let title = RichText::new(&item.title)
-                                                            .font(
-                                                                crate::theme::type_scale::label_lg(),
-                                                            )
-                                                            .color(
-                                                                crate::theme::color::ON_SURFACE,
-                                                            );
-                                                        let title = if item.is_read {
-                                                            title
-                                                        } else {
-                                                            title.strong()
-                                                        };
-                                                        ui.label(title);
-
-                                                        if !item.is_read {
-                                                            ui.with_layout(
-                                                                egui::Layout::right_to_left(
-                                                                    Align::Center,
-                                                                ),
-                                                                |ui| {
-                                                                    let (dot, _) = ui.allocate_exact_size(
-                                                                        Vec2::splat(7.0),
-                                                                        Sense::hover(),
-                                                                    );
-
-                                                                    ui.painter().circle_filled(
-                                                                        dot.center(),
-                                                                        3.5,
-                                                                        crate::theme::color::PRIMARY,
-                                                                    );
-                                                                },
-                                                            );
-                                                        }
-                                                    });
-
-                                                    ui.add_space(crate::theme::space::GUTTER_XS);
-
-                                                    ui.label(
-                                                        RichText::new(&item.message)
-                                                            .font(
-                                                                crate::theme::type_scale::body_sm(),
-                                                            )
-                                                            .color(
-                                                                crate::theme::color::ON_SURFACE_VARIANT,
-                                                            ),
+                                    let row = ui.scope_builder(
+                                        egui::UiBuilder::new().sense(Sense::click()),
+                                        |ui| {
+                                        egui::Frame::new()
+                                            .fill(background)
+                                            .corner_radius(CornerRadius::same(crate::theme::radius::MD))
+                                            .inner_margin(Margin::symmetric(12, 10))
+                                            .show(ui, |ui| {
+                                                ui.horizontal_top(|ui| {
+                                                    let (icon_rect, _) = ui.allocate_exact_size(
+                                                        Vec2::splat(32.0),
+                                                        Sense::hover(),
                                                     );
 
-                                                    ui.add_space(crate::theme::space::GUTTER_SM);
+                                                    ui.painter().rect_filled(
+                                                        icon_rect,
+                                                        9.0,
+                                                        crate::theme::lerp_color(
+                                                            crate::theme::color::SURFACE,
+                                                            accent,
+                                                            0.16,
+                                                        ),
+                                                    );
+                                                    ui.put(
+                                                        Rect::from_center_size(
+                                                            icon_rect.center(),
+                                                            Vec2::splat(17.0),
+                                                        ),
+                                                        notification_icon(&item.event_type)
+                                                            .size(17.0)
+                                                            .color(accent)
+                                                            .stroke_width(2.25)
+                                                            .image(),
+                                                    );
 
-                                                    ui.horizontal(|ui| {
-                                                        let timestamp = item
-                                                            .created_at
-                                                            .chars()
-                                                            .take(16)
-                                                            .collect::<String>()
-                                                            .replace('T', " · ");
+                                                    ui.add_space(10.0);
+
+                                                    ui.vertical(|ui| {
+                                                        ui.set_width(ui.available_width());
+
+                                                        ui.horizontal(|ui| {
+                                                            let title = RichText::new(&item.title)
+                                                                .font(
+                                                                    crate::theme::type_scale::label_lg(),
+                                                                )
+                                                                .color(
+                                                                    crate::theme::color::ON_SURFACE,
+                                                                );
+                                                            let title = if item.is_read {
+                                                                title
+                                                            } else {
+                                                                title.strong()
+                                                            };
+                                                            ui.label(title);
+
+                                                            if !item.is_read {
+                                                                ui.with_layout(
+                                                                    egui::Layout::right_to_left(
+                                                                        Align::Center,
+                                                                    ),
+                                                                    |ui| {
+                                                                        let (dot, _) = ui.allocate_exact_size(
+                                                                            Vec2::splat(7.0),
+                                                                            Sense::hover(),
+                                                                        );
+
+                                                                        ui.painter().circle_filled(
+                                                                            dot.center(),
+                                                                            3.5,
+                                                                            crate::theme::color::PRIMARY,
+                                                                        );
+                                                                    },
+                                                                );
+                                                            }
+                                                        });
+
+                                                        ui.add_space(crate::theme::space::GUTTER_XS);
 
                                                         ui.label(
-                                                            RichText::new(timestamp)
+                                                            RichText::new(&item.message)
                                                                 .font(
-                                                                    crate::theme::type_scale::label_sm(),
+                                                                    crate::theme::type_scale::body_sm(),
                                                                 )
                                                                 .color(
                                                                     crate::theme::color::ON_SURFACE_VARIANT,
                                                                 ),
                                                         );
 
-                                                        if !item.is_read {
-                                                            ui.with_layout(
-                                                                egui::Layout::right_to_left(
-                                                                    Align::Center,
-                                                                ),
-                                                                |ui| {
-                                                                    let button = ui.add(
-                                                                        egui::Button::new(
-                                                                            RichText::new(
-                                                                                "Mark read",
-                                                                            )
-                                                                            .font(
-                                                                                crate::theme::type_scale::label_sm(),
-                                                                            )
-                                                                            .color(
-                                                                                crate::theme::color::PRIMARY,
-                                                                            ),
-                                                                        )
-                                                                        .frame(false),
-                                                                    );
+                                                        ui.add_space(crate::theme::space::GUTTER_SM);
 
-                                                                    if button.clicked() {
-                                                                        app.notification_center
-                                                                            .mark_read(
-                                                                                app.db.as_ref(),
-                                                                                &app.current_user,
-                                                                                item.id,
-                                                                            );
-                                                                    }
-                                                                },
+                                                        ui.horizontal(|ui| {
+                                                            let timestamp = item
+                                                                .created_at
+                                                                .chars()
+                                                                .take(16)
+                                                                .collect::<String>()
+                                                                .replace('T', " · ");
+
+                                                            ui.label(
+                                                                RichText::new(timestamp)
+                                                                    .font(
+                                                                        crate::theme::type_scale::label_sm(),
+                                                                    )
+                                                                    .color(
+                                                                        crate::theme::color::ON_SURFACE_VARIANT,
+                                                                    ),
                                                             );
-                                                        }
+
+                                                            if !item.is_read {
+                                                                ui.with_layout(
+                                                                    egui::Layout::right_to_left(
+                                                                        Align::Center,
+                                                                    ),
+                                                                    |ui| {
+                                                                        let button = ui.add(
+                                                                            egui::Button::new(
+                                                                                RichText::new(
+                                                                                    "Mark read",
+                                                                                )
+                                                                                .font(
+                                                                                    crate::theme::type_scale::label_sm(),
+                                                                                )
+                                                                                .color(
+                                                                                    crate::theme::color::PRIMARY,
+                                                                                ),
+                                                                            )
+                                                                            .frame(false),
+                                                                        );
+
+                                                                        if button.clicked() {
+                                                                            app.notification_center
+                                                                                .mark_read(
+                                                                                    app.db.as_ref(),
+                                                                                    &app.current_user,
+                                                                                    item.id,
+                                                                                );
+                                                                        }
+                                                                    },
+                                                                );
+                                                            }
+                                                        });
                                                     });
                                                 });
-                                            });
-                                        });
+                                            })
+                                        },
+                                    );
+                                    if row.response.hovered()
+                                        && notification_target(&item.event_type).is_some()
+                                    {
+                                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                                    }
+                                    if row.response.clicked() {
+                                        if !item.is_read {
+                                            app.notification_center.mark_read(
+                                                app.db.as_ref(),
+                                                &app.current_user,
+                                                item.id,
+                                            );
+                                        }
+                                        if let Some(page) = notification_target(&item.event_type) {
+                                            app.open_page(page);
+                                            open = false;
+                                        }
+                                    }
 
                                     // Clearer separation between items.
                                     ui.add_space(crate::theme::space::GUTTER_SM);
@@ -731,27 +706,56 @@ impl AsterApp {
     pub(crate) fn show_main(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
 
-        // Login -> workspace: set_stage(Stage::Main) sends Maximized(true)
-        // but the viewport may take a frame to apply. Rendering the workspace
-        // at the old login size causes a squish flash. Guard for up to three
-        // frames, painting only the canvas until the viewport reaches the
-        // configured minimum size.
-        let guard_id = Id::unique("aster_main_resize_guard");
-        let remaining = ctx.data(|d| d.get_temp::<u8>(guard_id)).unwrap_or(0);
-
-        let inner_rect = ctx.input(|i| i.viewport().inner_rect);
-        let below_workspace_size = inner_rect.map_or(true, |rect| {
-            rect.width() < MAIN_MIN_SIZE[0] || rect.height() < MAIN_MIN_SIZE[1]
-        });
-
-        if below_workspace_size && remaining > 0 {
-            ctx.data_mut(|d| d.insert_temp(guard_id, remaining - 1));
-            ui.painter().rect_filled(ui.max_rect(), 0.0, c::BACKGROUND);
-            ctx.request_repaint();
-            return;
+        // Login -> workspace: the window is maximised by the OS, which takes a
+        // few frames. Keep showing the sign-in backdrop (wallpaper) until it has
+        // reached workspace size (never longer than 0.8 s), then fade the
+        // workspace in over that same backdrop, so nothing flashes or squishes.
+        let entered_id = Id::unique("aster_main_entered_at");
+        let ready_id = Id::unique("aster_main_ready_at");
+        let now = ctx.input(|i| i.time);
+        if let Some(entered) = ctx.data(|d| d.get_temp::<f64>(entered_id)) {
+            let at_size = ctx.input(|i| i.viewport().inner_rect).is_some_and(|rect| {
+                rect.width() >= MAIN_MIN_SIZE[0] && rect.height() >= MAIN_MIN_SIZE[1]
+            });
+            if !at_size && now - entered < 0.8 {
+                ui.painter()
+                    .rect_filled(ui.max_rect(), 0.0, c::SURFACE_SUBTLE);
+                super::paint_wallpaper(ui, self);
+                ctx.request_repaint();
+                return;
+            }
+            ctx.data_mut(|d| {
+                d.remove::<f64>(entered_id);
+                d.insert_temp(ready_id, now);
+            });
         }
-
-        ctx.data_mut(|d| d.remove::<u8>(guard_id));
+        if let Some(ready) = ctx.data(|d| d.get_temp::<f64>(ready_id)) {
+            let t = if self.reduced_motion {
+                1.0
+            } else {
+                ((now - ready) / 0.32) as f32
+            };
+            if t >= 1.0 {
+                ctx.data_mut(|d| d.remove::<f64>(ready_id));
+            } else {
+                let mut cover = egui::Ui::new(
+                    ctx.clone(),
+                    Id::unique("aster_enter_fade"),
+                    egui::UiBuilder::new()
+                        .layer_id(egui::LayerId::new(
+                            egui::Order::Foreground,
+                            Id::unique("aster_enter_fade_layer"),
+                        ))
+                        .max_rect(ctx.content_rect()),
+                );
+                cover.set_opacity(1.0 - crate::theme::smoothstep(t));
+                cover
+                    .painter()
+                    .rect_filled(cover.max_rect(), 0.0, c::SURFACE_SUBTLE);
+                super::paint_wallpaper(&cover, self);
+                ctx.request_repaint();
+            }
+        }
 
         if !self.notification_center.loaded {
             self.refresh_notifications();
@@ -868,7 +872,17 @@ impl AsterApp {
 
                         ui.add_space(10.0);
 
-                        let bell = notification_bell(ui, self.notification_center.unread_count);
+                        let panel_open = ctx.data(|d| {
+                            d.get_temp::<bool>(Id::unique("aster_notification_panel_open"))
+                                .unwrap_or(false)
+                        });
+                        let bell = super::header::icon_button(
+                            ui,
+                            egui_lucide::Lucide::Bell,
+                            panel_open,
+                            self.notification_center.unread_count,
+                        )
+                        .on_hover_text("Notifications");
 
                         if bell.clicked() {
                             let id = Id::unique("aster_notification_panel_open");
@@ -880,162 +894,28 @@ impl AsterApp {
 
                         notification_anchor = Some(bell.rect);
 
-                        ui.add_space(6.0);
+                        ui.add_space(4.0);
 
-                        let menu = ui.menu_button(
-                            RichText::new("   ")
-                                .font(crate::theme::body(22.0))
-                                .color(Color32::TRANSPARENT),
-                            |ui| {
-                                ui.set_min_width(248.0);
-                                ui.spacing_mut().item_spacing.y = 4.0;
-
-                                // Header block, aligned with the row
-                                // icon column below.
-                                ui.horizontal(|ui| {
-                                    ui.add_space(8.0);
-                                    ui.vertical(|ui| {
-                                        ui.spacing_mut().item_spacing.y = 2.0;
-                                        ui.label(
-                                            RichText::new("ASTER")
-                                                .font(crate::theme::label(11.0))
-                                                .strong()
-                                                .color(crate::theme::color::PRIMARY),
-                                        );
-                                        ui.label(
-                                            RichText::new("Application")
-                                                .font(crate::theme::type_scale::label_sm())
-                                                .color(crate::theme::color::ON_SURFACE_VARIANT),
-                                        );
-                                    });
-                                });
-
-                                ui.add_space(4.0);
-                                ui.separator();
-                                ui.add_space(4.0);
-
-                                let update_clicked = {
-                                    let (rect, resp) = ui.allocate_exact_size(
-                                        Vec2::new(ui.available_width(), 38.0),
-                                        Sense::click(),
-                                    );
-                                    if resp.hovered() {
-                                        ui.painter().rect_filled(rect, 8.0, c::PRIMARY_CONTAINER);
-                                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                                    }
-                                    let icon_color = if resp.hovered() {
-                                        c::PRIMARY
-                                    } else {
-                                        c::ON_SURFACE_VARIANT
-                                    };
-                                    ui.put(
-                                        Rect::from_center_size(
-                                            rect.left_center() + Vec2::new(20.0, 0.0),
-                                            Vec2::splat(17.0),
-                                        ),
-                                        egui_lucide::Lucide::RefreshCw
-                                            .size(17.0)
-                                            .color(icon_color)
-                                            .stroke_width(2.25)
-                                            .image(),
-                                    );
-                                    ui.painter().text(
-                                        rect.left_center() + Vec2::new(46.0, 0.0),
-                                        egui::Align2::LEFT_CENTER,
-                                        "Check for updates",
-                                        crate::theme::label(13.0),
-                                        c::ON_SURFACE,
-                                    );
-                                    resp.clicked()
-                                };
-                                if update_clicked {
-                                    self.notification_center
-                                        .info_toast("Update checking is not available yet.");
-                                    ui.close();
-                                }
-
-                                let help_clicked = {
-                                    let (rect, resp) = ui.allocate_exact_size(
-                                        Vec2::new(ui.available_width(), 38.0),
-                                        Sense::click(),
-                                    );
-                                    if resp.hovered() {
-                                        ui.painter().rect_filled(rect, 8.0, c::PRIMARY_CONTAINER);
-                                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                                    }
-                                    let icon_color = if resp.hovered() {
-                                        c::PRIMARY
-                                    } else {
-                                        c::ON_SURFACE_VARIANT
-                                    };
-                                    ui.put(
-                                        Rect::from_center_size(
-                                            rect.left_center() + Vec2::new(20.0, 0.0),
-                                            Vec2::splat(17.0),
-                                        ),
-                                        egui_lucide::Lucide::BookOpen
-                                            .size(17.0)
-                                            .color(icon_color)
-                                            .stroke_width(2.25)
-                                            .image(),
-                                    );
-                                    ui.painter().text(
-                                        rect.left_center() + Vec2::new(46.0, 0.0),
-                                        egui::Align2::LEFT_CENTER,
-                                        "Help",
-                                        crate::theme::label(13.0),
-                                        c::ON_SURFACE,
-                                    );
-                                    resp.clicked()
-                                };
-                                if help_clicked {
-                                    self.document_viewer
-                                        .open("Help", include_str!("../../docs/help.md"));
-                                    ui.close();
-                                }
-
-                                ui.add_space(4.0);
-                                ui.separator();
-                                ui.add_space(4.0);
-
-                                // About ASTER: disabled row, same layout.
-                                let (rect, _) = ui.allocate_exact_size(
-                                    Vec2::new(ui.available_width(), 38.0),
-                                    Sense::hover(),
-                                );
-                                ui.put(
-                                    Rect::from_center_size(
-                                        rect.left_center() + Vec2::new(20.0, 0.0),
-                                        Vec2::splat(17.0),
-                                    ),
-                                    egui_lucide::Lucide::Info
-                                        .size(17.0)
-                                        .color(c::OUTLINE)
-                                        .stroke_width(2.25)
-                                        .image(),
-                                );
-                                ui.painter().text(
-                                    rect.left_center() + Vec2::new(46.0, 0.0),
-                                    egui::Align2::LEFT_CENTER,
-                                    "About ASTER",
-                                    crate::theme::label(13.0),
-                                    c::OUTLINE,
-                                );
-                            },
-                        );
-                        ui.put(
-                            Rect::from_center_size(menu.response.rect.center(), Vec2::splat(20.0)),
-                            egui_lucide::Lucide::EllipsisVertical
-                                .size(20.0)
-                                .color(crate::theme::color::ON_SURFACE_VARIANT)
-                                .stroke_width(2.25)
-                                .image(),
-                        );
+                        let year_label =
+                            format!("FY {}–{}", self.selected_year, self.selected_year + 1);
+                        match super::header::app_menu(ui, &year_label, self.logo.as_ref()) {
+                            super::header::MenuAction::Updates => super::header::open_updates(&ctx),
+                            super::header::MenuAction::Help => self
+                                .document_viewer
+                                .open("Help", include_str!("../../docs/help.md")),
+                            super::header::MenuAction::Settings => {
+                                self.open_page(WorkspacePage::Settings)
+                            }
+                            super::header::MenuAction::None => {}
+                        }
                     });
                 });
             });
 
         show_notification_popover(&ctx, self, notification_anchor);
+        if let Some(message) = super::header::show_updates_dialog(&ctx) {
+            self.notification_center.info_toast(message);
+        }
 
         // ------------------------------------------------------------ status bar
         egui::Panel::bottom("status_bar")

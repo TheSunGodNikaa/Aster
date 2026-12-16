@@ -174,8 +174,9 @@ impl AsterApp {
             }
             Stage::Login => self.resize_small(ctx, "ASTER · Sign In", [520.0, 560.0]),
             Stage::Main => {
+                let now = ctx.input(|i| i.time);
                 ctx.data_mut(|d| {
-                    d.insert_temp(Id::new("aster_main_resize_guard"), 3_u8);
+                    d.insert_temp(Id::unique("aster_main_entered_at"), now);
                 });
                 ctx.send_viewport_cmd(egui::ViewportCommand::Title(
                     "ASTER Billing · Workspace".into(),
