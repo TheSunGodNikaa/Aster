@@ -11,7 +11,7 @@ use crate::theme::color as c;
 const HEADER_HEIGHT: f32 = 56.0;
 const STATUS_HEIGHT: f32 = 30.0;
 const SIDEBAR_COLLAPSED: f32 = 64.0;
-const SIDEBAR_EXPANDED: f32 = 240.0;
+const SIDEBAR_EXPANDED: f32 = 216.0;
 const CONTENT_MAX_WIDTH: f32 = 1400.0;
 
 const TAB_MIN_WIDTH: f32 = 104.0;
@@ -719,7 +719,7 @@ impl AsterApp {
         let ready_id = Id::unique("aster_main_entered_at");
         let now = ctx.input(|i| i.time);
         if let Some(ready) = ctx.data(|d| d.get_temp::<f64>(ready_id)) {
-            let t = if self.reduced_motion {
+            let t = if self.preferences.reduced_motion {
                 1.0
             } else {
                 ((now - ready) / 0.32) as f32
@@ -768,7 +768,7 @@ impl AsterApp {
         ctx.data_mut(|d| {
             d.insert_temp(
                 Id::unique("aster_anim_time"),
-                if self.reduced_motion {
+                if self.preferences.reduced_motion {
                     0.0_f32
                 } else {
                     0.14_f32
@@ -907,54 +907,55 @@ impl AsterApp {
         }
 
         // ------------------------------------------------------------ status bar
-        egui::Panel::bottom("status_bar")
-            .exact_size(STATUS_HEIGHT)
-            .frame(egui::Frame::new().fill(c::SURFACE))
-            .show(ui, |ui| {
-                let full = ui.max_rect();
-                ui.painter().hline(
-                    full.x_range(),
-                    full.top() + 0.5,
-                    Stroke::new(1.0_f32, c::OUTLINE_VARIANT),
-                );
-                let connected = self.db.is_some();
-                ui.horizontal_centered(|ui| {
-                    ui.add_space(18.0);
-                    let (dot, _) = ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
-                    ui.painter().circle_filled(
-                        dot.center(),
-                        3.5,
-                        if connected { c::SUCCESS } else { c::ERROR },
+        if self.preferences.status_bar {
+            egui::Panel::bottom("status_bar")
+                .exact_size(STATUS_HEIGHT)
+                .frame(egui::Frame::new().fill(c::SURFACE))
+                .show(ui, |ui| {
+                    let full = ui.max_rect();
+                    ui.painter().hline(
+                        full.x_range(),
+                        full.top() + 0.5,
+                        Stroke::new(1.0_f32, c::OUTLINE_VARIANT),
                     );
-                    ui.add_space(4.0);
-                    ui.label(
-                        RichText::new(if connected {
-                            "Database connected"
-                        } else {
-                            "Database unavailable"
-                        })
-                        .font(crate::theme::body(12.0))
-                        .color(c::ON_SURFACE_VARIANT),
-                    );
-                    ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                    let connected = self.db.is_some();
+                    ui.horizontal_centered(|ui| {
                         ui.add_space(18.0);
+                        let (dot, _) = ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
+                        ui.painter().circle_filled(
+                            dot.center(),
+                            3.5,
+                            if connected { c::SUCCESS } else { c::ERROR },
+                        );
+                        ui.add_space(4.0);
                         ui.label(
-                            RichText::new(format!(
-                                "FY {}–{}   ·   {}",
-                                self.selected_year,
-                                self.selected_year + 1,
-                                self.date_text
-                            ))
+                            RichText::new(if connected {
+                                "Database connected"
+                            } else {
+                                "Database unavailable"
+                            })
                             .font(crate::theme::body(12.0))
                             .color(c::ON_SURFACE_VARIANT),
                         );
+                        ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                            ui.add_space(18.0);
+                            ui.label(
+                                RichText::new(format!(
+                                    "FY {}–{}   ·   {}",
+                                    self.selected_year,
+                                    self.selected_year + 1,
+                                    self.date_text
+                                ))
+                                .font(crate::theme::body(12.0))
+                                .color(c::ON_SURFACE_VARIANT),
+                            );
+                        });
                     });
                 });
-            });
-
+        }
         // --------------------------------------------------------------- sidebar
         let sidebar_target = !self.sidebar_collapsed;
-        let sidebar_progress = if self.reduced_motion {
+        let sidebar_progress = if self.preferences.reduced_motion {
             if sidebar_target { 1.0 } else { 0.0 }
         } else {
             ctx.animate_bool_with_time(
@@ -969,7 +970,7 @@ impl AsterApp {
         let sidebar_width =
             SIDEBAR_COLLAPSED + sidebar_progress * (SIDEBAR_EXPANDED - SIDEBAR_COLLAPSED);
         let compact_navigation = sidebar_progress < 0.55;
-        let tooltips = self.show_tooltips;
+        let tooltips = self.preferences.show_tooltips;
 
         egui::Panel::left("navigation")
             .resizable(false)
@@ -980,33 +981,23 @@ impl AsterApp {
                     .stroke(Stroke::new(1.0_f32, c::OUTLINE_VARIANT)),
             )
             .show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 2.0;
-                ui.add_space(14.0);
-
-                if compact_navigation {
-                    ui.vertical_centered(|ui| {
-                        if collapse_button(ui, true).clicked() {
-                            self.sidebar_collapsed = false;
-                        }
-                    });
-                } else {
-                    ui.horizontal(|ui| {
-                        ui.add_space(22.0);
-                        ui.label(
-                            RichText::new("NAVIGATION")
-                                .font(crate::theme::body(11.0))
-                                .strong()
-                                .color(c::OUTLINE),
-                        );
-                        ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                            ui.add_space(12.0);
-                            if collapse_button(ui, false).clicked() {
-                                self.sidebar_collapsed = true;
-                            }
-                        });
-                    });
-                }
+                ui.spacing_mut().item_spacing.y = 0.0;
                 ui.add_space(6.0);
+                ui.allocate_ui_with_layout(
+                    Vec2::new(ui.available_width(), 30.0),
+                    egui::Layout::right_to_left(Align::Center),
+                    |ui| {
+                        ui.spacing_mut().item_spacing.x = 0.0;
+                        ui.add_space(if compact_navigation {
+                            (sidebar_width - 30.0) * 0.5
+                        } else {
+                            8.0
+                        });
+                        if collapse_button(ui, compact_navigation).clicked() {
+                            self.sidebar_collapsed = !self.sidebar_collapsed;
+                        }
+                    },
+                );
 
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
@@ -1430,17 +1421,18 @@ fn nav_group(ui: &mut egui::Ui, label: &str, collapsed: bool) {
         );
         ui.add_space(6.0);
     } else {
-        ui.add_space(14.0);
+        ui.add_space(8.0);
         ui.horizontal(|ui| {
-            ui.add_space(22.0);
+            ui.spacing_mut().item_spacing.x = 0.0;
+            ui.add_space(18.0);
             ui.label(
                 RichText::new(label)
-                    .font(crate::theme::body(10.5))
+                    .font(crate::theme::label_font(11.0))
                     .strong()
-                    .color(c::OUTLINE),
+                    .color(c::PRIMARY_DEEP),
             );
         });
-        ui.add_space(4.0);
+        ui.add_space(2.0);
     }
 }
 
@@ -1453,8 +1445,13 @@ fn nav_item(
     tooltips: bool,
 ) {
     let ctx = ui.ctx().clone();
-    let (full, response) =
-        ui.allocate_exact_size(Vec2::new(ui.available_width(), 38.0), Sense::click());
+    let (full, response) = ui.allocate_exact_size(
+        Vec2::new(
+            ui.available_width(),
+            crate::theme::density(&ctx).field_height(),
+        ),
+        Sense::click(),
+    );
     let rect = full.shrink2(Vec2::new(10.0, 0.0));
     let selected = *current == page;
     let hover_t = ctx.animate_bool_with_time(response.id, response.hovered(), anim(&ctx));
@@ -1470,31 +1467,22 @@ fn nav_item(
     if sel_t > 0.0 {
         ui.painter()
             .rect_filled(rect, 8.0, c::PRIMARY_CONTAINER.gamma_multiply(sel_t));
-        let bar_h = 20.0 * sel_t;
-        ui.painter().rect_filled(
-            Rect::from_min_size(
-                Pos2::new(full.left(), rect.center().y - bar_h / 2.0),
-                Vec2::new(3.0, bar_h),
-            ),
-            2.0,
-            c::PRIMARY,
-        );
     }
 
-    let color = mix(c::ON_SURFACE_VARIANT, c::PRIMARY, sel_t);
+    let color = mix(c::ON_SURFACE, c::PRIMARY, sel_t);
     let icon_center = if collapsed {
         rect.center()
     } else {
-        Pos2::new(rect.left() + 22.0, rect.center().y)
+        Pos2::new(rect.left() + 16.0, rect.center().y)
     };
-    draw_icon(ui, icon_center, page.icon(), color);
+    paint_nav_icon(ui, icon_center, page.icon(), color, 16.0);
 
     if !collapsed {
         ui.painter().text(
-            Pos2::new(rect.left() + 44.0, rect.center().y),
+            Pos2::new(rect.left() + 33.0, rect.center().y),
             egui::Align2::LEFT_CENTER,
             label,
-            FontId::proportional(14.0),
+            crate::theme::body(13.0),
             color,
         );
     }
@@ -1507,6 +1495,10 @@ fn nav_item(
 }
 
 fn draw_icon(ui: &mut egui::Ui, center: Pos2, icon: NavIcon, color: Color32) {
+    paint_nav_icon(ui, center, icon, color, 20.0);
+}
+
+fn paint_nav_icon(ui: &egui::Ui, center: Pos2, icon: NavIcon, color: Color32, size: f32) {
     use egui_lucide::Lucide;
 
     let icon = match icon {
@@ -1524,11 +1516,12 @@ fn draw_icon(ui: &mut egui::Ui, center: Pos2, icon: NavIcon, color: Color32) {
         NavIcon::Settings => Lucide::Settings,
     };
 
-    let rect = Rect::from_center_size(center, Vec2::splat(24.0));
-    ui.put(
-        rect,
-        icon.size(24.0).color(color).stroke_width(2.25).image(),
-    );
+    let rect = Rect::from_center_size(center, Vec2::splat(size));
+    icon.size(size)
+        .color(color)
+        .stroke_width(1.75)
+        .image()
+        .paint_at(ui, rect);
 }
 
 // ------------------------------------------------------------ shared pieces
@@ -2054,12 +2047,12 @@ fn show_user_preferences(ui: &mut egui::Ui, app: &mut AsterApp) {
     crate::widgets::page_header(
         ui,
         "ACCOUNT",
-        "User preferences",
-        "Manage your profile, workspace preferences and sign-in security. Fields marked * are required.",
+        "Profile and preferences",
+        "Manage your account details, password and workspace appearance.",
         |_| {},
     );
 
-    let snapshot_id = Id::unique("aster_profile_snapshot");
+    let snapshot_id = Id::unique(("aster_profile_snapshot", &app.current_user));
     let snapshot: (String, String) = ui.data_mut(|d| {
         d.get_temp_mut_or_insert_with(snapshot_id, || {
             (app.display_name.clone(), app.profile_email.clone())
@@ -2204,6 +2197,21 @@ fn show_user_preferences(ui: &mut egui::Ui, app: &mut AsterApp) {
                                         app.notification_center
                                             .error_toast("Please correct the highlighted fields.");
                                     } else {
+                                        let result = app
+                                            .db
+                                            .as_ref()
+                                            .ok_or_else(|| "Database unavailable.".to_owned())
+                                            .and_then(|db| {
+                                                db.save_user_profile(
+                                                    &app.current_user,
+                                                    app.display_name.trim(),
+                                                    app.profile_email.trim(),
+                                                )
+                                            });
+                                        if let Err(error) = result {
+                                            app.notification_center.error_toast(error);
+                                            return;
+                                        }
                                         app.display_name = app.display_name.trim().to_string();
                                         app.profile_email = app.profile_email.trim().to_string();
                                         ui.data_mut(|d| {
@@ -2216,8 +2224,7 @@ fn show_user_preferences(ui: &mut egui::Ui, app: &mut AsterApp) {
                                             )
                                         });
                                         set_flag(ui, submitted_id, false);
-                                        app.notification_center
-                                            .success_toast("Profile saved for this session.");
+                                        app.notification_center.success_toast("Profile saved.");
                                     }
                                 }
                                 if discard.clicked() {
@@ -2346,28 +2353,31 @@ fn show_user_preferences(ui: &mut egui::Ui, app: &mut AsterApp) {
         section_card(
             ui,
             "Workspace",
-            "Personal display choices. They apply instantly while this session is open.",
+            "Display preferences are shared with System settings and saved on this device.",
             |ui| {
                 ui.columns(3, |columns| {
                     toggle_row(
                         &mut columns[0],
                         "Compact spacing",
                         "Tighter margins around pages",
-                        &mut app.compact_density,
+                        &mut app.preferences.compact_density,
                     );
                     toggle_row(
                         &mut columns[1],
                         "Navigation tooltips",
                         "Names on hover when collapsed",
-                        &mut app.show_tooltips,
+                        &mut app.preferences.show_tooltips,
                     );
                     toggle_row(
                         &mut columns[2],
                         "Reduce motion",
                         "Turn off interface animation",
-                        &mut app.reduced_motion,
+                        &mut app.preferences.reduced_motion,
                     );
                 });
+                if ui.button("Open billing and system settings").clicked() {
+                    app.open_page(WorkspacePage::Settings);
+                }
             },
         );
     });

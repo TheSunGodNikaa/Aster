@@ -224,8 +224,6 @@ impl NotificationCenter {
         for toast in &self.toasts {
             let elapsed = now - toast.time;
             let duration_secs = toast.duration.as_secs_f64();
-            let progress = (elapsed / duration_secs).clamp(0.0, 1.0);
-
             // Entrance: slide up + fade in over 0.2s (instant when reduced motion).
             let enter_progress = if reduced {
                 1.0
@@ -234,14 +232,12 @@ impl NotificationCenter {
             };
             let enter_eased = 1.0 - (1.0 - enter_progress).powi(3);
 
-            // Exit: fade out over the last 20% of the duration.
-            let exit_progress = if progress > 0.8 {
-                ((progress - 0.8) / 0.2).clamp(0.0, 1.0)
+            let remaining = duration_secs - elapsed;
+            let exit_alpha = if reduced {
+                1.0
             } else {
-                0.0
+                crate::theme::smoothstep((remaining / 0.18).clamp(0.0, 1.0) as f32) as f64
             };
-            let exit_alpha = 1.0 - exit_progress;
-
             let alpha = enter_eased * exit_alpha;
             if alpha <= 0.001 {
                 y -= toast_height + gap;
@@ -258,7 +254,7 @@ impl NotificationCenter {
             let rect = Rect::from_min_size(
                 Pos2::new(
                     screen.right() as f32 - margin - toast_width,
-                    y as f32 - slide_y as f32,
+                    y as f32 + slide_y as f32,
                 ),
                 Vec2::new(toast_width, toast_height),
             );

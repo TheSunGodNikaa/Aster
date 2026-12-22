@@ -252,23 +252,21 @@ fn page(ui: &mut egui::Ui, s: &mut State, app: &AsterApp) {
     // ── Summary cards (equal widths, measured once) ──
     let active = s.rows.iter().filter(|c| c.active).count();
     let inactive = s.rows.len().saturating_sub(active);
-    let gap = 10.0;
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = gap;
+    ui.columns(3, |columns| {
         crate::widgets::stat_card(
-            ui,
+            &mut columns[0],
             "TOTAL CUSTOMERS",
             &s.rows.len().to_string(),
             "Across this financial year",
         );
         crate::widgets::stat_card(
-            ui,
+            &mut columns[1],
             "ACTIVE ACCOUNTS",
             &active.to_string(),
             "Available for transactions",
         );
         crate::widgets::stat_card(
-            ui,
+            &mut columns[2],
             "INACTIVE ACCOUNTS",
             &inactive.to_string(),
             "Archived from selection",

@@ -168,7 +168,7 @@ impl AsterApp {
         ctx.data_mut(|d| {
             d.insert_temp(
                 Id::unique("aster_anim_time"),
-                if self.reduced_motion {
+                if self.preferences.reduced_motion {
                     0.0_f32
                 } else {
                     0.14_f32
@@ -590,7 +590,24 @@ impl AsterApp {
                 }
                 remember_user(&username);
                 self.current_user = username;
-                self.display_name = self.current_user.clone();
+                let profile = self
+                    .db
+                    .as_ref()
+                    .and_then(|db| match db.user_profile(&self.current_user) {
+                        Ok(profile) => profile,
+                        Err(error) => {
+                            self.notification_center.error_toast(error);
+                            None
+                        }
+                    })
+                    .unwrap_or_else(|| (self.current_user.clone(), String::new()));
+                ctx.data_mut(|d| {
+                    d.insert_temp(
+                        Id::unique(("aster_profile_snapshot", &self.current_user)),
+                        profile.clone(),
+                    )
+                });
+                (self.display_name, self.profile_email) = profile;
                 if let Some(error) = save_error {
                     if !error.is_empty() {
                         self.notification_center.error_toast(error);
@@ -629,7 +646,7 @@ impl AsterApp {
         ctx.data_mut(|d| {
             d.insert_temp(
                 Id::unique("aster_anim_time"),
-                if self.reduced_motion {
+                if self.preferences.reduced_motion {
                     0.0_f32
                 } else {
                     0.14_f32

@@ -68,33 +68,62 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
             section_heading(
                 ui,
                 "Application preferences",
-                "Changes apply immediately to this session.",
+                "Saved on this device and applied immediately.",
             );
             ui.add_space(10.0);
 
             setting_row(
                 ui,
+                "Workspace status bar",
+                "Show session details along the bottom of the workspace.",
+                &mut app.preferences.status_bar,
+            );
+            hairline(ui);
+            setting_row(
+                ui,
                 "Compact spacing",
                 "Use tighter workspace spacing to fit more on screen.",
-                &mut app.compact_density,
+                &mut app.preferences.compact_density,
             );
             hairline(ui);
             setting_row(
                 ui,
                 "Navigation tooltips",
                 "Show page names when the sidebar is collapsed.",
-                &mut app.show_tooltips,
+                &mut app.preferences.show_tooltips,
             );
             hairline(ui);
             setting_row(
                 ui,
                 "Reduce motion",
                 "Disable interface animations.",
-                &mut app.reduced_motion,
+                &mut app.preferences.reduced_motion,
             );
         });
 
         ui.add_space(14.0);
+
+        card(ui, |ui| {
+            section_heading(
+                ui,
+                "Billing workspace",
+                "Choose how forms use the space on wide screens.",
+            );
+            setting_row(
+                ui,
+                "Sales summary beside invoice",
+                "Turn off to show the summary below the items.",
+                &mut app.preferences.split_sales,
+            );
+            hairline(ui);
+            setting_row(
+                ui,
+                "Recent purchases beside entry",
+                "Turn off to use separate Entry and Recent tabs.",
+                &mut app.preferences.split_purchases,
+            );
+        });
+        ui.add_space(crate::theme::density(ui.ctx()).gap());
 
         // ── database information + maintenance ──────────────────────
         ui.columns(2, |columns| {

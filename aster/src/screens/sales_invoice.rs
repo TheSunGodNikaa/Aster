@@ -2207,7 +2207,7 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
             let area = ui.available_rect_before_wrap();
             let height = area.height().max(320.0);
 
-            if area.width() >= TWO_COLUMN_MIN {
+            if app.preferences.split_sales && area.width() >= TWO_COLUMN_MIN {
                 // Left: the form scrolls. Right: summary scrolls, total stays put.
                 let left = Rect::from_min_size(
                     area.min,

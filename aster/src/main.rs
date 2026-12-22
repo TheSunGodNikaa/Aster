@@ -1,4 +1,5 @@
 mod app;
+mod preferences;
 mod database;
 mod date;
 mod document_viewer;

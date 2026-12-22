@@ -551,12 +551,15 @@ fn header(ui: &mut egui::Ui, s: &mut State, app: &AsterApp, now: f64) {
 fn stats(ui: &mut egui::Ui, s: &State) {
     let active = s.rows.iter().filter(|r| r.active).count();
     let inactive = s.rows.len().saturating_sub(active);
-    let gap = 10.0;
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = gap;
-        crate::widgets::stat_card(ui, "TOTAL SUPPLIERS", &s.rows.len().to_string(), "");
-        crate::widgets::stat_card(ui, "ACTIVE", &active.to_string(), "");
-        crate::widgets::stat_card(ui, "INACTIVE", &inactive.to_string(), "");
+    ui.columns(3, |columns| {
+        crate::widgets::stat_card(
+            &mut columns[0],
+            "TOTAL SUPPLIERS",
+            &s.rows.len().to_string(),
+            "",
+        );
+        crate::widgets::stat_card(&mut columns[1], "ACTIVE", &active.to_string(), "");
+        crate::widgets::stat_card(&mut columns[2], "INACTIVE", &inactive.to_string(), "");
     });
 }
 

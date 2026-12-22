@@ -2150,6 +2150,45 @@ impl Database {
         Ok(())
     }
 
+    fn profiles_connection(&self) -> Result<Connection, String> {
+        let db = Connection::open(self.path.with_file_name("profiles.sqlite3"))
+            .map_err(|e| format!("Open user profiles: {e}"))?;
+        db.execute_batch(
+            "CREATE TABLE IF NOT EXISTS profiles (
+            username TEXT PRIMARY KEY COLLATE NOCASE,
+            display_name TEXT NOT NULL,
+            email TEXT NOT NULL
+        )",
+        )
+        .map_err(|e| format!("Prepare user profiles: {e}"))?;
+        Ok(db)
+    }
+
+    pub(crate) fn user_profile(&self, username: &str) -> Result<Option<(String, String)>, String> {
+        self.profiles_connection()?
+            .query_row(
+                "SELECT display_name, email FROM profiles WHERE username = ?1",
+                [username],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .map_err(|e| format!("Read user profile: {e}"))
+    }
+
+    pub(crate) fn save_user_profile(
+        &self,
+        username: &str,
+        name: &str,
+        email: &str,
+    ) -> Result<(), String> {
+        self.profiles_connection()?.execute(
+            "INSERT INTO profiles(username, display_name, email) VALUES (?1, ?2, ?3)
+             ON CONFLICT(username) DO UPDATE SET display_name = excluded.display_name, email = excluded.email",
+            params![username, name, email],
+        ).map_err(|e| format!("Save user profile: {e}"))?;
+        Ok(())
+    }
+
     pub(crate) fn verify_user(&self, username: &str, password: &str) -> Result<bool, String> {
         let connection = self.connection()?;
         let password_hash: Option<String> = connection

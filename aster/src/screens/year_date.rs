@@ -156,7 +156,7 @@ impl AsterApp {
         ctx.data_mut(|d| {
             d.insert_temp(
                 Id::unique("aster_anim_time"),
-                if self.reduced_motion {
+                if self.preferences.reduced_motion {
                     0.0_f32
                 } else {
                     0.14_f32

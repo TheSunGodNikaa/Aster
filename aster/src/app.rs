@@ -48,9 +48,7 @@ pub(crate) struct AsterApp {
     pub(crate) current_password: String,
     pub(crate) new_password: String,
     pub(crate) confirm_new_password: String,
-    pub(crate) reduced_motion: bool,
-    pub(crate) compact_density: bool,
-    pub(crate) show_tooltips: bool,
+    pub(crate) preferences: crate::preferences::Preferences,
     pub(crate) pending_center: u8,
     pub(crate) layout_ready: bool,
     pub(crate) logo: Option<egui::TextureHandle>,
@@ -124,9 +122,7 @@ impl AsterApp {
             current_password: String::new(),
             new_password: String::new(),
             confirm_new_password: String::new(),
-            reduced_motion: false,
-            compact_density: false,
-            show_tooltips: true,
+            preferences: crate::preferences::Preferences::load(),
             pending_center: 0,
             layout_ready: false,
             logo: image::load_from_memory(LOGO_PNG).ok().map(|img| {
@@ -202,7 +198,11 @@ impl AsterApp {
 impl eframe::App for AsterApp {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         // Sync design-system motion/density preferences for all screens.
-        crate::theme::motion::set_context(ctx, self.reduced_motion, self.compact_density);
+        crate::theme::motion::set_context(
+            ctx,
+            self.preferences.reduced_motion,
+            self.preferences.compact_density,
+        );
         // The first stage never goes through set_stage, so size/centre it here.
         if !self.layout_ready {
             self.layout_ready = true;
@@ -219,12 +219,22 @@ impl eframe::App for AsterApp {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let previous = self.preferences;
         match self.stage.clone() {
             Stage::SelectYearAndDate => self.show_year_and_date(ui),
             Stage::FirstRunSetup => self.show_first_run_setup(ui),
             Stage::Login => self.show_login(ui),
             Stage::Main => self.show_main(ui),
             Stage::Error(error) => screens::show_error(ui, &error),
+        }
+        if previous != self.preferences {
+            match self.preferences.save() {
+                Ok(()) => self.notification_center.success_toast("Preferences saved."),
+                Err(error) => self.notification_center.error_toast(format!(
+                    "Applied for this session. Could not save preferences: {error}"
+                )),
+            }
+            ui.ctx().request_repaint();
         }
     }
 }

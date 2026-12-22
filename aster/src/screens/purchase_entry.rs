@@ -769,7 +769,7 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
 
             // ---- header
             let total_w = ui.available_width();
-            let wide = total_w >= WIDE_BREAKPOINT;
+            let wide = app.preferences.split_purchases && total_w >= WIDE_BREAKPOINT;
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
