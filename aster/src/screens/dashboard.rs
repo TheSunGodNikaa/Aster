@@ -61,7 +61,7 @@ impl Period {
     }
     fn label(self) -> &'static str {
         match self {
-            Self::Today => "Today",
+            Self::Today => "Working day",
             Self::SevenDays => "7 days",
             Self::ThirtyDays => "30 days",
         }
@@ -129,6 +129,7 @@ struct WatchItem {
 struct Cached {
     year: i32,
     period: u8,
+    working_date: String,
     loaded_at: f64,
     data: Result<DashboardData, String>,
 }
@@ -174,12 +175,60 @@ fn period_dates(period: Period, today: &str) -> (String, String) {
     (start, today.to_owned())
 }
 
-fn load_dashboard(conn: &Connection, period: Period, today: &str) -> Result<DashboardData, String> {
+#[cfg(test)]
+mod dashboard_date_tests {
+    use super::*;
+    #[test]
+    fn working_day_controls_sales_and_chart_not_wall_clock() {
+        let root = std::env::temp_dir().join(format!(
+            "aster-dashboard-date-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let db = crate::database::Database::open_at(root.clone()).unwrap();
+        db.create_financial_year(2040).unwrap();
+        let conn = db.year_connection(2040).unwrap();
+        conn.execute_batch("INSERT INTO customers(id,name) VALUES(1,'Test customer');
+            INSERT INTO sales_invoices(id,invoice_no,customer_id,customer_name_snap,invoice_date,taxable_paise,cgst_paise,sgst_paise,igst_paise,total_paise,received_paise,payment_mode)
+            VALUES(1,'S1',1,'Test customer','2040-12-22',10000,0,0,0,10000,0,'Credit'),
+            (2,'S2',1,'Test customer','2041-03-11',20000,0,0,0,20000,0,'Credit');").unwrap();
+        let day = crate::date::parse_dmy_or_iso("11/03/2041")
+            .map(crate::date::format_iso)
+            .unwrap();
+        let selected = load_dashboard(&conn, Period::Today, &day, "2040-12-22").unwrap();
+        assert_eq!(selected.today_sales, 20000);
+        assert_eq!(selected.daily.len(), 1);
+        assert_eq!(selected.daily[0].label, "11/03");
+        assert_eq!(selected.daily[0].sales, 20000);
+        let week = load_dashboard(&conn, Period::SevenDays, &day, "2040-12-22").unwrap();
+        assert_eq!(week.daily.first().unwrap().label, "05/03");
+        assert_eq!(week.daily.last().unwrap().label, "11/03");
+        assert_eq!(week.period_sales, 20000);
+        conn.execute_batch("INSERT INTO sales_returns(id,return_no,invoice_id,customer_id,return_date,reason,notes,created_by,taxable,cgst,sgst,igst,total) VALUES (1,'CN-1',2,1,'2041-03-12','Wrong item','','admin',5000,0,0,0,5000);").unwrap();
+        let credit_day = load_dashboard(&conn, Period::Today, "2041-03-12", "2040-12-22").unwrap();
+        assert_eq!(credit_day.today_sales, -5000);
+        assert_eq!(credit_day.daily[0].sales, -5000);
+        assert_eq!(credit_day.receivables, 25000);
+        drop(conn);
+        drop(db);
+        let _ = std::fs::remove_dir_all(root);
+    }
+}
+
+fn load_dashboard(
+    conn: &Connection,
+    period: Period,
+    today: &str,
+    calendar_date: &str,
+) -> Result<DashboardData, String> {
     let (start, end) = period_dates(period, today);
     let mut data = DashboardData::default();
 
     let today_row = conn.query_row(
-        "SELECT COALESCE(SUM(total_paise),0), COALESCE(SUM(cgst_paise+sgst_paise+igst_paise),0), COUNT(*) FROM sales_invoices WHERE status='posted' AND invoice_date=?1",
+        "SELECT COALESCE(SUM(total_paise),0), COALESCE(SUM(cgst_paise+sgst_paise+igst_paise),0), COALESCE(SUM(adjustment=0),0) FROM sales_financial_events WHERE status='posted' AND invoice_date=?1",
         [today], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?))
     ).map_err(|e| format!("Read today's sales: {e}"))?;
     data.today_sales = today_row.0;
@@ -187,7 +236,7 @@ fn load_dashboard(conn: &Connection, period: Period, today: &str) -> Result<Dash
     data.today_invoices = today_row.2;
 
     let period_row = conn.query_row(
-        "SELECT COALESCE(SUM(total_paise),0), COALESCE(SUM(cgst_paise+sgst_paise+igst_paise),0), COUNT(*) FROM sales_invoices WHERE status='posted' AND invoice_date BETWEEN ?1 AND ?2",
+        "SELECT COALESCE(SUM(total_paise),0), COALESCE(SUM(cgst_paise+sgst_paise+igst_paise),0), COALESCE(SUM(adjustment=0),0) FROM sales_financial_events WHERE status='posted' AND invoice_date BETWEEN ?1 AND ?2",
         rusqlite::params![start, end], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?))
     ).map_err(|e| format!("Read selected-period sales: {e}"))?;
     data.period_sales = period_row.0;
@@ -195,12 +244,12 @@ fn load_dashboard(conn: &Connection, period: Period, today: &str) -> Result<Dash
     data.period_invoices = period_row.2;
 
     data.receivables = conn.query_row(
-        "SELECT COALESCE(SUM(total_paise-received_paise),0) FROM sales_invoices WHERE status='posted' AND total_paise>received_paise",
+        "SELECT COALESCE(SUM(MAX(0,c.opening_balance_paise-COALESCE(t.opening_paid_paise,0)+COALESCE((SELECT SUM(total_paise-received_paise) FROM net_sales_invoices WHERE customer_id=c.id AND status='posted'),0))),0) FROM customers c LEFT JOIN customer_opening_receipt_totals t ON c.id=t.customer_id",
         [], |r| r.get(0)
     ).map_err(|e| format!("Read customer receivables: {e}"))?;
     data.overdue_receivables = conn.query_row(
-        "SELECT COALESCE(SUM(total_paise-received_paise),0) FROM sales_invoices WHERE status='posted' AND total_paise>received_paise AND invoice_date < date(?1,'-30 days')",
-        [today], |r| r.get(0)
+        "SELECT COALESCE(SUM(total_paise-received_paise),0) FROM net_sales_invoices WHERE status='posted' AND total_paise>received_paise AND invoice_date < date(?1,'-30 days')",
+        [calendar_date], |r| r.get(0)
     ).map_err(|e| format!("Read aged receivables: {e}"))?;
 
     let stock_row = conn.query_row(
@@ -217,7 +266,7 @@ fn load_dashboard(conn: &Connection, period: Period, today: &str) -> Result<Dash
 
     let expiry_row = conn.query_row(
         "SELECT COUNT(CASE WHEN b.expiry_date BETWEEN ?1 AND date(?1,'+30 days') THEN 1 END), COUNT(CASE WHEN b.expiry_date < ?1 THEN 1 END) FROM batches b WHERE b.active=1 AND (b.qty_on_hand_milli>0 OR b.free_qty_on_hand_milli>0)",
-        [today], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))
+        [calendar_date], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))
     ).map_err(|e| format!("Read batch expiry alerts: {e}"))?;
     data.expiring = expiry_row.0;
     data.expired = expiry_row.1;
@@ -226,7 +275,7 @@ fn load_dashboard(conn: &Connection, period: Period, today: &str) -> Result<Dash
         let mut stmt = conn.prepare(
             "WITH RECURSIVE days(n,day) AS (SELECT 0,date(?1) UNION ALL SELECT n+1,date(day,'+1 day') FROM days WHERE n+1<?2) \
              SELECT substr(day,9,2)||'/'||substr(day,6,2), COALESCE(SUM(s.total_paise),0), COALESCE(SUM(s.cgst_paise+s.sgst_paise+s.igst_paise),0) \
-             FROM days LEFT JOIN sales_invoices s ON s.invoice_date=days.day AND s.status='posted' GROUP BY days.n,days.day ORDER BY days.n"
+             FROM days LEFT JOIN sales_financial_events s ON s.invoice_date=days.day AND s.status='posted' GROUP BY days.n,days.day ORDER BY days.n"
         ).map_err(|e| format!("Prepare daily sales chart: {e}"))?;
         let rows = stmt
             .query_map(rusqlite::params![start, period.days()], |r| {
@@ -247,8 +296,8 @@ fn load_dashboard(conn: &Connection, period: Period, today: &str) -> Result<Dash
         let mut stmt = conn.prepare(
             "WITH RECURSIVE months(n,month) AS (SELECT 0,date(?1,'start of month','-5 months') UNION ALL SELECT n+1,date(month,'+1 month') FROM months WHERE n<5) \
              SELECT substr(month,6,2)||'/'||substr(month,3,2),\
-             COALESCE((SELECT SUM(total_paise) FROM sales_invoices WHERE status='posted' AND invoice_date>=month AND invoice_date<date(month,'+1 month')),0),\
-             COALESCE((SELECT SUM(total_paise) FROM purchase_documents WHERE status='posted' AND invoice_date>=month AND invoice_date<date(month,'+1 month')),0)\
+             COALESCE((SELECT SUM(total_paise) FROM sales_financial_events WHERE status='posted' AND invoice_date>=month AND invoice_date<date(month,'+1 month')),0),\
+             COALESCE((SELECT SUM(total) FROM purchase_financial_events WHERE event_date>=month AND event_date<date(month,'+1 month')),0)\
              FROM months ORDER BY n"
         ).map_err(|e| format!("Prepare monthly comparison chart: {e}"))?;
         let rows = stmt
@@ -267,7 +316,7 @@ fn load_dashboard(conn: &Connection, period: Period, today: &str) -> Result<Dash
     }
 
     {
-        let mut stmt = conn.prepare("SELECT payment_mode,COALESCE(SUM(amount_paise),0) FROM sales_payments WHERE payment_date BETWEEN ?1 AND ?2 GROUP BY payment_mode ORDER BY SUM(amount_paise) DESC")
+        let mut stmt = conn.prepare("SELECT payment_mode,COALESCE(SUM(amount_paise),0) FROM customer_collection_rows WHERE payment_date BETWEEN ?1 AND ?2 GROUP BY payment_mode ORDER BY SUM(amount_paise) DESC")
             .map_err(|e| format!("Prepare payment mix: {e}"))?;
         let rows = stmt
             .query_map(rusqlite::params![start, end], |r| {
@@ -320,7 +369,7 @@ fn load_dashboard(conn: &Connection, period: Period, today: &str) -> Result<Dash
              ORDER BY CASE WHEN b.expiry_date<?1 THEN 0 ELSE 1 END,b.expiry_date LIMIT 7"
         ).map_err(|e| format!("Prepare stock watch list: {e}"))?;
         let rows = stmt
-            .query_map([today], |r| {
+            .query_map([calendar_date], |r| {
                 Ok(WatchItem {
                     product: r.get(0)?,
                     batch: r.get(1)?,
@@ -338,7 +387,7 @@ fn load_dashboard(conn: &Connection, period: Period, today: &str) -> Result<Dash
     }
 
     {
-        let mut stmt = conn.prepare("SELECT product_name_snap,COALESCE(SUM(quantity_milli),0) AS qty FROM sales_invoice_items i JOIN sales_invoices s ON s.id=i.invoice_id WHERE s.status='posted' AND s.invoice_date>=date(?1,'-29 days') AND s.invoice_date<=?1 GROUP BY i.product_id,product_name_snap ORDER BY qty DESC LIMIT 5")
+        let mut stmt = conn.prepare("SELECT product_name_snap,COALESCE(SUM(quantity_milli),0) AS qty FROM sales_item_events WHERE invoice_date>=date(?1,'-29 days') AND invoice_date<=?1 GROUP BY product_id,product_name_snap HAVING qty>0 ORDER BY qty DESC LIMIT 5")
             .map_err(|e| format!("Prepare best sellers: {e}"))?;
         let rows = stmt
             .query_map([today], |r| {
@@ -475,8 +524,17 @@ fn page(ui: &mut Ui, app: &AsterApp, nav: &Cell<Option<Go>>) {
         _ => Period::SevenDays,
     };
     let period_before = period;
-    let (year, month, day) = crate::date::local_date();
-    let today = format!("{year:04}-{month:02}-{day:02}");
+    let calendar_date = crate::date::format_iso(crate::date::local_date());
+    let today = crate::date::parse_dmy_or_iso(&app.date_text)
+        .map(crate::date::format_iso)
+        .filter(|date| crate::date::in_financial_year(date, app.selected_year));
+    let Some(today) = today else {
+        ui.colored_label(
+            RED_INK,
+            "Select a valid working date in this financial year.",
+        );
+        return;
+    };
 
     // Animation clocks: restart when the screen is reopened (no frames for a while).
     let motion_id = Id::new("aster_dashboard_motion");
@@ -506,9 +564,12 @@ fn page(ui: &mut Ui, app: &AsterApp, nav: &Cell<Option<Go>>) {
                     .color(INK),
             );
             ui.label(
-                RichText::new("A clear view of your billing and stock activity.")
-                    .size(14.0)
-                    .color(MUTED),
+                RichText::new(format!(
+                    "Working date: {} · Stock expiry uses calendar date",
+                    app.date_text
+                ))
+                .size(14.0)
+                .color(MUTED),
             );
         });
         ui.allocate_ui_with_layout(
@@ -550,7 +611,7 @@ fn page(ui: &mut Ui, app: &AsterApp, nav: &Cell<Option<Go>>) {
                 if let Some(i) = segmented(
                     ui,
                     Id::new("aster_dash_period_seg"),
-                    &["Today", "7 days", "30 days"],
+                    &["Working day", "7 days", "30 days"],
                     selected,
                     SURFACE,
                 ) {
@@ -589,14 +650,17 @@ fn page(ui: &mut Ui, app: &AsterApp, nav: &Cell<Option<Go>>) {
         || cached
             .as_ref()
             .map(|c| {
-                c.year != app.selected_year || c.period != period_num || now - c.loaded_at > 30.0
+                c.year != app.selected_year
+                    || c.period != period_num
+                    || c.working_date != today
+                    || now - c.loaded_at > 30.0
             })
             .unwrap_or(true);
     if should_load {
         let result = match &app.db {
             Some(db) => db
                 .year_connection(app.selected_year)
-                .and_then(|conn| load_dashboard(&conn, period, &today)),
+                .and_then(|conn| load_dashboard(&conn, period, &today, &calendar_date)),
             None => Err("The database is not connected.".to_owned()),
         };
         ctx.data_mut(|d| {
@@ -605,6 +669,7 @@ fn page(ui: &mut Ui, app: &AsterApp, nav: &Cell<Option<Go>>) {
                 Cached {
                     year: app.selected_year,
                     period: period_num,
+                    working_date: today.clone(),
                     loaded_at: now,
                     data: result,
                 },
@@ -646,6 +711,7 @@ fn page(ui: &mut Ui, app: &AsterApp, nav: &Cell<Option<Go>>) {
                             Cached {
                                 year: 0,
                                 period: 255,
+                                working_date: String::new(),
                                 loaded_at: 0.0,
                                 data: Err("Refresh requested".into()),
                             },
@@ -683,7 +749,7 @@ fn page(ui: &mut Ui, app: &AsterApp, nav: &Cell<Option<Go>>) {
     // ---- row 2: sales & GST chart + quick actions -------------------------------------
     let n_days = data.daily.len();
     let chart_sub = if period == Period::Today {
-        "Today's billing volume and tax collected.".to_owned()
+        format!("Billing volume and tax collected on {}.", app.date_text)
     } else {
         format!("Daily billing volume and tax collected over the last {n_days} days.")
     };
@@ -1033,7 +1099,7 @@ fn page(ui: &mut Ui, app: &AsterApp, nav: &Cell<Option<Go>>) {
 fn build_kpis(data: &DashboardData, period: Period) -> Vec<Kpi> {
     let (sales_label, sales_value, invoices, gst) = match period {
         Period::Today => (
-            "Today's sales".to_owned(),
+            "Working-day sales".to_owned(),
             data.today_sales,
             data.today_invoices,
             data.today_gst,
@@ -1937,6 +2003,37 @@ fn paint_tip(
     }
 }
 
+fn signed_grid(p: &egui::Painter, plot: Rect, raw_min: f64, raw_max: f64) -> (f32, f32) {
+    let raw_max = raw_max.max(0.0);
+    let step = nice_step((raw_max - raw_min) / 3.0);
+    let lower = (raw_min / step).floor() * step;
+    let upper = if raw_min < 0.0 {
+        (raw_max / step).ceil() * step
+    } else {
+        step * 3.0
+    };
+    let span = (upper - lower).max(step) as f32;
+    let zero_y = plot.bottom() + (lower as f32 / span) * plot.height();
+    if raw_min >= 0.0 {
+        grid(p, plot, step);
+    } else {
+        let ticks = ((upper - lower) / step).round() as usize;
+        for i in 0..=ticks {
+            let value = lower + i as f64 * step;
+            let y = plot.bottom() - ((value - lower) as f32 / span) * plot.height();
+            p.hline(plot.x_range(), y, Stroke::new(1.0, BORDER));
+            p.text(
+                pos2(plot.left() - 8.0, y),
+                Align2::RIGHT_CENTER,
+                compact_money(value as i64),
+                crate::theme::mono(11.0),
+                SOFT,
+            );
+        }
+    }
+
+    (zero_y, span)
+}
 fn line_chart(ui: &mut Ui, m: &Motion, points: &[DailyPoint]) {
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 196.0), Sense::hover());
     let p = ui.painter().clone();
@@ -1952,10 +2049,13 @@ fn line_chart(ui: &mut Ui, m: &Motion, points: &[DailyPoint]) {
     }
     let plot = Rect::from_min_max(rect.min + vec2(50.0, 16.0), rect.max - vec2(12.0, 28.0));
     let raw_max = points.iter().map(|v| v.sales.max(v.gst)).max().unwrap_or(0) as f64;
-    let step = nice_step(raw_max / 3.0);
-    let top_val = (step * 3.0) as f32;
-    grid(&p, plot, step);
-
+    let raw_min = points
+        .iter()
+        .map(|v| v.sales.min(v.gst))
+        .min()
+        .unwrap_or(0)
+        .min(0) as f64;
+    let (zero_y, span) = signed_grid(&p, plot, raw_min, raw_max);
     let n = points.len();
     let inset = 22.0f32;
     let x_at = |i: usize| {
@@ -1965,7 +2065,7 @@ fn line_chart(ui: &mut Ui, m: &Motion, points: &[DailyPoint]) {
             plot.center().x
         }
     };
-    let y_at = |v: i64| plot.bottom() - (v.max(0) as f32 / top_val) * plot.height();
+    let y_at = |v: i64| zero_y - (v as f32 / span) * plot.height();
     let sales: Vec<egui::Pos2> = points
         .iter()
         .enumerate()
@@ -2000,9 +2100,9 @@ fn line_chart(ui: &mut Ui, m: &Motion, points: &[DailyPoint]) {
         for w in sales_line.windows(2) {
             let i = mesh.vertices.len() as u32;
             mesh.colored_vertex(w[0], top_col);
-            mesh.colored_vertex(pos2(w[0].x, plot.bottom()), bot_col);
+            mesh.colored_vertex(pos2(w[0].x, zero_y), bot_col);
             mesh.colored_vertex(w[1], top_col);
-            mesh.colored_vertex(pos2(w[1].x, plot.bottom()), bot_col);
+            mesh.colored_vertex(pos2(w[1].x, zero_y), bot_col);
             mesh.add_triangle(i, i + 1, i + 2);
             mesh.add_triangle(i + 1, i + 3, i + 2);
         }
@@ -2035,7 +2135,7 @@ fn line_chart(ui: &mut Ui, m: &Motion, points: &[DailyPoint]) {
         }
     }
 
-    // x labels (last one is "Today")
+    // Label the actual plotted date, not the system clock.
     let every = if n <= 8 {
         1
     } else {
@@ -2045,7 +2145,7 @@ fn line_chart(ui: &mut Ui, m: &Motion, points: &[DailyPoint]) {
         let last = i + 1 == n;
         if last || (i % every == 0 && n - 1 - i >= every) {
             let (text, color) = if last {
-                ("Today".to_owned(), PURPLE)
+                (pretty_day(&v.label), PURPLE)
             } else {
                 (pretty_day(&v.label), MUTED)
             };
@@ -2087,11 +2187,7 @@ fn line_chart(ui: &mut Ui, m: &Motion, points: &[DailyPoint]) {
                 PURPLE_SOFT,
                 Stroke::new(2.0_f32, Color32::WHITE),
             );
-            let label = if idx + 1 == n {
-                format!("{} · Today", pretty_day(&points[idx].label))
-            } else {
-                pretty_day(&points[idx].label)
-            };
+            let label = pretty_day(&points[idx].label);
             paint_tip(
                 ui.ctx(),
                 pos2(x, sales[idx].y),
@@ -2133,10 +2229,13 @@ fn bar_chart(ui: &mut Ui, _m: &Motion, points: &[MonthPoint]) {
         .map(|v| v.sales.max(v.purchases))
         .max()
         .unwrap_or(0) as f64;
-    let step = nice_step(raw_max / 3.0);
-    let top_val = (step * 3.0) as f32;
-    grid(&p, plot, step);
-
+    let raw_min = points
+        .iter()
+        .map(|v| v.purchases.min(v.sales))
+        .min()
+        .unwrap_or(0)
+        .min(0) as f64;
+    let (zero_y, span) = signed_grid(&p, plot, raw_min, raw_max);
     let n = points.len();
     let group = plot.width() / n as f32;
     let bw = (group * 0.26).min(24.0);
@@ -2159,29 +2258,29 @@ fn bar_chart(ui: &mut Ui, _m: &Motion, points: &[MonthPoint]) {
             );
         }
         let t = 1.0_f32;
-        let hs = v.sales as f32 / top_val * plot.height() * t;
-        let hp = v.purchases as f32 / top_val * plot.height() * t;
+        let hs = v.sales as f32 / span * plot.height() * t;
+        let hp = v.purchases as f32 / span * plot.height() * t;
         let round = CornerRadius {
             nw: 4,
             ne: 4,
             sw: 0,
             se: 0,
         };
-        if hs > 0.5 {
+        if hs.abs() > 0.5 {
             p.rect_filled(
                 Rect::from_min_max(
-                    pos2(cx - bw - 1.5, plot.bottom() - hs),
-                    pos2(cx - 1.5, plot.bottom()),
+                    pos2(cx - bw - 1.5, zero_y.min(zero_y - hs)),
+                    pos2(cx - 1.5, zero_y.max(zero_y - hs)),
                 ),
                 round,
                 PURPLE,
             );
         }
-        if hp > 0.5 {
+        if hp.abs() > 0.5 {
             p.rect_filled(
                 Rect::from_min_max(
-                    pos2(cx + 1.5, plot.bottom() - hp),
-                    pos2(cx + bw + 1.5, plot.bottom()),
+                    pos2(cx + 1.5, zero_y.min(zero_y - hp)),
+                    pos2(cx + bw + 1.5, zero_y.max(zero_y - hp)),
                 ),
                 round,
                 PURPLE_BAR,
@@ -2211,7 +2310,7 @@ fn bar_chart(ui: &mut Ui, _m: &Motion, points: &[MonthPoint]) {
                     12.0,
                 ),
                 (
-                    format!("Purchases  {}", money(v.purchases)),
+                    format!("Net purchases  {}", money(v.purchases)),
                     PURPLE_BAR,
                     12.0,
                 ),
@@ -2222,7 +2321,7 @@ fn bar_chart(ui: &mut Ui, _m: &Motion, points: &[MonthPoint]) {
 
 fn payment_mix(ui: &mut Ui, _m: &Motion, data: &DashboardData, period: Period) {
     let title = match period {
-        Period::Today => "TODAY'S PAYMENT MIX".to_owned(),
+        Period::Today => "WORKING-DAY PAYMENT MIX".to_owned(),
         Period::SevenDays => "7-DAY PAYMENT MIX".to_owned(),
         Period::ThirtyDays => "30-DAY PAYMENT MIX".to_owned(),
     };
@@ -2342,4 +2441,8 @@ fn top_products(ui: &mut Ui, _m: &Motion, items: &[(String, i64)]) {
         }
         ui.add_space(12.0);
     }
+}
+
+pub(crate) fn invalidate_after_return(ctx: &egui::Context) {
+    ctx.data_mut(|d| d.remove::<Cached>(egui::Id::new("aster_dashboard_data_cache")));
 }

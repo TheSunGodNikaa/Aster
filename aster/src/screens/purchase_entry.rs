@@ -1019,13 +1019,14 @@ fn invoice_card(ui: &mut egui::Ui, s: &mut State, app: &AsterApp, w: f32, _now: 
                     let selected = parse_date(&s.invoice_date)
                         .map(crate::date::format_iso)
                         .unwrap_or_else(|| crate::date::format_iso(crate::date::ist_date()));
+                    let (min, max) = crate::date::financial_year_bounds(app.selected_year);
                     if let Some(picked) = s.date_picker.show(
                         ui.ctx(),
                         "purchase_invoice_date_picker",
                         picker_anchor,
                         &selected,
-                        None,
-                        None,
+                        Some(&min),
+                        Some(&max),
                     ) {
                         s.invoice_date = crate::date::iso_to_dmy(&picked).unwrap_or_default();
                     }
@@ -1033,7 +1034,13 @@ fn invoice_card(ui: &mut egui::Ui, s: &mut State, app: &AsterApp, w: f32, _now: 
                 outline_error(
                     ui,
                     r.inner.rect,
-                    submitted && parse_date(&s.invoice_date).is_none(),
+                    submitted
+                        && !parse_date(&s.invoice_date).is_some_and(|date| {
+                            crate::date::in_financial_year(
+                                &crate::date::format_iso(date),
+                                app.selected_year,
+                            )
+                        }),
                     Id::unique("pe_err_date"),
                 );
             });

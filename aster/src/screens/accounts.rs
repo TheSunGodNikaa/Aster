@@ -36,6 +36,7 @@ enum AccountFilter {
     All,
     Due,
     Settled,
+    Credit,
     Inactive,
 }
 
@@ -61,13 +62,14 @@ struct Account {
     sales: i64,
     received: i64,
     purchases: i64,
+    opening_paid: i64,
 }
 
 impl Account {
     fn balance(&self, kind: AccountType) -> i64 {
         match kind {
             AccountType::Customers => self.opening + self.sales - self.received,
-            AccountType::Suppliers => self.opening + self.purchases,
+            AccountType::Suppliers => self.opening + self.purchases - self.received,
         }
     }
 
@@ -79,9 +81,7 @@ impl Account {
     }
 
     fn over_limit(&self, kind: AccountType) -> bool {
-        kind == AccountType::Customers
-            && self.credit_limit > 0
-            && self.balance(kind) > self.credit_limit
+        self.credit_limit > 0 && self.balance(kind) > self.credit_limit
     }
 }
 
@@ -122,6 +122,168 @@ struct State {
     loaded_search: String,
     error: String,
     notice: String,
+    supplier_payments: Vec<crate::database::SupplierPaymentRecord>,
+    supplier_form: Option<SupplierForm>,
+    supplier_reversal: Option<(i64, String)>,
+    ledger: Vec<crate::database::LedgerRow>,
+}
+
+#[derive(Clone, Default)]
+struct SupplierForm {
+    supplier_id: i64,
+    date: String,
+    date_picker: crate::widgets::DatePickerState,
+    method: usize,
+    reference: String,
+    notes: String,
+    allocations: Vec<(i64, String, i64, String)>,
+    error: String,
+}
+
+impl SupplierForm {
+    fn date_iso(&self) -> Option<String> {
+        crate::date::parse_dmy_or_iso(&self.date).map(crate::date::format_iso)
+    }
+
+    fn allocation_total(&self) -> Option<i64> {
+        self.allocations
+            .iter()
+            .try_fold(0i64, |sum, (_, _, due, amount)| {
+                if amount.trim().is_empty() {
+                    Some(sum)
+                } else {
+                    super::invoices::parse_rupees(amount)
+                        .filter(|value| value <= due)
+                        .and_then(|value| sum.checked_add(value))
+                }
+            })
+    }
+
+    fn can_post(&self, year: i32, payable: i64) -> bool {
+        self.allocation_total()
+            .is_some_and(|value| value > 0 && value <= payable)
+            && self
+                .date_iso()
+                .is_some_and(|date| crate::date::in_financial_year(&date, year))
+    }
+}
+
+fn draw_allocation_rows(ui: &mut Ui, form: &mut SupplierForm) -> Vec<Rect> {
+    let width = ui.available_width();
+    let amount_width = (width * 0.24).clamp(65.0, 110.0);
+    let due_width = (width * 0.25).clamp(80.0, 135.0);
+    let label_width = (width - amount_width - due_width - 68.0).max(60.0);
+    let mut inputs = Vec::new();
+    egui::Grid::new("supplier_allocation_grid")
+        .num_columns(4)
+        .spacing([8.0, 8.0])
+        .min_col_width(0.0)
+        .show(ui, |ui| {
+            ui.label(caps("DOCUMENT"));
+            ui.label(caps("DUE"));
+            ui.label(caps("AMOUNT"));
+            ui.label("");
+            ui.end_row();
+            for (id, label, due, amount) in &mut form.allocations {
+                ui.add_sized([label_width, 0.0], egui::Label::new(label.as_str()).wrap());
+                ui.add_sized(
+                    [due_width, 0.0],
+                    egui::Label::new(format_paise(*due)).wrap(),
+                );
+                let edit = ui
+                    .push_id(*id, |ui| {
+                        ui.add(
+                            egui::TextEdit::singleline(amount)
+                                .desired_width(amount_width)
+                                .hint_text("0.00"),
+                        )
+                    })
+                    .inner;
+                inputs.push(edit.rect);
+                if ui.small_button("Full").clicked() {
+                    *amount = format!("{}.{:02}", *due / 100, *due % 100);
+                }
+                ui.end_row();
+            }
+        });
+    inputs
+}
+
+#[cfg(test)]
+mod payment_ui_tests {
+    use super::*;
+
+    fn form() -> SupplierForm {
+        SupplierForm {
+            date: "2026-12-22".into(),
+            allocations: vec![
+                (0, "Opening balance".into(), 100_000, "500".into()),
+                (
+                    1,
+                    "PUR-2026-000001 · 2026-11-08".into(),
+                    200_000,
+                    "1000".into(),
+                ),
+                (
+                    2,
+                    "PUR-2026-000002 · 2026-11-10".into(),
+                    300_000,
+                    "1500".into(),
+                ),
+            ],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn supplier_payment_form_rejects_invalid_allocations_and_dates() {
+        let mut form = form();
+        assert_eq!(form.allocation_total(), Some(300_000));
+        assert!(form.can_post(2026, 600_000));
+        assert!(!form.can_post(2026, 299_999));
+        form.allocations[1].3 = "2000.01".into();
+        assert_eq!(form.allocation_total(), None);
+        assert!(!form.can_post(2026, 600_000));
+        form.allocations[1].3 = "1000".into();
+        form.date = "2027-04-01".into();
+        assert!(!form.can_post(2026, 600_000));
+        form.date = "2026-03-31".into();
+        assert!(!form.can_post(2026, 600_000));
+    }
+
+    #[test]
+    fn supplier_allocation_amount_fields_align_at_two_widths() {
+        for width in [440.0, 800.0] {
+            let ctx = egui::Context::default();
+            crate::theme::set_light_theme(&ctx);
+            let mut form = form();
+            let mut rects = Vec::new();
+            for _ in 0..3 {
+                let mut output = ctx.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(width, 500.0))),
+                        ..Default::default()
+                    },
+                    |ui| {
+                        apply_style(ui);
+                        rects = draw_allocation_rows(ui, &mut form);
+                    },
+                );
+                output.textures_delta.clear();
+            }
+            assert_eq!(rects.len(), 3);
+            for rect in &rects {
+                assert!(
+                    (rect.left() - rects[0].left()).abs() < 1.0,
+                    "unaligned at width {width}: {rects:?}"
+                );
+                assert!(
+                    rect.left() >= 0.0 && rect.right() <= width,
+                    "overflow at width {width}: {rects:?}"
+                );
+            }
+        }
+    }
 }
 
 // ───────────────────────── Entry point ─────────────────────────
@@ -245,7 +407,7 @@ fn draw_metrics(ui: &mut Ui, state: &State) {
     let count = state.accounts.len();
     let active = state.accounts.iter().filter(|a| a.active).count();
     let activity: i64 = state.accounts.iter().map(|a| a.activity(kind)).sum();
-    let balance: i64 = state.accounts.iter().map(|a| a.balance(kind)).sum();
+    let balance: i64 = state.accounts.iter().map(|a| a.balance(kind).max(0)).sum();
     let over = state.accounts.iter().filter(|a| a.over_limit(kind)).count();
     let with_balance = state
         .accounts
@@ -264,9 +426,9 @@ fn draw_metrics(ui: &mut Ui, state: &State) {
         metric(
             &mut cols[1],
             if kind == AccountType::Customers {
-                "POSTED SALES"
+                "NET SALES"
             } else {
-                "POSTED PURCHASES"
+                "NET PURCHASES"
             },
             &format_paise(activity),
             "Current financial year",
@@ -279,7 +441,11 @@ fn draw_metrics(ui: &mut Ui, state: &State) {
             } else {
                 "PAYABLES"
             },
-            &format_paise(balance),
+            &format_paise(if kind == AccountType::Suppliers {
+                state.accounts.iter().map(|a| a.balance(kind).max(0)).sum()
+            } else {
+                balance
+            }),
             &format!("{with_balance} accounts with a balance"),
             c::WARNING,
         );
@@ -298,9 +464,15 @@ fn draw_metrics(ui: &mut Ui, state: &State) {
         } else {
             metric(
                 &mut cols[3],
-                "ACTIVE SUPPLIERS",
-                &active.to_string(),
-                "Currently trading",
+                "SUPPLIER CREDITS",
+                &format_paise(
+                    state
+                        .accounts
+                        .iter()
+                        .map(|a| (-a.balance(kind)).max(0))
+                        .sum(),
+                ),
+                "Credit balances available",
                 c::SUCCESS_TEXT,
             );
         }
@@ -332,7 +504,6 @@ fn portfolio_card(ui: &mut Ui, state: &State) {
         let opening: i64 = state.accounts.iter().map(|a| a.opening.max(0)).sum();
         let sales: i64 = state.accounts.iter().map(|a| a.sales).sum();
         let received: i64 = state.accounts.iter().map(|a| a.received).sum();
-        let purchases: i64 = state.accounts.iter().map(|a| a.purchases).sum();
 
         let (segs, top, bottom) = if kind == AccountType::Customers {
             let outstanding = (sales - received).max(0);
@@ -366,17 +537,17 @@ fn portfolio_card(ui: &mut Ui, state: &State) {
             (
                 vec![
                     Seg {
-                        label: "Opening balances",
-                        amount: opening,
+                        label: "Paid",
+                        amount: received.max(0),
                         color: c::INFO,
                     },
                     Seg {
-                        label: "Purchases",
-                        amount: purchases.max(0),
+                        label: "Outstanding",
+                        amount: state.accounts.iter().map(|a| a.balance(kind).max(0)).sum(),
                         color: c::PRIMARY,
                     },
                 ],
-                compact(opening + purchases),
+                compact(state.accounts.iter().map(|a| a.balance(kind).max(0)).sum()),
                 "total payable".to_owned(),
             )
         };
@@ -491,7 +662,7 @@ fn top_accounts_card(ui: &mut Ui, app: &AsterApp, state: &mut State) {
     });
 }
 
-fn draw_workspace(ui: &mut Ui, app: &AsterApp, state: &mut State) {
+fn draw_workspace(ui: &mut Ui, app: &mut AsterApp, state: &mut State) {
     let available = ui.available_width();
     let gap = 18.0;
 
@@ -564,6 +735,7 @@ fn draw_account_list(ui: &mut Ui, app: &AsterApp, state: &mut State) {
                 ("All", AccountFilter::All),
                 ("With balance", AccountFilter::Due),
                 ("Settled", AccountFilter::Settled),
+                ("Credit", AccountFilter::Credit),
                 ("Inactive", AccountFilter::Inactive),
             ] {
                 let n = state
@@ -673,7 +845,7 @@ fn draw_account_list(ui: &mut Ui, app: &AsterApp, state: &mut State) {
     });
 }
 
-fn draw_account_detail(ui: &mut Ui, app: &AsterApp, state: &mut State) {
+fn draw_account_detail(ui: &mut Ui, app: &mut AsterApp, state: &mut State) {
     let Some(account) = state
         .accounts
         .iter()
@@ -693,6 +865,10 @@ fn draw_account_detail(ui: &mut Ui, app: &AsterApp, state: &mut State) {
     };
 
     draw_profile(ui, &account, state.kind);
+    ui.add_space(14.0);
+    draw_supplier_payments(ui, app, state, &account);
+    ui.add_space(14.0);
+    draw_ledger(ui, state);
     ui.add_space(14.0);
 
     let available = ui.available_width();
@@ -801,7 +977,7 @@ fn draw_profile(ui: &mut Ui, account: &Account, kind: AccountType) {
                 &format_paise(account.opening),
             );
             if kind == AccountType::Customers {
-                detail(&mut cols[1], "POSTED SALES", &format_paise(account.sales));
+                detail(&mut cols[1], "NET SALES", &format_paise(account.sales));
                 detail(&mut cols[2], "RECEIVED", &format_paise(account.received));
             } else {
                 detail(
@@ -809,12 +985,12 @@ fn draw_profile(ui: &mut Ui, account: &Account, kind: AccountType) {
                     "POSTED PURCHASES",
                     &format_paise(account.purchases),
                 );
-                detail(&mut cols[2], "PAYMENTS", "Tracking not available");
+                detail(&mut cols[2], "PAYMENTS", &format_paise(account.received));
             }
         });
 
         // Credit limit utilisation (customers only)
-        if kind == AccountType::Customers {
+        if kind == AccountType::Customers || kind == AccountType::Suppliers {
             ui.add_space(4.0);
             ui.label(caps("CREDIT LIMIT USAGE"));
             ui.add_space(2.0);
@@ -855,12 +1031,416 @@ fn draw_profile(ui: &mut Ui, account: &Account, kind: AccountType) {
                 );
             } else {
                 ui.label(
-                    RichText::new("No credit limit set for this customer")
+                    RichText::new("No credit limit set for this account")
                         .font(crate::theme::body(13.0))
                         .color(c::ON_SURFACE_VARIANT),
                 );
             }
         }
+    });
+}
+
+fn draw_supplier_payments(ui: &mut Ui, app: &mut AsterApp, state: &mut State, account: &Account) {
+    let customer = state.kind == AccountType::Customers;
+    let working_date = crate::date::parse_dmy_or_iso(&app.date_text)
+        .map(crate::date::format_iso)
+        .unwrap_or_default();
+    let mut reload = false;
+    card(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.vertical(|ui| {
+                section_title(
+                    ui,
+                    if customer {
+                        "Customer receipts"
+                    } else {
+                        "Supplier payments"
+                    },
+                    if customer {
+                        "Settle sales invoices or carried opening balances"
+                    } else {
+                        "Settle purchases or carried opening balances"
+                    },
+                );
+                ui.label(format!(
+                    "Opening balance remaining: {}",
+                    format_paise((account.opening - account.opening_paid).max(0))
+                ));
+            });
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if ui
+                    .add_enabled_ui(
+                        account.balance(state.kind) > 0 && state.supplier_form.is_none(),
+                        |ui| {
+                            crate::widgets::button_primary(
+                                ui,
+                                if customer {
+                                    "Record receipt"
+                                } else {
+                                    "Record payment"
+                                },
+                            )
+                        },
+                    )
+                    .inner
+                    .clicked()
+                {
+                    let mut allocations = Vec::new();
+                    let opening = (account.opening - account.opening_paid).max(0);
+                    if opening > 0 {
+                        allocations.push((0, "Opening balance".into(), opening, String::new()));
+                    }
+                    allocations.extend(state.documents.iter().filter(|d| d.due() > 0).map(|d| {
+                        (
+                            d.id,
+                            format!("{} · {}", d.number, d.date),
+                            d.due(),
+                            String::new(),
+                        )
+                    }));
+                    state.supplier_form = Some(SupplierForm {
+                        supplier_id: account.id,
+                        date: crate::date::iso_to_dmy(&working_date).unwrap_or_default(),
+                        allocations,
+                        ..Default::default()
+                    });
+                }
+            });
+        });
+        if let Some(form) = state.supplier_form.as_mut() {
+            ui.separator();
+            const MODES: [&str; 4] = ["Cash", "UPI", "Bank transfer", "Cheque"];
+            ui.columns(2, |cols| {
+                let label = if customer {
+                    "Receipt date"
+                } else {
+                    "Payment date"
+                };
+                cols[0].label(
+                    RichText::new(label)
+                        .font(crate::theme::type_scale::label_sm())
+                        .color(c::ON_SURFACE_VARIANT),
+                );
+                cols[0].horizontal(|ui| {
+                    let width = (ui.available_width() - 48.0).max(64.0);
+                    ui.add_sized(
+                        [width, crate::theme::density(ui.ctx()).field_height()],
+                        egui::TextEdit::singleline(&mut form.date).hint_text("DD/MM/YYYY"),
+                    );
+                    let trigger =
+                        crate::widgets::date_picker_trigger(ui, form.date_picker.is_open());
+                    let (min, max) = crate::date::financial_year_bounds(state.year);
+                    let selected = form.date_iso().unwrap_or_else(|| min.clone());
+                    if trigger.clicked() {
+                        form.date_picker.open_for(&selected);
+                    }
+                    if let Some(date) = form.date_picker.show(
+                        ui.ctx(),
+                        "account_payment_date",
+                        trigger.rect,
+                        &selected,
+                        Some(&min),
+                        Some(&max),
+                    ) {
+                        form.date = crate::date::iso_to_dmy(&date).unwrap_or_default();
+                    }
+                });
+                cols[1].label(
+                    RichText::new("Payment method")
+                        .font(crate::theme::type_scale::label_sm())
+                        .color(c::ON_SURFACE_VARIANT),
+                );
+                egui::ComboBox::from_id_salt("supplier_payment_mode")
+                    .width(cols[1].available_width())
+                    .selected_text(MODES[form.method])
+                    .show_ui(&mut cols[1], |ui| {
+                        for (i, method) in MODES.iter().enumerate() {
+                            ui.selectable_value(&mut form.method, i, *method);
+                        }
+                    });
+            });
+            crate::widgets::field(
+                ui,
+                "Reference / transaction ID",
+                &mut form.reference,
+                crate::widgets::FieldOptions {
+                    hint: "Optional bank, UPI or cheque reference",
+                    ..Default::default()
+                },
+            );
+            crate::widgets::field(
+                ui,
+                "Notes",
+                &mut form.notes,
+                crate::widgets::FieldOptions {
+                    hint: "Optional payment notes",
+                    ..Default::default()
+                },
+            );
+            ui.add_space(8.0);
+            ui.label("Allocate payment (₹)");
+            ScrollArea::vertical()
+                .id_salt("supplier_payment_allocations")
+                .max_height(260.0)
+                .show(ui, |ui| {
+                    draw_allocation_rows(ui, form);
+                });
+            let total = form.allocation_total();
+            let valid = form.can_post(state.year, account.balance(state.kind));
+            egui::Frame::new()
+                .fill(c::PRIMARY_CONTAINER)
+                .corner_radius(8)
+                .inner_margin(12)
+                .show(ui, |ui| {
+                    ui.columns(2, |cols| {
+                        cols[0].label(
+                            RichText::new(if customer {
+                                "Receipt total"
+                            } else {
+                                "Payment total"
+                            })
+                            .font(crate::theme::type_scale::label_sm())
+                            .color(c::ON_SURFACE_VARIANT),
+                        );
+                        cols[0].label(
+                            RichText::new(
+                                total
+                                    .map(format_paise)
+                                    .unwrap_or_else(|| "Invalid allocation".into()),
+                            )
+                            .font(crate::theme::type_scale::headline_md())
+                            .color(c::PRIMARY),
+                        );
+                        cols[1].label(
+                            RichText::new("Balance after posting")
+                                .font(crate::theme::type_scale::label_sm())
+                                .color(c::ON_SURFACE_VARIANT),
+                        );
+                        cols[1].label(
+                            RichText::new(
+                                total
+                                    .filter(|_| valid)
+                                    .map(|value| format_paise(account.balance(state.kind) - value))
+                                    .unwrap_or_else(|| "—".into()),
+                            )
+                            .font(crate::theme::type_scale::headline_md()),
+                        );
+                    });
+                });
+            if !valid {
+                crate::theme::muted_ui(
+                    ui,
+                    if total.is_none() {
+                        "Check allocation amounts; each must be within the document's due amount."
+                    } else if !form
+                        .date_iso()
+                        .is_some_and(|date| crate::date::in_financial_year(&date, state.year))
+                    {
+                        "Choose a date inside the selected financial year."
+                    } else {
+                        "Allocate a positive amount within the outstanding balance."
+                    },
+                );
+            }
+            if !form.error.is_empty() {
+                ui.colored_label(c::ERROR, &form.error);
+            }
+            let mut cancel = false;
+            ui.horizontal(|ui| {
+                if ui
+                    .add_enabled_ui(valid, |ui| {
+                        crate::widgets::button_primary(
+                            ui,
+                            if customer {
+                                "Post receipt"
+                            } else {
+                                "Post payment"
+                            },
+                        )
+                    })
+                    .inner
+                    .clicked()
+                {
+                    let mut draft = crate::database::SupplierPaymentDraft {
+                        supplier_id: form.supplier_id,
+                        payment_date: form.date_iso().unwrap_or_default(),
+                        payment_mode: MODES[form.method].into(),
+                        reference_no: form.reference.clone(),
+                        notes: form.notes.clone(),
+                        ..Default::default()
+                    };
+                    for (id, _, _, value) in &form.allocations {
+                        if let Some(amount) = super::invoices::parse_rupees(value) {
+                            if *id == 0 {
+                                draft.opening_paise = amount;
+                            } else {
+                                draft.allocations.push((*id, amount));
+                            }
+                        }
+                    }
+                    match app
+                        .db
+                        .as_ref()
+                        .ok_or("Database unavailable.".to_owned())
+                        .and_then(|db| {
+                            if customer {
+                                db.record_customer_receipt(
+                                    state.year,
+                                    &crate::database::CustomerReceiptDraft {
+                                        customer_id: draft.supplier_id,
+                                        payment_date: draft.payment_date,
+                                        payment_mode: draft.payment_mode,
+                                        reference_no: draft.reference_no,
+                                        notes: draft.notes,
+                                        opening_paise: draft.opening_paise,
+                                        allocations: draft.allocations,
+                                    },
+                                    &app.current_user,
+                                )
+                            } else {
+                                db.record_supplier_payment(state.year, &draft, &app.current_user)
+                            }
+                        }) {
+                        Ok(id) => {
+                            app.notification_center.success_toast(format!(
+                                "{} #{id} recorded.",
+                                if customer {
+                                    "Customer receipt"
+                                } else {
+                                    "Supplier payment"
+                                }
+                            ));
+                            reload = true;
+                        }
+                        Err(error) => form.error = error,
+                    }
+                }
+                cancel = ui
+                    .add(crate::widgets::button_secondary(ui, "Cancel"))
+                    .clicked();
+            });
+            if cancel {
+                state.supplier_form = None;
+            }
+        }
+        ui.add_space(8.0);
+        ui.collapsing(if customer {"Receipt history"} else {"Payment history"}, |ui| {
+            if state.supplier_payments.is_empty() { ui.label("No payments recorded."); }
+            for payment in &state.supplier_payments {
+                ui.separator();
+                ui.horizontal_wrapped(|ui| {
+                    let reference = if customer && payment.id < 0 { format!("Invoice payment #{}", -payment.id) } else { format!("#{}",payment.id) };
+                    ui.label(RichText::new(format!("{} · {} · {}",reference,payment.date,format_paise(payment.amount))).strong());
+                    ui.label(&payment.mode);
+                    if let Some(date)=&payment.reversed_date { ui.colored_label(c::ERROR,format!("Reversed {date}")); }
+                    else if customer && payment.id < 0 { ui.label("Invoice receipt"); }
+                    else if ui.small_button("Reverse").clicked() {state.supplier_reversal=Some((payment.id,String::new()));}
+                });
+                if payment.opening>0 {ui.label(format!("Opening balance: {}",format_paise(payment.opening)));}
+                if !payment.allocations.is_empty() { ui.label(&payment.allocations); }
+                if !payment.created_by.is_empty() {ui.label(format!("Recorded by {}",payment.created_by));}
+                if !payment.reference.is_empty(){ ui.label(format!("Reference: {}",payment.reference)); }
+                if !payment.notes.is_empty(){ ui.label(&payment.notes); }
+                if let Some(reason)=&payment.reversal_reason {ui.label(format!("Reason: {reason}"));}
+            }
+            if let Some((id,reason))=state.supplier_reversal.as_mut(){
+                ui.separator();
+                ui.label(format!("Reverse payment #{id} on {working_date}? This restores its outstanding allocations."));
+                ui.text_edit_singleline(reason);
+                let mut cancel=false;
+                ui.horizontal(|ui| {
+                    if ui.add_enabled(!reason.trim().is_empty(),crate::widgets::button_secondary(ui,"Confirm reversal")).clicked(){
+                        match app.db.as_ref().ok_or("Database unavailable.".to_owned()).and_then(|db|if customer {db.reverse_customer_receipt(state.year,*id,&working_date,&app.current_user,reason)} else {db.reverse_supplier_payment(state.year,*id,&working_date,&app.current_user,reason)}){
+                            Ok(())=>{app.notification_center.success_toast(if customer {"Customer receipt reversed."} else {"Supplier payment reversed."});reload=true;},
+                            Err(error)=>app.notification_center.error_toast(error),
+                        }
+                    }
+                    cancel=ui.small_button("Cancel").clicked();
+                });
+                if cancel {state.supplier_reversal=None;}
+            }
+        });
+    });
+    if reload {
+        load_accounts(app, state);
+    }
+}
+
+fn draw_ledger(ui: &mut Ui, state: &State) {
+    card(ui, |ui| {
+        ui.collapsing("Transaction ledger", |ui| {
+            let Some(last) = state.ledger.last() else {
+                ui.label("Ledger unavailable.");
+                return;
+            };
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Closing balance:");
+                ui.strong(format_paise(last.balance));
+                if let Some(account) = state.accounts.iter().find(|a| Some(a.id) == state.selected)
+                {
+                    if account.balance(state.kind) != last.balance {
+                        ui.colored_label(c::ERROR, "Ledger does not match account balance.");
+                    }
+                }
+            });
+            let width = ui.available_width().max(560.0);
+            let widths = [
+                90.0,
+                (width - 90.0 - 3.0 * 105.0 - 44.0).max(110.0),
+                105.0,
+                105.0,
+                105.0,
+            ];
+            let draw_row = |ui: &mut Ui, values: [String; 5], header: bool| {
+                ui.horizontal(|ui| {
+                    for (value, w) in values.into_iter().zip(widths) {
+                        let text = if header {
+                            caps(&value)
+                        } else {
+                            RichText::new(value)
+                        };
+                        ui.add_sized([w, 24.0], egui::Label::new(text).truncate());
+                    }
+                });
+            };
+            ScrollArea::horizontal()
+                .id_salt("ledger_horizontal")
+                .show(ui, |ui| {
+                    ui.set_min_width(width);
+                    draw_row(
+                        ui,
+                        ["Date", "Document", "Debit", "Credit", "Balance due"].map(str::to_owned),
+                        true,
+                    );
+                    ui.separator();
+                    ScrollArea::vertical()
+                        .id_salt("ledger_rows")
+                        .max_height(300.0)
+                        .show_rows(ui, 24.0, state.ledger.len(), |ui, range| {
+                            for row in &state.ledger[range] {
+                                draw_row(
+                                    ui,
+                                    [
+                                        row.date.clone(),
+                                        row.document.clone(),
+                                        if row.debit == 0 {
+                                            "—".into()
+                                        } else {
+                                            format_paise(row.debit)
+                                        },
+                                        if row.credit == 0 {
+                                            "—".into()
+                                        } else {
+                                            format_paise(row.credit)
+                                        },
+                                        format_paise(row.balance),
+                                    ],
+                                    false,
+                                );
+                            }
+                        });
+                });
+        });
     });
 }
 
@@ -907,18 +1487,22 @@ fn draw_balance_chart(ui: &mut Ui, account: &Account, kind: AccountType) {
             AccountType::Suppliers => (
                 vec![
                     Seg {
-                        label: "Opening balance",
-                        amount: account.opening.max(0),
+                        label: "Paid",
+                        amount: account.received.max(0),
                         color: c::INFO,
                     },
                     Seg {
-                        label: "Purchases",
-                        amount: account.purchases.max(0),
+                        label: "Outstanding",
+                        amount: account.balance(kind).max(0),
                         color: c::PRIMARY,
                     },
                 ],
-                compact(account.opening.max(0) + account.purchases.max(0)),
-                "total".to_owned(),
+                compact(account.balance(kind)),
+                if account.balance(kind) < 0 {
+                    "supplier credit".to_owned()
+                } else {
+                    "payable".to_owned()
+                },
             ),
         };
 
@@ -1240,7 +1824,10 @@ fn draw_documents(ui: &mut Ui, app: &AsterApp, state: &mut State, account: &Acco
                     .map(|f| inner * f)
                     .collect()
             } else {
-                [0.40, 0.30, 0.30].iter().map(|f| inner * f).collect()
+                [0.28, 0.24, 0.16, 0.16, 0.16]
+                    .iter()
+                    .map(|f| inner * f)
+                    .collect()
             };
 
             // Header
@@ -1272,6 +1859,8 @@ fn draw_documents(ui: &mut Ui, app: &AsterApp, state: &mut State, account: &Acco
                                 ("DOCUMENT", Align::Min),
                                 ("DATE", Align::Min),
                                 ("TOTAL", Align::Max),
+                                ("PAID", Align::Max),
+                                ("DUE / CREDIT", Align::Max),
                             ]
                         };
                         for (i, (label, align)) in heads.into_iter().enumerate() {
@@ -1344,18 +1933,31 @@ fn draw_documents(ui: &mut Ui, app: &AsterApp, state: &mut State, account: &Acco
                     .color(c::ON_SURFACE_VARIANT),
                 );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if customers {
-                        let due = (total - received).max(0);
+                    {
+                        let net = total - received;
+                        let due = net.max(0);
                         ui.label(
-                            RichText::new(format!("Due {}", format_paise(due)))
-                                .font(crate::theme::mono(13.0))
-                                .strong()
-                                .color(if due > 0 { c::WARNING } else { c::SUCCESS_TEXT }),
+                            RichText::new(if !customers && net < 0 {
+                                format!("Credit {}", format_paise(-net))
+                            } else {
+                                format!("Due {}", format_paise(due))
+                            })
+                            .font(crate::theme::mono(13.0))
+                            .strong()
+                            .color(if due > 0 {
+                                c::WARNING
+                            } else {
+                                c::SUCCESS_TEXT
+                            }),
                         );
                         ui.label(
-                            RichText::new(format!("Received {}  ·", format_paise(received)))
-                                .font(crate::theme::mono(13.0))
-                                .color(c::SUCCESS_TEXT),
+                            RichText::new(format!(
+                                "{} {}  ·",
+                                if customers { "Received" } else { "Paid" },
+                                format_paise(received)
+                            ))
+                            .font(crate::theme::mono(13.0))
+                            .color(c::SUCCESS_TEXT),
                         );
                     }
                     ui.label(
@@ -1404,7 +2006,9 @@ fn document_row(ui: &mut Ui, doc: &Document, customers: bool, w: &[f32]) {
             );
         });
         cell(ui, w[3], row_height, Align::Min, |ui| {
-            if doc.is_paid() {
+            if doc.received > doc.total {
+                badge(ui, "Credit", c::INFO, c::SURFACE_CONTAINER_LOW);
+            } else if doc.is_paid() {
                 badge(ui, "Paid", c::SUCCESS_TEXT, c::SUCCESS_CONTAINER);
             } else if doc.received > 0 {
                 badge(ui, "Partial", c::WARNING, c::WARNING_CONTAINER);
@@ -1448,6 +2052,17 @@ fn document_row(ui: &mut Ui, doc: &Document, customers: bool, w: &[f32]) {
                     .color(c::ON_SURFACE),
             );
         });
+        cell(ui, w[3], row_height, Align::Max, |ui| {
+            ui.label(format_paise(doc.received));
+        });
+        cell(ui, w[4], row_height, Align::Max, |ui| {
+            let net = doc.total - doc.received;
+            ui.label(format_paise(net)).on_hover_text(if net < 0 {
+                "Supplier credit"
+            } else {
+                "Amount due"
+            });
+        });
     }
 }
 
@@ -1478,7 +2093,8 @@ fn account_matches(account: &Account, filter: AccountFilter, kind: AccountType) 
     match filter {
         AccountFilter::All => true,
         AccountFilter::Due => account.balance(kind) > 0,
-        AccountFilter::Settled => account.balance(kind) <= 0,
+        AccountFilter::Settled => account.balance(kind) == 0,
+        AccountFilter::Credit => account.balance(kind) < 0,
         AccountFilter::Inactive => !account.active,
     }
 }
@@ -1518,10 +2134,12 @@ fn statement_text(account: &Account, kind: AccountType, documents: &[Document]) 
             ));
         } else {
             out.push_str(&format!(
-                "{}  {}  total {}\n",
+                "{}  {}  total {}  paid {}  due {}\n",
                 doc.date,
                 doc.number,
-                format_paise(doc.total)
+                format_paise(doc.total),
+                format_paise(doc.received),
+                format_paise(doc.due())
             ));
         }
     }
@@ -1572,10 +2190,12 @@ fn load_accounts(app: &AsterApp, state: &mut State) {
                     COALESCE(SUM(
                         CASE WHEN s.status = 'posted'
                         THEN s.received_paise ELSE 0 END
-                    ), 0),
-                    0
+                    ), 0) + COALESCE(t.opening_paid_paise,0),
+                    0,
+                    COALESCE(t.opening_paid_paise,0)
                 FROM customers c
-                LEFT JOIN sales_invoices s ON s.customer_id = c.id
+                LEFT JOIN customer_opening_receipt_totals t ON t.customer_id=c.id
+                LEFT JOIN net_sales_invoices s ON s.customer_id = c.id
                 WHERE
                     c.name LIKE ?1 COLLATE NOCASE
                     OR c.phone LIKE ?1 COLLATE NOCASE
@@ -1603,6 +2223,7 @@ fn load_accounts(app: &AsterApp, state: &mut State) {
                             sales: row.get(9)?,
                             received: row.get(10)?,
                             purchases: row.get(11)?,
+                            opening_paid: row.get(12)?,
                         })
                     })
                     .map_err(|error| error.to_string())?
@@ -1621,22 +2242,19 @@ fn load_accounts(app: &AsterApp, state: &mut State) {
                     s.city,
                     s.active,
                     s.opening_balance_paise,
+                    s.credit_limit_paise,
                     0,
-                    0,
-                    0,
-                    COALESCE(SUM(
-                        CASE WHEN p.status = 'posted'
-                        THEN p.total_paise ELSE 0 END
-                    ), 0)
+                    COALESCE(t.paid_paise,0),
+                    COALESCE((SELECT SUM(p.total_paise) FROM purchase_documents p WHERE p.supplier_id=s.id AND p.status='posted'),0)-COALESCE((SELECT total FROM supplier_return_totals WHERE supplier_id=s.id),0),
+                    COALESCE(t.opening_paid_paise,0)
                 FROM suppliers s
-                LEFT JOIN purchase_documents p ON p.supplier_id = s.id
+                LEFT JOIN supplier_payment_totals t ON t.supplier_id=s.id
                 WHERE
                     s.name LIKE ?1 COLLATE NOCASE
                     OR s.phone LIKE ?1 COLLATE NOCASE
                     OR s.email LIKE ?1 COLLATE NOCASE
                     OR s.gstin LIKE ?1 COLLATE NOCASE
                     OR s.city LIKE ?1 COLLATE NOCASE
-                GROUP BY s.id
                 ORDER BY s.name COLLATE NOCASE
                 LIMIT 1000",
             )
@@ -1657,6 +2275,7 @@ fn load_accounts(app: &AsterApp, state: &mut State) {
                             sales: row.get(9)?,
                             received: row.get(10)?,
                             purchases: row.get(11)?,
+                            opening_paid: row.get(12)?,
                         })
                     })
                     .map_err(|error| error.to_string())?
@@ -1689,6 +2308,7 @@ fn load_accounts(app: &AsterApp, state: &mut State) {
 
 fn load_documents(app: &AsterApp, state: &mut State) {
     state.documents.clear();
+    state.ledger.clear();
 
     let (Some(db), Some(account_id)) = (app.db.as_ref(), state.selected) else {
         return;
@@ -1702,6 +2322,15 @@ fn load_documents(app: &AsterApp, state: &mut State) {
         }
     };
 
+    match crate::database::read_party_ledger(
+        &conn,
+        state.year,
+        account_id,
+        state.kind == AccountType::Customers,
+    ) {
+        Ok(ledger) => state.ledger = ledger,
+        Err(error) => state.error = format!("Ledger query failed: {error}"),
+    }
     let result: Result<Vec<Document>, rusqlite::Error> = match state.kind {
         AccountType::Customers => conn
             .prepare(
@@ -1712,7 +2341,7 @@ fn load_documents(app: &AsterApp, state: &mut State) {
                     total_paise,
                     received_paise,
                     payment_mode
-                FROM sales_invoices
+                FROM net_sales_invoices
                 WHERE customer_id = ?1 AND status = 'posted'
                 ORDER BY invoice_date DESC, id DESC
                 LIMIT 1000",
@@ -1735,15 +2364,15 @@ fn load_documents(app: &AsterApp, state: &mut State) {
         AccountType::Suppliers => conn
             .prepare(
                 "SELECT
-                    id,
-                    purchase_no,
-                    invoice_date,
-                    total_paise,
-                    0,
+                    p.id,
+                    p.purchase_no,
+                    p.invoice_date,
+                    p.total_paise-COALESCE((SELECT total FROM purchase_return_totals WHERE purchase_id=p.id),0),
+                    COALESCE(t.paid_paise,0),
                     'Purchase'
-                FROM purchase_documents
-                WHERE supplier_id = ?1 AND status = 'posted'
-                ORDER BY invoice_date DESC, id DESC
+                FROM purchase_documents p LEFT JOIN purchase_payment_totals t ON t.purchase_id=p.id
+                WHERE p.supplier_id = ?1 AND p.status = 'posted'
+                ORDER BY p.invoice_date DESC, p.id DESC
                 LIMIT 1000",
             )
             .and_then(|mut statement| {
@@ -1767,6 +2396,18 @@ fn load_documents(app: &AsterApp, state: &mut State) {
         Err(error) => {
             state.error = format!("Document query failed: {error}");
         }
+    }
+    state.supplier_payments.clear();
+    state.supplier_form = None;
+    state.supplier_reversal = None;
+    let history = if state.kind == AccountType::Suppliers {
+        db.supplier_payments(state.year, account_id)
+    } else {
+        db.customer_receipts(state.year, account_id)
+    };
+    match history {
+        Ok(payments) => state.supplier_payments = payments,
+        Err(error) => state.error = error,
     }
 }
 
@@ -2097,7 +2738,14 @@ fn account_item(ui: &mut Ui, account: &Account, selected: bool, kind: AccountTyp
             c::WARNING,
         )
     } else {
-        ("Settled", c::SUCCESS_TEXT)
+        (
+            if balance < 0 {
+                "Credit balance"
+            } else {
+                "Settled"
+            },
+            c::SUCCESS_TEXT,
+        )
     };
     painter.text(
         Pos2::new(rect.right() - 14.0, rect.top() + 44.0),
@@ -2195,4 +2843,30 @@ fn initials(name: &str) -> String {
         .take(2)
         .collect::<String>()
         .to_uppercase()
+}
+
+pub(crate) fn invalidate_after_return(ctx: &egui::Context) {
+    ctx.data_mut(|d| {
+        let id = egui::Id::unique("aster_accounts_workspace_v4");
+        if let Some(mut s) = d.get_temp::<State>(id) {
+            s.loaded = false;
+            d.insert_temp(id, s);
+        }
+    });
+}
+#[cfg(test)]
+pub(super) fn guide_supplier(ctx: &egui::Context) {
+    let mut state = State::default();
+    state.kind = AccountType::Suppliers;
+    ctx.data_mut(|d| d.insert_temp(Id::unique("aster_accounts_workspace_v4"), state));
+}
+pub(super) fn help_topic(ctx: &egui::Context) -> &'static str {
+    if ctx
+        .data(|d| d.get_temp::<State>(Id::unique("aster_accounts_workspace_v4")))
+        .is_some_and(|s| s.kind == AccountType::Suppliers)
+    {
+        "suppliers-ledger"
+    } else {
+        "customers-ledger"
+    }
 }

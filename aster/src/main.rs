@@ -1,11 +1,11 @@
 mod app;
-mod preferences;
 mod database;
 mod date;
 mod document_viewer;
 mod invoice_export;
 mod logging;
 mod notifications;
+mod preferences;
 mod screens;
 mod theme;
 mod utils;

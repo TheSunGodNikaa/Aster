@@ -4,7 +4,15 @@ ASTER is a Windows desktop billing and inventory application for medical wholesa
 
 ## Development status
 
-The project is implementing the foundation and launch flow. Startup opens a compact financial-year/date chooser, then either first-run administrator setup or login. After successful login the workspace maximizes. The first-run password is stored as an Argon2 hash; ASTER does not create a default account or password.
+The workspace includes billing, stock, returns, customer and supplier accounts, day and cash books, and reports. Startup opens a compact financial-year/date chooser, then either first-run administrator setup or login. After successful login the workspace maximizes. The first-run password is stored as an Argon2 hash; ASTER does not create a default account or password.
+
+## Using ASTER
+
+Open **⋮ → Help** beside the notification bell or press **F1** in the workspace. The guide opens at the current task. Use **Ctrl+F** to search, select a screenshot to enlarge it, and press **Esc** to return. The [illustrated user guide](aster/docs/help.md) also works outside the application.
+
+The application embeds the Markdown guide and its PNGs at build time. Each section uses a level-two heading and each article uses a level-three heading, a screenshot link, an introductory line, numbered steps and a final note. Register new image keys in the document viewer. Keep each step on one line.
+
+To refresh the screenshots, run `cargo test --locked help_capture -- --ignored` from `aster`. The capture test renders sample records in a temporary database and replaces the PNGs in `docs/screens`. Inspect the images before rebuilding. The optional Help preview in `target/help.png` shows the screenshots embedded when the test binary was compiled.
 
 ## Build and run
 

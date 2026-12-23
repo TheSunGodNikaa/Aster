@@ -1117,20 +1117,28 @@ fn show_customer(ui: &mut egui::Ui, app: &AsterApp, state: &mut SalesState) {
                     }
                     let selected = indian_date_to_iso(&state.invoice_date)
                         .unwrap_or_else(|_| crate::date::format_iso(crate::date::ist_date()));
+                    let (min, max) = crate::date::financial_year_bounds(app.selected_year);
                     if let Some(picked) = state.date_picker.show(
                         ui.ctx(),
                         "sales_invoice_date_picker",
                         picker_button.rect,
                         &selected,
-                        None,
-                        None,
+                        Some(&min),
+                        Some(&max),
                     ) {
                         state.invoice_date = crate::date::iso_to_dmy(&picked).unwrap_or_default();
                     }
                 });
-                if indian_date_to_iso(&state.invoice_date).is_err() {
+                let date_error = match indian_date_to_iso(&state.invoice_date) {
+                    Err(_) => Some("Use DD/MM/YYYY"),
+                    Ok(date) if !crate::date::in_financial_year(&date, app.selected_year) => {
+                        Some("Outside selected financial year")
+                    }
+                    _ => None,
+                };
+                if let Some(message) = date_error {
                     ui.label(
-                        RichText::new("Use DD/MM/YYYY")
+                        RichText::new(message)
                             .font(crate::theme::body(T_CAPTION))
                             .color(c::ERROR),
                     );

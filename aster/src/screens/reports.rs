@@ -1918,8 +1918,8 @@ fn load_sales(connection: &Connection, state: &mut ReportState) -> Result<(), St
         "Sales report",
         "SELECT invoice_no, invoice_date, customer_name_snap,
                 taxable_paise, cgst_paise, sgst_paise, igst_paise,
-                total_paise, received_paise
-         FROM sales_invoices
+                total_paise, received_paise,adjustment,COALESCE((SELECT total_paise FROM net_sales_invoices n WHERE n.id=e.id),0)
+         FROM sales_financial_events e
          WHERE status = 'posted'
            AND invoice_date BETWEEN ?1 AND ?2
          ORDER BY invoice_date DESC, id DESC",
@@ -1927,8 +1927,8 @@ fn load_sales(connection: &Connection, state: &mut ReportState) -> Result<(), St
         |r| {
             let total = int_at(r, 7)?;
             let received = int_at(r, 8)?;
-            let due = (total - received).max(0);
-            let (label, tone) = if due == 0 {
+            let adj=int_at(r,9)?;let due=if adj==0{(int_at(r,10)?-received).max(0)}else{0};
+            let (label, tone) = if adj<0{("Credit note",Tone::Muted)}else if adj>0{("Reversal",Tone::Warn)}else if due == 0 {
                 ("Paid", Tone::Good)
             } else if received > 0 {
                 ("Partial", Tone::Warn)
@@ -1959,13 +1959,13 @@ fn load_sales(connection: &Connection, state: &mut ReportState) -> Result<(), St
 
     state.metrics = vec![
         metric(
-            "Invoices",
+            "Sales transactions",
             count.to_string(),
             format!("Average {}", format_paise(average(total, count))),
             c::PRIMARY,
         ),
         metric(
-            "Sales total",
+            "Net sales",
             format_paise(total),
             format!("Taxable {}", format_paise(taxable)),
             c::CHART_BLUE,
@@ -2012,12 +2012,9 @@ fn load_purchases(connection: &Connection, state: &mut ReportState) -> Result<()
     state.rows = query_rows(
         connection,
         "Purchase report",
-        "SELECT purchase_no, invoice_date, supplier_name_snap,
-                taxable_paise, cgst_paise, sgst_paise, igst_paise, total_paise
-         FROM purchase_documents
-         WHERE status = 'posted'
-           AND invoice_date BETWEEN ?1 AND ?2
-         ORDER BY invoice_date DESC, id DESC",
+        "SELECT document,event_date,supplier,taxable,cgst,sgst,igst,total
+         FROM purchase_financial_events WHERE event_date BETWEEN ?1 AND ?2
+         ORDER BY event_date DESC, document DESC",
         params![from, to],
         |r| {
             let (cgst, sgst, igst) = (int_at(r, 4)?, int_at(r, 5)?, int_at(r, 6)?);
@@ -2042,13 +2039,13 @@ fn load_purchases(connection: &Connection, state: &mut ReportState) -> Result<()
 
     state.metrics = vec![
         metric(
-            "Purchase documents",
+            "Purchase transactions",
             count.to_string(),
             format!("Average {}", format_paise(average(total, count))),
             c::PRIMARY,
         ),
         metric(
-            "Purchase total",
+            "Net purchases",
             format_paise(total),
             "Including tax",
             c::CHART_BLUE,
@@ -2220,7 +2217,7 @@ fn load_receivables(connection: &Connection, state: &mut ReportState) -> Result<
         "SELECT invoice_no, invoice_date, customer_name_snap,
                 total_paise, received_paise,
                 CAST(julianday('now') - julianday(invoice_date) AS INTEGER) AS age_days
-         FROM sales_invoices
+         FROM net_sales_invoices
          WHERE status = 'posted'
            AND invoice_date BETWEEN ?1 AND ?2
            AND total_paise > received_paise
@@ -2329,7 +2326,7 @@ fn load_payments(connection: &Connection, state: &mut ReportState) -> Result<(),
 
     state.columns = cols(&[
         ("Payment date", Text),
-        ("Invoice no.", Text),
+        ("Document", Text),
         ("Customer", Text),
         ("Mode", Text),
         ("Reference", Text),
@@ -2339,13 +2336,10 @@ fn load_payments(connection: &Connection, state: &mut ReportState) -> Result<(),
     state.rows = query_rows(
         connection,
         "Payment report",
-        "SELECT p.payment_date, i.invoice_no, i.customer_name_snap,
-                p.payment_mode, p.reference_no, p.amount_paise
-         FROM sales_payments p
-         JOIN sales_invoices i ON i.id = p.invoice_id
-         WHERE i.status = 'posted'
-           AND p.payment_date BETWEEN ?1 AND ?2
-         ORDER BY p.payment_date DESC, p.id DESC",
+        "SELECT payment_date, document_no, customer_name_snap, payment_mode, reference_no, amount_paise
+         FROM customer_collection_rows
+         WHERE payment_date BETWEEN ?1 AND ?2
+         ORDER BY payment_date DESC, document_no",
         params![from, to],
         |r| {
             Ok(vec![
@@ -2425,10 +2419,8 @@ fn load_gst(connection: &Connection, state: &mut ReportState) -> Result<(), Stri
                 COALESCE(SUM(si.cgst_paise), 0),
                 COALESCE(SUM(si.sgst_paise), 0),
                 COALESCE(SUM(si.igst_paise), 0)
-         FROM sales_invoice_items si
-         JOIN sales_invoices s ON s.id = si.invoice_id
-         WHERE s.status = 'posted'
-           AND s.invoice_date BETWEEN ?1 AND ?2
+         FROM sales_item_events si
+         WHERE si.invoice_date BETWEEN ?1 AND ?2
          GROUP BY 1
          ORDER BY 1",
         params![from, to],
@@ -2453,12 +2445,8 @@ fn load_gst(connection: &Connection, state: &mut ReportState) -> Result<(), Stri
     // Input tax credit from posted purchases in the same period.
     let (in_cgst, in_sgst, in_igst): (i64, i64, i64) = connection
         .query_row(
-            "SELECT COALESCE(SUM(pd.cgst_paise), 0),
-                    COALESCE(SUM(pd.sgst_paise), 0),
-                    COALESCE(SUM(pd.igst_paise), 0)
-             FROM purchase_documents pd
-             WHERE pd.status = 'posted'
-               AND pd.invoice_date BETWEEN ?1 AND ?2",
+            "SELECT COALESCE(SUM(cgst),0),COALESCE(SUM(sgst),0),COALESCE(SUM(igst),0)
+             FROM purchase_financial_events WHERE event_date BETWEEN ?1 AND ?2",
             params![from, to],
             |r| Ok((int_at(r, 0)?, int_at(r, 1)?, int_at(r, 2)?)),
         )
@@ -2623,4 +2611,46 @@ fn draw_date_picker(
         state.picker = None;
     }
     result.picked.map(|iso| (target, iso))
+}
+
+pub(crate) fn invalidate_after_return(ctx: &egui::Context) {
+    ctx.data_mut(|d| {
+        let id = egui::Id::unique("aster_reports_workspace_v2");
+        if let Some(mut s) = d.get_temp::<ReportState>(id) {
+            s.loaded = false;
+            d.insert_temp(id, s);
+        }
+    });
+}
+
+#[cfg(test)]
+mod credit_report_tests {
+    use super::*;
+    #[test]
+    fn credit_dates_drive_sales_and_gst_reports() {
+        let root = std::env::temp_dir().join(format!(
+            "aster-credit-reports-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let db = crate::database::Database::open_at(root).unwrap();
+        db.create_financial_year(2040).unwrap();
+        let c = db.year_connection(2040).unwrap();
+        c.execute_batch("INSERT INTO customers(id,name) VALUES(1,'Example');
+ INSERT INTO sales_invoices(id,invoice_no,customer_id,customer_name_snap,invoice_date,taxable_paise,cgst_paise,sgst_paise,igst_paise,total_paise,received_paise,payment_mode)
+ VALUES(1,'S1',1,'Example','2040-04-01',10000,900,900,0,11800,0,'Credit');
+ INSERT INTO sales_returns(id,return_no,invoice_id,customer_id,return_date,reason,notes,created_by,taxable,cgst,sgst,igst,total,reversed_date) VALUES (1,'CN-1',1,1,'2040-05-01','Wrong item','','admin',5000,450,450,0,5900,'2040-06-01');").unwrap();
+        let mut state = ReportState::for_year(2040);
+        for (month, total) in [(4, 11800), (5, -5900), (6, 5900)] {
+            state.from_date = format!("2040-{month:02}-01");
+            state.to_date = state.from_date.clone();
+            load_sales(&c, &mut state).unwrap();
+            assert_eq!(sum_col(&state.rows, 7), total);
+            load_gst(&c, &mut state).unwrap();
+            load_receivables(&c, &mut state).unwrap();
+        }
+    }
 }

@@ -1,5 +1,219 @@
 # ASTER --- Development Progress
 
+## Current implementation --- 2026-12-22 (stock movement history and adjustments)
+
+- [x] Stock has three functional workspace tabs: Overview, Movements, and
+  Adjustments. Existing product/batch stock analytics remain intact. Overview
+  refreshes on screen re-entry and after stock adjustments rather than retaining
+  stale quantities from previous transactions.
+- [x] Movements reads the existing purchase/sale/paid/free/opening stock
+  register, resolves source document dates and numbers, and supports product,
+  batch, reference, reason and date filters, exact batch filtering, movement
+  type, pagination and detail inspection. Historical entries whose original
+  date is unavailable explicitly show their logged date.
+- [x] FY schema migration 13 adds audited adjustment headers and reconciliation
+  views without rewriting existing movement rows. New adjustments support
+  count corrections, found stock, damage, expiry, missing stock and carried
+  opening-stock corrections for existing active batches. Paid and free
+  quantities use exact integer milli-units.
+- [x] Adjustment review presents before/after quantities and requires a date,
+  reason and audit note. Posting atomically changes the selected batch and
+  records one movement with operator, source date and before/after snapshots.
+  Negative/overflow quantities, stale snapshots, inconsistent stock ledgers,
+  invalid reason/direction, out-of-year/backdated adjustments and later-year
+  carry-forward conflicts are rejected. Reversal inserts a compensating
+  adjustment with a reason; duplicate reversals are blocked.
+- [x] Reconciliation compares paid/free batch balances against all recorded
+  stock movements and identifies affected batches. It does not silently repair
+  discrepancies. Adjustment quantities do not change invoice, GST or party
+  balances. Creation of an entirely new opening-stock batch is not yet provided.
+- [x] New UI follows shared theme tokens, segmented navigation, card/field
+  layouts, semantic quantity colours, animated section reveals and the
+  reduced-motion setting. Register has horizontal scrolling for narrower
+  canvases, and the review step has a responsive before/after summary.
+  Accounts receipt/payment form now uses the FY date picker, labelled shared
+  fields and a post-payment balance preview.
+- [x] Isolated stock tests exercise purchase document dates, partial paid/free
+  removal, stale snapshots, over-removal, dates/reasons, mismatch detection,
+  reversal, restart/history, carry-forward and opening correction.
+- [ ] Native app visual inspection and end-to-end manual interaction using a
+  disposable database; no live business data were changed. Stock adjustment
+  entry is restricted to existing active batches. General historical-year
+  locking across purchase/sales and automated year creation remain separate
+  reliability work.
+- [ ] Next dependency milestone: Purchase Returns, then Sales Returns and
+  Credit Notes. Other remaining UI pages (cash/day book, supplier reports,
+  multi-user and audit logs) remain tracked, not implemented in this slice.
+
+---
+
+## Current implementation --- 2026-12-22 (working-date dashboard, customer receipts and ledgers)
+
+- [x] Dashboard sales/GST daily and rolling-period queries use the selected
+  working date; its cache key includes that date. The period control reads
+  Working day and the plot labels show the actual selected date. Stock expiry
+  and receivables ageing still use the actual calendar date. Current stock
+  and balances are live FY balances, not reconstructed historical snapshots.
+- [x] Invoice-register receipt entry defaults to the session's working date
+  instead of the system date. Its existing single-invoice receipt service now
+  rejects dates earlier than the invoice and settlements in years with later
+  carried financial years.
+- [x] FY schema migration 12 adds audited customer receipt headers and links
+  multi-invoice allocations to existing sales_payments rows without rewriting
+  historic payments. Accounts > Customers supports allocation to opening
+  balances and multiple invoices, validation, history, and reason-required
+  reversal of new receipts. Legacy invoice payments remain visible as distinct
+  history rows (legacy reversals not implemented).
+- [x] Receipt posting/reversal is transactional and updates invoice received
+  totals plus effective opening-balance receipt totals. Payment report and
+  dashboard payment mix count each active receipt once; reversed receipt
+  allocations are excluded from invoice payment history and effective
+  collection totals, but retained in the audited customer history/ledger.
+  Reports do not yet provide a dated cash-flow reversal report.
+- [x] Net customer opening balance carries forward into the next year, and
+  historical settlements are blocked after a later year exists. Accounts
+  includes opening receipts in balance calculations. Customer and supplier
+  transaction ledgers show opening balance, posted documents, payments and
+  dated reversals with running debit/credit balances and a reconciliation
+  warning if the closing balance differs from Accounts.
+- [x] `cargo test --offline --locked`: 19/19 passed after the ledger changes.
+  Tests cover the dashboard working-date chart, customer receipt allocation,
+  legacy payment preservation, cross-customer/over-allocation rejection,
+  duplicate reversal protection, reopen/history, carry-forward, and customer
+  and supplier ledger closing balances and debit/credit totals.
+- [~] Normal debug build compiled and linked successfully, but Windows
+  denied replacement of the existing `target/debug/aster.exe` (OS error 5).
+  The newly compiled executable was copied to
+  `aster/target/debug/aster-verified.exe`; SHA-256 matches the fresh
+  Cargo dependency-directory binary. The old executable was left untouched.
+- [ ] Native UI smoke test against a disposable dataset: Dashboard working
+  date, customer receipt form, history and transaction ledger. No live
+  business records changed during development.
+- [ ] Complete payment/payables reports (supplier reports; opening-balance
+  ageing and dated reversal reporting), legacy receipt reversal, persistent
+  payment notifications, ledger export, fully reconciled historical-year
+  closing, and large-document allocation handling. Then stock movement
+  history and audited adjustments.
+
+---
+
+## Verification --- 2026-12-22 (supplier payment and date checks)
+
+- [x] User confirmed startup/sign-in, navigation, preference restart,
+  supplier selection/payment entry, allocation controls, scrolling/resizing
+  and notifications.
+- [x] Independently inspected the running Accounts > Suppliers accessibility
+  tree. Its existing opening balance/payment and posted purchases reconciled
+  to the displayed payable. Purchase Paid and Due column labels and rows were
+  present. No live payment or reversal was posted by the assistant.
+- [x] Isolated database tests cover invalid financial-year purchase/sale/
+  customer receipt dates, partial/multiple purchase and opening allocations,
+  overpayment rejection, persisted history after database reopen, reversal
+  restoring the exact original balance, and carry-forward settlement.
+- [x] Supplier allocation form now uses aligned document/due/amount/action
+  columns rather than independently wrapping rows. Added tests for form
+  validation and amount-control geometry. Supplier document totals now show
+  paid and due as well as total.
+- [x] `cargo fmt --check` and `cargo test --offline --locked` completed
+  successfully: 17/17 tests, including offscreen allocation geometry at
+  440 and 800 points with ASTER fonts and spacing.
+- [~] Native visual inspection of the entire changed form and actual UI
+  posting/restart/reversal remains unverified; desktop capture did not
+  reliably expose the target form. The functional checks use disposable
+  databases and the UI component checks render offscreen.
+
+---
+
+## Current implementation --- 2026-12-22 (supplier payments, first accounting slice)
+
+- [x] Financial-year schema migration 11 adds supplier payment headers,
+  invoice allocations, active payment totals, and opening-balance edit
+  protection. Existing purchase and sales data are not rewritten.
+- [x] Accounts > Suppliers now supports posting partial or full payments
+  across one or more purchase documents and carried opening balances, with
+  payment method, date, reference, notes and recording user. Allocation and
+  header writes use a single SQLite transaction.
+- [x] Supplier payment history and reason-required reversal preserve the
+  original payment/allocations and audit fields; reversed amounts are
+  excluded from payable calculations. Accounts includes paid/due amounts,
+  supplier credit limits and updated payable breakdowns.
+- [x] Manually creating a subsequent year carries the supplier's net payable
+  balance (opening + posted purchases - non-reversed payments). New supplier
+  payments and reversals are blocked when a later financial year is already
+  registered, to avoid silently invalidating carried balances. This is a
+  conservative interim rule, not a complete historical-year close system.
+- [x] `cargo check --offline --locked` and `cargo test --offline --locked`
+  pass; 15 tests total, including the new isolated supplier settlement,
+  cross-supplier rejection, over-allocation, reversal and carry-forward test.
+- [ ] Run the new payment UI against a disposable/safety-backed-up dataset.
+  Schema 11 is applied on application startup/first access; no actual
+  business database was opened in this implementation session.
+- [ ] Remaining accounting work: customer opening/multi-invoice receipts,
+  running debit/credit ledgers, dedicated supplier payment/payables reports,
+  persistent payment events, unified reconciliation, supplier credit
+  adjustments, full historical-year closing/reconciliation rules (including
+  automatic year creation), and large-document-list handling. Do not treat
+  this first slice as a complete accounting milestone.
+
+---
+
+## Current status --- 2026-12-22 (baseline audit and stabilisation)
+
+This entry supersedes conflicting status claims in the older dated sections
+below. The audited starting point was commit `770cd17`, with a clean tree.
+
+- [x] Latest navigation/settings and sign-in flicker fixes are committed;
+  visual regression testing is still pending.
+- [x] Six application preferences now persist in `preferences.json` through
+  `src/preferences.rs`; restart behaviour still needs a manual smoke test.
+- [x] Native Help viewer and Lucide icon migration are present. The updater
+  dialog exists but its actual update check is a placeholder. Help is a starter
+  guide, not complete operating documentation.
+- [x] At the audited baseline, `cargo check --offline --locked` and all 12
+  tests passed; `cargo fmt --check` found a module-order difference.
+- [x] First stabilisation change: transaction dates for purchase posting,
+  sales posting and invoice receipts are validated against the selected
+  April-to-March financial year at the database-service boundary. Their date
+  pickers are restricted to that period. Batch expiry dates remain independent
+  of the accounting year. No migration or historical-data rewrite was made.
+- [x] Formatting corrected; `cargo fmt --check` passes. Two regression tests
+  added: financial-year boundary/leap-date validation and an isolated SQLite
+  purchase/sale/receipt flow (GST, paid/free stock, duplicate purchase,
+  overdrawing stock, partial/full/overpayment and transaction rollback).
+  `cargo test --offline --locked` passes all 14 tests.
+- [ ] Runtime verification of the changed date pickers and other UI fixes.
+- [ ] Further reliability work: compiler warnings, historical data checks,
+  financial-year carry-forward and deletion, backup/restore edge cases.
+
+### Next implementation priorities (revised after source audit)
+
+1. Accounting foundation and supplier payments: allocation to invoices and
+   opening balances, partial/full settlement, reversals and running ledgers.
+   The current customer receipt is invoice-only and cannot settle carried
+   opening balances. Do not work around this by posting into an old year or
+   changing historical balances manually. Decide cross-year settlement and
+   historical-year close/reconciliation rules before implementation.
+2. Reconcile Accounts, dashboard and receivables reporting (opening balances
+   are currently not consistently included). Include supplier credit limits,
+   payment terms and payable ageing; avoid joining payments and purchases in
+   a way that multiplies balances.
+3. Stock movement history and audited adjustments; then purchase returns,
+   sales returns and credit/debit notes with transactional stock/tax/account
+   effects. Complete purchase register/detail and outstanding reports.
+4. User administration, permissions/audit log, notification integration,
+   report/print improvements, Help/About and other agreed business workflows.
+5. Release: decide complete backup scope (currently excludes profiles,
+   preferences and generated invoice documents), remove or explicitly handle
+   Excel PDF dependency, final data layout/migration, installer and updater.
+
+Separate supplier document and posting dates may be required for invoices
+received in a later financial year; the present schema has only one invoice
+date. The new validation deliberately prevents posting outside the chosen
+year until that workflow is agreed. No production database was opened or
+modified during this stabilisation work.
+
+---
+
 > **Project:** ASTER Medical Wholesale Billing ERP\
 > **Stack:** Rust + `eframe`/`egui` **0.37.0** + SQLite (`rusqlite`)\
 > **Last updated:** 2026-12-12 (egui 0.33 → 0.37 compatibility port, Phosphor →
@@ -1129,3 +1343,43 @@ Financial-year deletion with confirmation, current/last-year
 protection, pre-deletion safety ZIP, archiving to `data/deleted`, and
 registry cleanup were implemented (see §4.1). Backup-integrity and
 recovery testing on test databases remains part of regression testing.
+
+## Purchase Returns milestone — 23 December 2026
+
+- [x] Financial-year schema v14: separately numbered purchase returns and immutable source-line links; transactional stock reduction and audited compensating reversal.
+- [x] Transactions → Purchase returns: searchable posted invoices, paid/free quantities, current batch limits, date picker, reason/notes, review and explicit confirmation, return history and document detail. Shared theme typography, cards, segmented controls, semantic colors, and reduced-motion-aware page transitions.
+- [x] GST credit amounts allocated cumulatively from the original stored taxable/CGST/SGST/IGST values using integer paise, with the final return reconciling exactly to the original amounts.
+- [x] Supplier balances, payment allocations, ledger, purchase documents, prior-year carry-forward, purchase/GST reports and stock movement history include returns and reversals. Purchase report and dashboard monthly totals use the actual return/reversal date, rather than rewriting the original invoice.
+- [x] Returns against already-paid invoices create supplier credit (negative balance); no fictitious cash refund is recorded. Existing payment allocations remain unchanged. Supplier credit offsets the net payable on later purchases.
+- [x] Reversal requires a reason, a valid date and the latest active return per original item (preserves cumulative rounding). Historical carried-forward years are protected. Insufficient stock, stale previews, invalid quantities, out-of-year dates and date-order violations are rejected.
+- [x] Fixture tests include partial/full return, exact credit, fully paid supplier credit, stale review, reversal, reconciliation and credit carry-forward. Headless form layout checked at 440 and 800 logical pixels; prior stock-adjustment viewport test also passes.
+- [ ] Native Windows smoke test with an isolated test year / test data, review compact and dark-mode visuals and keyboard traversal. No live business transaction was posted during automated testing.
+- [ ] Printable/exportable supplier return/debit-note PDF (on-screen immutable document detail exists); supplier cash-refund recovery workflow, cross-year returns against previous-year original invoices, and complete statutory GST filing validation remain future work.
+- [ ] Next milestone: Sales Returns & Credit Notes, with analogous original-invoice linkage and explicit refund/credit handling.
+
+## Sales Returns and Credit Notes — 24 December 2026
+
+- Transactions > Sales returns shares the existing returns screen with separate state. The requested UI consistency pass remains deferred.
+- FY schema v15 records numbered credit notes against original invoice lines and batches, including separate paid and free quantities. Original invoices and payments are preserved. Posting requires confirmation of resale eligibility in the UI.
+- Customer balances, receipts, invoice register, ledger, carry-forward, stock history, dashboard and sales/GST reports account for active credits or dated credit and reversal events as appropriate. Credit notes use discounted line snapshots and proportional invoice rounding.
+- Reversals require a reason and sufficient stock. Reverse newer notes for the same invoice first. Credits remain on account. No automatic cash refund.
+- 27 tests passed with isolated data, including split batches, rollback, credit and reversal dates, negative dashboard totals, stale previews and compact/wide form layout.
+- Pending: Windows visual walkthrough, non-saleable returns/quarantine, cash refund processing, prior-year invoice returns, printable credit-note export and statutory review. History currently shows the latest 200 records.
+
+## Day Book and Cash Book — 24 December 2026
+
+- Accounts & Reports > Day & cash book. The working date is the default. Previous/next day and the calendar stay inside the selected financial year.
+- Day book includes posted sales, purchases, returns, linked reversals, customer receipts, supplier payments and cash vouchers. Document value is separate from actual money movement. Split receipt allocations are excluded when the header is counted.
+- Cash book uses cash-mode movements only. Opening cash is unset until entered once for the FY. The closing cash balance carries forward when a new year is created. Other cash entries have a reason and actor, with compensating reversal entries. Correct customer and supplier payments at their source.
+- Native egui_extras resizable register, Lucide toolbar, search, row selection, animated inspector and reduced-motion support. Ctrl+F searches, F5 reloads, arrows select rows and Enter toggles details. Search preserves full-day balances.
+- Schema v16. All 29 automated tests passed including day totals, cash-only reconciliation, split receipt exclusion, reversal dates, carry-forward, and headless register sizing at 480, 980 and 1280 logical pixels.
+- Remaining verification includes native Windows visual review, high-DPI and keyboard smoke tests. This register does not implement a bank reconciliation or physical cash-count workflow. The separate returns-screen design pass remains deferred.
+
+
+## 24 December 2026 — Illustrated offline Help
+
+- The three-dot menu beside notifications and F1 open context-sensitive Help. Stock tabs, party type and cash/day selection choose the relevant article.
+- Six sections contain 25 task guides with examples, correction paths, limitations and 21 screenshots rendered from the actual egui screens with sample data. Search checks titles, aliases, captions and instructions. Screenshot preview supports fit and actual size. Compact screens use a topic picker.
+- The guide is tracked at aster/docs/help.md. Earlier warnings about this file being ignored are obsolete. Include aster/docs/screens and the capture test source with the changes. See README for regeneration.
+- Adjusted the resizable party column in both books so amount columns remain visible at desktop width.
+- Headless verification covered article loading, screenshot decoding, sample searches, compact and desktop modal layouts and the full test suite. 31 passed. The opt-in screenshot generator passed separately. Native Windows keyboard, scaling and visual walkthrough remain pending.

@@ -16,7 +16,24 @@ use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 use crate::date::local_date;
 
 const CURRENT_GLOBAL_SCHEMA: i64 = 3;
-const CURRENT_YEAR_SCHEMA: i64 = 10;
+const CURRENT_YEAR_SCHEMA: i64 = 16;
+mod supplier_payments;
+pub(crate) use supplier_payments::{SupplierPaymentDraft, SupplierPaymentRecord};
+mod customer_receipts;
+pub(crate) use customer_receipts::CustomerReceiptDraft;
+mod account_ledger;
+pub(crate) use account_ledger::{LedgerRow, read_party_ledger};
+pub(crate) mod books;
+mod purchase_returns;
+mod sales_returns;
+pub(crate) use purchase_returns::{
+    PurchaseReturnDraft, ReturnLine, ReturnPreview, ReturnPurchase, ReturnRecord,
+};
+mod stock_control;
+pub(crate) use stock_control::{
+    ADJUSTMENT_REASONS, AdjustmentDraft, MOVEMENT_PAGE_SIZE, MovementFilter, MovementPage,
+    StockMovement, StockReconciliation,
+};
 const MIN_FINANCIAL_YEAR: i32 = 1900;
 const MAX_FINANCIAL_YEAR: i32 = 9998;
 
@@ -605,7 +622,7 @@ impl Database {
         Self::open_at(PathBuf::from(local_app_data).join("Aster"))
     }
 
-    fn open_at(directory: PathBuf) -> Result<Self, String> {
+    pub(crate) fn open_at(directory: PathBuf) -> Result<Self, String> {
         fs::create_dir_all(&directory).map_err(|error| format!("Create data folder: {error}"))?;
         let db = Self {
             path: directory.join("aster.sqlite3"),
@@ -1594,6 +1611,41 @@ impl Database {
                 .map_err(|error| format!("Apply customer snapshot migration: {error}"))?;
         }
 
+        let version: i64 = connection
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .map_err(|e| format!("Read supplier payment schema version: {e}"))?;
+        if version < 11 {
+            connection
+                .execute_batch(supplier_payments::MIGRATION)
+                .map_err(|e| format!("Apply supplier payment migration: {e}"))?;
+        }
+
+        if version < 12 {
+            connection
+                .execute_batch(customer_receipts::MIGRATION)
+                .map_err(|e| format!("Apply customer receipt migration: {e}"))?;
+        }
+        if version < 13 {
+            connection
+                .execute_batch(stock_control::MIGRATION)
+                .map_err(|e| format!("Apply stock control migration: {e}"))?;
+        }
+
+        if version < 14 {
+            connection
+                .execute_batch(purchase_returns::MIGRATION)
+                .map_err(|e| format!("Apply purchase return migration: {e}"))?;
+        }
+        if version < 15 {
+            connection
+                .execute_batch(sales_returns::MIGRATION)
+                .map_err(|e| format!("Apply sales returns migration: {e}"))?;
+        }
+        if version < 16 {
+            connection
+                .execute_batch(include_str!("database/books.sql"))
+                .map_err(|e| format!("Apply cash book migration: {e}"))?;
+        }
         let stored_year: Option<i32> = connection
             .query_row(
                 "SELECT financial_year_start FROM aster_meta WHERE id = 1",
@@ -1941,13 +1993,18 @@ impl Database {
             WHERE qty_on_hand_milli <> 0
             OR free_qty_on_hand_milli <> 0;
 
+            INSERT INTO cash_opening(id,amount,actor)
+            SELECT 1,amount+COALESCE((SELECT SUM(flow) FROM previous_year.book_events WHERE mode='Cash'),0),'Carry-forward' FROM previous_year.cash_opening;
             UPDATE customers
             SET opening_balance_paise =
                 opening_balance_paise + COALESCE((
                     SELECT SUM(total_paise - received_paise)
-                    FROM previous_year.sales_invoices
+                    FROM previous_year.net_sales_invoices
                     WHERE customer_id = customers.id
                     AND status = 'posted'
+                ), 0) - COALESCE((
+                    SELECT opening_paid_paise FROM previous_year.customer_opening_receipt_totals
+                    WHERE customer_id = customers.id
                 ), 0);
 
             UPDATE suppliers
@@ -1957,6 +2014,11 @@ impl Database {
                     FROM previous_year.purchase_documents
                     WHERE supplier_id = suppliers.id
                     AND status = 'posted'
+                ), 0) - COALESCE((
+                    SELECT total FROM previous_year.supplier_return_totals WHERE supplier_id = suppliers.id
+                ), 0) - COALESCE((
+                    SELECT paid_paise FROM previous_year.supplier_payment_totals
+                    WHERE supplier_id = suppliers.id
                 ), 0);
             ",
         );
@@ -2019,6 +2081,17 @@ impl Database {
                 "Financial-year database mismatch: expected {start_year}–{}.",
                 start_year + 1
             ));
+        }
+        let version: i64 = connection
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .map_err(|e| format!("Read financial-year schema version: {e}"))?;
+        if version < CURRENT_YEAR_SCHEMA {
+            drop(connection);
+            self.initialize_year_database(start_year)?;
+            return self.year_connection(start_year);
+        }
+        if version > CURRENT_YEAR_SCHEMA {
+            return Err("Financial-year database was created by a newer ASTER version.".into());
         }
         Ok(connection)
     }
@@ -2441,7 +2514,7 @@ impl Database {
         data.month_sales_paise = totals.1;
         let opening: i64 = connection
             .query_row(
-                "SELECT COALESCE(SUM(opening_balance_paise),0) FROM customers WHERE active=1",
+                "SELECT COALESCE(SUM(c.opening_balance_paise-COALESCE(t.opening_paid_paise,0)),0) FROM customers c LEFT JOIN customer_opening_receipt_totals t ON t.customer_id=c.id WHERE c.active=1",
                 [],
                 |row| row.get(0),
             )
@@ -3093,9 +3166,7 @@ impl Database {
         if draft.supplier_invoice_no.trim().is_empty() {
             return Err("Supplier invoice number is required.".into());
         }
-        if !valid_iso_date(&draft.invoice_date) {
-            return Err("Invoice date must be a valid YYYY-MM-DD date.".into());
-        }
+        validate_transaction_date(year, &draft.invoice_date, "Invoice date")?;
         if draft.lines.is_empty() {
             return Err("Add at least one product line.".into());
         }
@@ -3158,7 +3229,7 @@ impl Database {
             if line.batch_no.trim().is_empty() {
                 return Err(format!("Line {}: batch number is required.", index + 1));
             }
-            if !valid_iso_date(&line.expiry_date) {
+            if crate::date::parse_iso(&line.expiry_date).is_none() {
                 return Err(format!(
                     "Line {}: enter a valid expiry date (YYYY-MM-DD).",
                     index + 1
@@ -3318,35 +3389,46 @@ impl Database {
 
         let date = payment_date.trim();
 
-        if !valid_iso_date(date) {
-            return Err("Enter a valid payment date in YYYY-MM-DD format.".into());
-        }
+        validate_transaction_date(year, date, "Payment date")?;
 
+        let mut global = self.connection()?;
+        let guard = global
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|e| e.to_string())?;
+        customer_receipts::ensure_latest_year(&guard, year)?;
         let mut connection = self.year_connection(year)?;
 
         let tx = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|e| format!("Start payment transaction: {e}"))?;
 
-        let invoice: Option<(i64, i64, String)> = tx
+        let invoice: Option<(i64, i64, String, String)> = tx
             .query_row(
-                "SELECT total_paise, received_paise, status
-                 FROM sales_invoices
+                "SELECT total_paise, received_paise, status, invoice_date
+                 FROM net_sales_invoices
                  WHERE id = ?1",
                 [invoice_id],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
             )
             .optional()
             .map_err(|e| format!("Read invoice balance: {e}"))?;
 
-        let Some((total, received, status)) = invoice else {
+        let Some((total, received, status, invoice_date)) = invoice else {
             return Err("The selected invoice was not found.".into());
         };
 
         if status != "posted" {
             return Err("Only posted invoices can receive payments.".into());
         }
+        if date < invoice_date.as_str() {
+            return Err("Payment date cannot precede the invoice date.".into());
+        }
 
+        let customer_due:i64=tx.query_row("SELECT c.opening_balance_paise-COALESCE(t.opening_paid_paise,0)+COALESCE((SELECT SUM(total_paise-received_paise) FROM net_sales_invoices WHERE customer_id=c.id AND status='posted'),0)
+        FROM customers c LEFT JOIN customer_opening_receipt_totals t ON t.customer_id=c.id WHERE c.id=(SELECT customer_id FROM sales_invoices WHERE id=?1)",[invoice_id],|r|r.get(0)).map_err(|e|e.to_string())?;
+        if amount_paise > customer_due {
+            return Err("Payment exceeds the customer balance after credits.".into());
+        }
         if total < 0 || received < 0 || received > total {
             return Err("The invoice has an invalid payment balance.".into());
         }
@@ -3595,9 +3677,7 @@ impl Database {
         if draft.customer_id <= 0 {
             return Err("Select a customer.".into());
         }
-        if !valid_iso_date(&draft.invoice_date) {
-            return Err("Invoice date must be a valid YYYY-MM-DD date.".into());
-        }
+        validate_transaction_date(year, &draft.invoice_date, "Invoice date")?;
         if draft.lines.is_empty() {
             return Err("Add at least one product line.".into());
         }
@@ -4175,30 +4255,18 @@ impl Database {
     }
 }
 
-fn valid_iso_date(value: &str) -> bool {
-    let parts: Vec<_> = value.split('-').collect();
-    if parts.len() != 3 || parts[0].len() != 4 || parts[1].len() != 2 || parts[2].len() != 2 {
-        return false;
+fn validate_transaction_date(year: i32, value: &str, label: &str) -> Result<(), String> {
+    validate_financial_year(year)?;
+    if crate::date::parse_iso(value).is_none() {
+        return Err(format!("{label} must be a valid YYYY-MM-DD date."));
     }
-    let (Ok(y), Ok(m), Ok(d)) = (
-        parts[0].parse::<i32>(),
-        parts[1].parse::<u32>(),
-        parts[2].parse::<u32>(),
-    ) else {
-        return false;
-    };
-    if !(1..=12).contains(&m) || d == 0 {
-        return false;
+    if !crate::date::in_financial_year(value, year) {
+        return Err(format!(
+            "{label} is outside the selected financial year {year}-{} (1 April to 31 March).",
+            year + 1
+        ));
     }
-    let leap = y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
-    let max = match m {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 if leap => 29,
-        2 => 28,
-        _ => 0,
-    };
-    d <= max
+    Ok(())
 }
 
 fn configure_connection(connection: &Connection) -> Result<(), String> {
@@ -4532,5 +4600,1029 @@ mod tests {
         assert!(validate_financial_year(1899).is_err());
         assert!(validate_financial_year(9999).is_err());
         assert!(validate_financial_year(2026).is_ok());
+    }
+
+    #[test]
+    fn transaction_dates_enforce_financial_year_boundaries() {
+        for date in ["2027-04-01", "2028-02-29", "2028-03-31"] {
+            assert!(validate_transaction_date(2027, date, "Invoice date").is_ok());
+        }
+        for date in [
+            "2027-03-31",
+            "2028-04-01",
+            "2027-02-29",
+            "2027-4-01",
+            "0000-04-01",
+        ] {
+            assert!(validate_transaction_date(2027, date, "Invoice date").is_err());
+        }
+    }
+
+    #[test]
+    fn customer_receipts_allocate_reverse_and_carry_forward() {
+        let root = temporary_directory("customer-receipt");
+        let db = Database::open_at(root.clone()).unwrap();
+        let year = 2040;
+        db.create_financial_year(year).unwrap();
+        let conn = db.year_connection(year).unwrap();
+        conn.execute_batch("INSERT INTO customers(id,name,opening_balance_paise) VALUES(1,'Test customer',5000),(2,'Other customer',0);
+            INSERT INTO sales_invoices(id,invoice_no,customer_id,customer_name_snap,invoice_date,taxable_paise,cgst_paise,sgst_paise,igst_paise,total_paise,received_paise,payment_mode)
+            VALUES(1,'S1',1,'Test customer','2040-04-01',12000,0,0,0,12000,0,'Credit'),
+            (2,'S2',1,'Test customer','2040-04-02',8000,0,0,0,8000,0,'Credit'),
+            (3,'S3',2,'Other customer','2040-04-01',30000,0,0,0,30000,0,'Credit');").unwrap();
+        db.record_sales_payment(year, 1, 1000, "Cash", "2040-04-01", "", "")
+            .unwrap();
+        let mut draft = CustomerReceiptDraft {
+            customer_id: 1,
+            payment_date: "2040-04-03".into(),
+            payment_mode: "UPI".into(),
+            opening_paise: 3000,
+            allocations: vec![(1, 7000), (2, 4000)],
+            ..Default::default()
+        };
+        let id = db.record_customer_receipt(year, &draft, "admin").unwrap();
+        let scalar = |sql: &str| -> i64 { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
+        assert_eq!(
+            scalar("SELECT SUM(amount_paise) FROM customer_collection_rows"),
+            15000
+        );
+        assert_eq!(
+            scalar("SELECT received_paise FROM sales_invoices WHERE id=1"),
+            8000
+        );
+        assert_eq!(
+            scalar(
+                "SELECT opening_paid_paise FROM customer_opening_receipt_totals WHERE customer_id=1"
+            ),
+            3000
+        );
+        assert!(db.record_customer_receipt(year, &draft, "admin").is_err());
+        draft.opening_paise = 0;
+        draft.allocations = vec![(1, 100), (3, 100)];
+        assert!(db.record_customer_receipt(year, &draft, "admin").is_err());
+        assert_eq!(scalar("SELECT COUNT(*) FROM customer_receipts"), 1);
+        assert_eq!(
+            scalar("SELECT received_paise FROM sales_invoices WHERE id=1"),
+            8000
+        );
+        draft.allocations = vec![(1, 4001)];
+        assert!(db.record_customer_receipt(year, &draft, "admin").is_err());
+        draft.allocations = vec![(2, 100), (2, 100)];
+        assert!(db.record_customer_receipt(year, &draft, "admin").is_err());
+        draft.allocations = vec![(2, 100)];
+        draft.payment_date = "2040-04-01".into();
+        assert!(db.record_customer_receipt(year, &draft, "admin").is_err());
+        assert!(
+            conn.execute(
+                "UPDATE customers SET opening_balance_paise=1 WHERE id=1",
+                []
+            )
+            .is_err()
+        );
+        drop(conn);
+        drop(db);
+        let db = Database::open_at(root.clone()).unwrap();
+        assert_eq!(db.customer_receipts(year, 1).unwrap()[0].amount, 14000);
+        db.reverse_customer_receipt(year, id, "2040-04-04", "admin", "Correction")
+            .unwrap();
+        assert!(
+            db.reverse_customer_receipt(year, id, "2040-04-04", "admin", "Duplicate")
+                .is_err()
+        );
+        let conn = db.year_connection(year).unwrap();
+        let scalar = |sql: &str| -> i64 { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
+        assert_eq!(
+            scalar("SELECT received_paise FROM sales_invoices WHERE id=1"),
+            1000
+        );
+        assert_eq!(scalar("SELECT COUNT(*) FROM active_sales_payments"), 1);
+        let ledger = read_party_ledger(&conn, year, 1, true).unwrap();
+        assert_eq!(ledger.last().unwrap().balance, 24000);
+        assert_eq!(ledger.last().unwrap().debit, 14000);
+        assert_eq!(ledger.last().unwrap().credit, 0);
+        assert_eq!(ledger.iter().map(|r| r.credit).sum::<i64>(), 15000);
+        assert_eq!(
+            scalar("SELECT SUM(amount_paise) FROM customer_collection_rows"),
+            1000
+        );
+        assert!(
+            db.customer_receipts(year, 1).unwrap()[0]
+                .reversed_date
+                .is_some()
+        );
+        draft.opening_paise = 5000;
+        draft.allocations = vec![(1, 11000), (2, 1000)];
+        draft.payment_date = "2040-04-05".into();
+        db.record_customer_receipt(year, &draft, "admin").unwrap();
+        assert_eq!(
+            read_party_ledger(&conn, year, 1, true)
+                .unwrap()
+                .last()
+                .unwrap()
+                .balance,
+            7000
+        );
+        drop(conn);
+        db.create_financial_year(2041).unwrap();
+        let next = db.year_connection(2041).unwrap();
+        let opening: i64 = next
+            .query_row(
+                "SELECT opening_balance_paise FROM customers WHERE id=1",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(opening, 7000);
+        assert!(db.record_customer_receipt(year, &draft, "admin").is_err());
+        assert!(
+            db.record_sales_payment(year, 2, 100, "Cash", "2040-04-06", "", "")
+                .is_err()
+        );
+        drop(next);
+        drop(db);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn supplier_payments_allocate_reverse_and_carry_forward() {
+        let root = temporary_directory("supplier-payment");
+        let db = Database::open_at(root.clone()).unwrap();
+        let year = 2040;
+        db.create_financial_year(year).unwrap();
+        let conn = db.year_connection(year).unwrap();
+        conn.execute_batch("INSERT INTO suppliers(id,name,opening_balance_paise) VALUES(1,'Test supplier',5000),(2,'Other supplier',0);
+            INSERT INTO purchase_documents(id,purchase_no,supplier_id,supplier_name_snap,supplier_invoice_no,invoice_date,taxable_paise,cgst_paise,sgst_paise,igst_paise,total_paise)
+            VALUES(1,'P1',1,'Test supplier','A','2040-04-01',12000,0,0,0,12000),(2,'P2',1,'Test supplier','B','2040-04-02',8000,0,0,0,8000),(3,'P3',2,'Other supplier','C','2040-04-01',30000,0,0,0,30000);").unwrap();
+        let mut draft = SupplierPaymentDraft {
+            supplier_id: 1,
+            payment_date: "2040-04-03".into(),
+            payment_mode: "UPI".into(),
+            opening_paise: 3000,
+            allocations: vec![(1, 7000), (2, 4000)],
+            ..Default::default()
+        };
+        let id = db.record_supplier_payment(year, &draft, "admin").unwrap();
+        let scalar = |sql: &str| -> i64 { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
+        assert_eq!(
+            scalar("SELECT paid_paise FROM supplier_payment_totals WHERE supplier_id=1"),
+            14000
+        );
+        assert_eq!(
+            scalar("SELECT opening_paid_paise FROM supplier_payment_totals WHERE supplier_id=1"),
+            3000
+        );
+        assert_eq!(
+            scalar("SELECT paid_paise FROM purchase_payment_totals WHERE purchase_id=1"),
+            7000
+        );
+        assert!(
+            conn.execute(
+                "UPDATE suppliers SET opening_balance_paise=1000 WHERE id=1",
+                []
+            )
+            .is_err()
+        );
+        assert!(db.record_supplier_payment(year, &draft, "admin").is_err());
+        draft.opening_paise = 0;
+        draft.allocations = vec![(3, 100)];
+        assert!(db.record_supplier_payment(year, &draft, "admin").is_err());
+        draft.allocations = vec![(1, 5001)];
+        assert!(db.record_supplier_payment(year, &draft, "admin").is_err());
+        assert_eq!(scalar("SELECT COUNT(*) FROM supplier_payments"), 1);
+        assert_eq!(
+            scalar("SELECT COUNT(*) FROM supplier_payment_allocations"),
+            2
+        );
+        drop(conn);
+        drop(db);
+        let db = Database::open_at(root.clone()).unwrap();
+        let conn = db.year_connection(year).unwrap();
+        let scalar = |sql: &str| -> i64 { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
+        let history = db.supplier_payments(year, 1).unwrap();
+        assert_eq!(history.len(), 1);
+        assert_eq!(history[0].id, id);
+        assert_eq!(history[0].amount, 14000);
+        assert_eq!(history[0].opening, 3000);
+        assert_eq!(history[0].created_by, "admin");
+        assert!(history[0].reversed_date.is_none());
+        assert_eq!(
+            scalar(
+                "SELECT opening_balance_paise + (SELECT SUM(total_paise) FROM purchase_documents WHERE supplier_id=1) - COALESCE((SELECT paid_paise FROM supplier_payment_totals WHERE supplier_id=1),0) FROM suppliers WHERE id=1"
+            ),
+            11000
+        );
+        assert_eq!(
+            scalar(
+                "SELECT total_paise-COALESCE(t.paid_paise,0) FROM purchase_documents p LEFT JOIN purchase_payment_totals t ON p.id=t.purchase_id WHERE p.id=1"
+            ),
+            5000
+        );
+        db.reverse_supplier_payment(year, id, "2040-04-04", "admin", "Incorrect payment")
+            .unwrap();
+        assert!(
+            db.reverse_supplier_payment(year, id, "2040-04-04", "admin", "Again")
+                .is_err()
+        );
+        assert_eq!(scalar("SELECT COUNT(*) FROM supplier_payment_totals"), 0);
+        assert_eq!(scalar("SELECT COUNT(*) FROM purchase_payment_totals"), 0);
+        assert_eq!(
+            scalar(
+                "SELECT opening_balance_paise + (SELECT SUM(total_paise) FROM purchase_documents WHERE supplier_id=1) - COALESCE((SELECT paid_paise FROM supplier_payment_totals WHERE supplier_id=1),0) FROM suppliers WHERE id=1"
+            ),
+            25000
+        );
+        draft.opening_paise = 5000;
+        draft.allocations = vec![(1, 12000), (2, 1000)];
+        draft.payment_date = "2040-04-05".into();
+        db.record_supplier_payment(year, &draft, "admin").unwrap();
+        let history = db.supplier_payments(year, 1).unwrap();
+        assert_eq!(history.len(), 2);
+        assert_eq!(history[0].amount, 18000);
+        assert!(history[1].reversed_date.is_some());
+        let ledger = read_party_ledger(&conn, year, 1, false).unwrap();
+        assert_eq!(ledger.last().unwrap().balance, 7000);
+        assert_eq!(ledger.last().unwrap().debit, 18000);
+        assert_eq!(ledger.iter().map(|r| r.credit).sum::<i64>(), 39000);
+        drop(conn);
+        db.create_financial_year(2041).unwrap();
+        let next = db.year_connection(2041).unwrap();
+        let opening: i64 = next
+            .query_row(
+                "SELECT opening_balance_paise FROM suppliers WHERE id=1",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(opening, 7000);
+        assert!(
+            db.record_supplier_payment(year, &draft, "admin")
+                .unwrap_err()
+                .contains("later financial year")
+        );
+        let carried = SupplierPaymentDraft {
+            supplier_id: 1,
+            payment_date: "2041-04-01".into(),
+            payment_mode: "Cash".into(),
+            opening_paise: 7000,
+            ..Default::default()
+        };
+        db.record_supplier_payment(2041, &carried, "admin").unwrap();
+        assert_eq!(
+            next.query_row(
+                "SELECT paid_paise FROM supplier_payment_totals WHERE supplier_id=1",
+                [],
+                |r| r.get::<_, i64>(0)
+            )
+            .unwrap(),
+            7000
+        );
+        drop(next);
+        drop(db);
+        remove_directory(&root);
+    }
+
+    #[test]
+    fn purchase_returns_reconcile_stock_credit_and_reversal() {
+        let root = temporary_directory("purchase-returns");
+        let db = Database::open_at(root.clone()).unwrap();
+        let year = 2040;
+        db.create_financial_year(year).unwrap();
+        let conn = db.year_connection(year).unwrap();
+        conn.execute_batch("INSERT INTO company_settings(id,legal_name,state_code) VALUES(1,'Test company','33') ON CONFLICT(id) DO UPDATE SET legal_name=excluded.legal_name,state_code=excluded.state_code;
+            INSERT INTO suppliers(id,name,state_code) VALUES(1,'Supplier','33');
+            INSERT INTO products(id,name,gst_percent) VALUES(1,'Test medicine',18);").unwrap();
+        let (purchase, _) = db
+            .post_purchase(
+                year,
+                &PurchaseDraft {
+                    supplier_id: 1,
+                    supplier_invoice_no: "RET-1".into(),
+                    invoice_date: "2040-04-01".into(),
+                    lines: vec![PurchaseLineDraft {
+                        product_id: 1,
+                        batch_no: "LOT-A".into(),
+                        expiry_date: "2040-12-01".into(),
+                        quantity_milli: 10000,
+                        free_quantity_milli: 2000,
+                        rate_paise: 10001,
+                        mrp_paise: 20000,
+                        sale_rate_paise: 15000,
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let original = db.purchase_return_lines(year, purchase).unwrap();
+        let item = original[0].id;
+        let scalar = |sql: &str| -> i64 { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
+        let total = scalar("SELECT total_paise FROM purchase_documents");
+        db.record_supplier_payment(
+            year,
+            &SupplierPaymentDraft {
+                supplier_id: 1,
+                payment_date: "2040-04-01".into(),
+                payment_mode: "Cash".into(),
+                allocations: vec![(purchase, total)],
+                ..Default::default()
+            },
+            "admin",
+        )
+        .unwrap();
+        let mut draft = PurchaseReturnDraft {
+            purchase_id: purchase,
+            date: "2040-04-02".into(),
+            reason: "Wrong goods".into(),
+            lines: vec![(item, 3000, 500)],
+            ..Default::default()
+        };
+        let first = db.preview_purchase_return(year, &draft).unwrap();
+        let id = db
+            .post_purchase_return(year, &draft, &first, "admin")
+            .unwrap();
+        assert!(
+            db.post_purchase_return(year, &draft, &first, "admin")
+                .is_err()
+        );
+        assert_eq!(scalar("SELECT qty_on_hand_milli FROM batches"), 7000);
+        assert_eq!(scalar("SELECT free_qty_on_hand_milli FROM batches"), 1500);
+        assert_eq!(
+            scalar("SELECT SUM(total) FROM purchase_financial_events"),
+            total - first.total()
+        );
+        assert_eq!(
+            read_party_ledger(&conn, year, 1, false)
+                .unwrap()
+                .last()
+                .unwrap()
+                .balance,
+            -first.total()
+        );
+        assert!(
+            db.record_supplier_payment(
+                year,
+                &SupplierPaymentDraft {
+                    supplier_id: 1,
+                    payment_date: "2040-04-02".into(),
+                    payment_mode: "Cash".into(),
+                    allocations: vec![(purchase, 1)],
+                    ..Default::default()
+                },
+                "admin"
+            )
+            .is_err()
+        );
+        let remaining = db.purchase_return_lines(year, purchase).unwrap();
+        draft.lines = vec![(item, remaining[0].remaining + 1, 0)];
+        assert!(db.preview_purchase_return(year, &draft).is_err());
+        draft.lines = vec![(item, remaining[0].remaining, remaining[0].free)];
+        draft.date = "2040-04-03".into();
+        let final_credit = db.preview_purchase_return(year, &draft).unwrap();
+        assert_eq!(first.total() + final_credit.total(), total);
+        let last = db
+            .post_purchase_return(year, &draft, &final_credit, "admin")
+            .unwrap();
+        assert_eq!(
+            scalar("SELECT SUM(total) FROM purchase_return_totals"),
+            total
+        );
+        assert_eq!(
+            scalar("SELECT qty_on_hand_milli+free_qty_on_hand_milli FROM batches"),
+            0
+        );
+        assert!(
+            db.reverse_purchase_return(year, id, "2040-04-04", "Correction", "admin")
+                .is_err()
+        );
+        db.reverse_purchase_return(year, last, "2040-04-04", "Correction", "admin")
+            .unwrap();
+        assert!(
+            db.reverse_purchase_return(year, last, "2040-04-04", "Correction", "admin")
+                .is_err()
+        );
+        assert_eq!(
+            scalar("SELECT SUM(total) FROM purchase_financial_events"),
+            total - scalar("SELECT SUM(total) FROM purchase_returns WHERE reversed_date IS NULL")
+        );
+        assert_eq!(
+            scalar(
+                "SELECT COUNT(*) FROM stock_batch_reconciliation WHERE actual_quantity<>ledger_quantity OR actual_free<>ledger_free"
+            ),
+            0
+        );
+        assert_eq!(
+            scalar(
+                "SELECT COUNT(*) FROM stock_movement_register WHERE movement_kind='Purchase return reversal' AND movement_date='2040-04-04'"
+            ),
+            1
+        );
+        assert!(
+            db.purchase_return_history(year)
+                .unwrap()
+                .iter()
+                .any(|r| r.id == last && r.reversed.is_some())
+        );
+        let remaining_balance = scalar("SELECT SUM(total) FROM purchase_financial_events") - total;
+        drop(conn);
+        db.create_financial_year(year + 1).unwrap();
+        let next = db.year_connection(year + 1).unwrap();
+        assert_eq!(
+            next.query_row("SELECT opening_balance_paise FROM suppliers", [], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            remaining_balance
+        );
+        assert!(
+            db.reverse_purchase_return(year, id, "2040-04-05", "Correction", "admin")
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn stock_adjustments_are_audited_reconciled_and_year_scoped() {
+        let root = temporary_directory("stock-adjustments");
+        let db = Database::open_at(root.clone()).unwrap();
+        let year = 2040;
+        db.create_financial_year(year).unwrap();
+        let conn = db.year_connection(year).unwrap();
+        conn.execute_batch("INSERT INTO company_settings(id,legal_name,state_code) VALUES(1,'Test company','33') ON CONFLICT(id) DO UPDATE SET legal_name=excluded.legal_name,state_code=excluded.state_code;
+            INSERT INTO suppliers(id,name,state_code) VALUES(1,'Supplier','33');
+            INSERT INTO products(id,name,gst_percent) VALUES(1,'Test medicine',18);").unwrap();
+        db.post_purchase(
+            year,
+            &PurchaseDraft {
+                supplier_id: 1,
+                supplier_invoice_no: "STOCK-1".into(),
+                invoice_date: "2040-04-01".into(),
+                lines: vec![PurchaseLineDraft {
+                    product_id: 1,
+                    batch_no: "BATCH-A".into(),
+                    expiry_date: "2040-06-01".into(),
+                    quantity_milli: 10000,
+                    free_quantity_milli: 2000,
+                    rate_paise: 10000,
+                    mrp_paise: 20000,
+                    sale_rate_paise: 15000,
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let batch = conn
+            .query_row("SELECT id FROM batches", [], |r| r.get::<_, i64>(0))
+            .unwrap();
+        let mut draft = AdjustmentDraft {
+            batch_id: batch,
+            date: "2040-04-02".into(),
+            reason: "Damage".into(),
+            notes: "Damaged cartons counted".into(),
+            quantity: -3000,
+            free: -500,
+            expected_quantity: 10000,
+            expected_free: 2000,
+        };
+        let id = db.post_stock_adjustment(year, &draft, "admin").unwrap();
+        let scalar = |sql: &str| -> i64 { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
+        assert_eq!(scalar("SELECT qty_on_hand_milli FROM batches"), 7000);
+        assert_eq!(scalar("SELECT free_qty_on_hand_milli FROM batches"), 1500);
+        assert!(db.post_stock_adjustment(year, &draft, "admin").is_err());
+        draft.expected_quantity = 7000;
+        draft.expected_free = 1500;
+        draft.quantity = -7001;
+        assert!(db.post_stock_adjustment(year, &draft, "admin").is_err());
+        draft.quantity = -100;
+        draft.free = 0;
+        draft.date = "2040-03-31".into();
+        assert!(db.post_stock_adjustment(year, &draft, "admin").is_err());
+        draft.date = "2040-04-01".into();
+        assert!(db.post_stock_adjustment(year, &draft, "admin").is_err());
+        draft.date = "2040-04-03".into();
+        draft.reason = "Expired".into();
+        assert!(db.post_stock_adjustment(year, &draft, "admin").is_err());
+        draft.reason = "Opening correction".into();
+        assert!(db.post_stock_adjustment(year, &draft, "admin").is_err());
+        draft.reason = "Count correction".into();
+        draft.notes.clear();
+        assert!(db.post_stock_adjustment(year, &draft, "admin").is_err());
+        assert_eq!(scalar("SELECT COUNT(*) FROM stock_adjustments"), 1);
+        let page = db
+            .stock_movement_page(
+                year,
+                &MovementFilter {
+                    kind: "Adjustments".into(),
+                    search: "BATCH-A".into(),
+                    from: "2040-04-02".into(),
+                    to: "2040-04-02".into(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(page.total, 1);
+        assert_eq!(page.outward, 1);
+        assert_eq!(page.rows[0].before_quantity, Some(10000));
+        assert_eq!(page.rows[0].after_free, Some(1500));
+        assert_eq!(page.rows[0].actor, "admin");
+        let purchases = db
+            .stock_movement_page(
+                year,
+                &MovementFilter {
+                    kind: "Purchase".into(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(purchases.rows[0].date, "2040-04-01");
+        assert_eq!(db.stock_reconciliation(year).unwrap().discrepancies, 0);
+        db.reverse_stock_adjustment(
+            year,
+            id,
+            "2040-04-03",
+            "Incorrect count",
+            "admin",
+            7000,
+            1500,
+        )
+        .unwrap();
+        assert!(
+            db.reverse_stock_adjustment(
+                year,
+                id,
+                "2040-04-03",
+                "Duplicate reversal",
+                "admin",
+                10000,
+                2000
+            )
+            .is_err()
+        );
+        assert_eq!(scalar("SELECT qty_on_hand_milli FROM batches"), 10000);
+        assert_eq!(scalar("SELECT free_qty_on_hand_milli FROM batches"), 2000);
+        let history = db
+            .stock_movement_page(
+                year,
+                &MovementFilter {
+                    kind: "Adjustments".into(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(history.total, 2);
+        assert_eq!(history.rows[0].reversal_of, Some(id));
+        assert!(history.rows[1].reversed);
+        conn.execute("UPDATE batches SET qty_on_hand_milli=10001", [])
+            .unwrap();
+        assert_eq!(db.stock_reconciliation(year).unwrap().discrepancies, 1);
+        draft.expected_quantity = 10001;
+        draft.expected_free = 2000;
+        draft.notes = "Investigation".into();
+        assert!(db.post_stock_adjustment(year, &draft, "admin").is_err());
+        conn.execute("UPDATE batches SET qty_on_hand_milli=10000", [])
+            .unwrap();
+        draft.expected_quantity = 10000;
+        draft.expected_free = 2000;
+        draft.reason = "Expired".into();
+        draft.date = "2040-07-01".into();
+        draft.quantity = -1000;
+        db.post_stock_adjustment(year, &draft, "admin").unwrap();
+        assert_eq!(db.stock_reconciliation(year).unwrap().discrepancies, 0);
+        drop(conn);
+        drop(db);
+        let db = Database::open_at(root.clone()).unwrap();
+        assert_eq!(
+            db.stock_movement_page(
+                year,
+                &MovementFilter {
+                    kind: "Adjustments".into(),
+                    ..Default::default()
+                }
+            )
+            .unwrap()
+            .total,
+            3
+        );
+        db.create_financial_year(2041).unwrap();
+        assert!(db.post_stock_adjustment(year, &draft, "admin").is_err());
+        let next = db.year_connection(2041).unwrap();
+        let opening: i64 = next
+            .query_row(
+                "SELECT qty_on_hand_milli FROM batches WHERE id=?1",
+                [batch],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(opening, 9000);
+        assert_eq!(db.stock_reconciliation(2041).unwrap().discrepancies, 0);
+        draft.expected_quantity = 9000;
+        draft.expected_free = 2000;
+        draft.date = "2041-04-01".into();
+        draft.reason = "Opening correction".into();
+        draft.quantity = -500;
+        db.post_stock_adjustment(2041, &draft, "admin").unwrap();
+        assert_eq!(db.stock_reconciliation(2041).unwrap().discrepancies, 0);
+        drop(next);
+        drop(db);
+        remove_directory(&root);
+    }
+
+    #[test]
+    fn sales_return_split_batches_and_rollback() {
+        let root = temporary_directory("split-credits");
+        let db = Database::open_at(root.clone()).unwrap();
+        let year = 2040;
+        db.create_financial_year(year).unwrap();
+        let conn = db.year_connection(year).unwrap();
+        conn.execute_batch(
+            "INSERT INTO company_settings(id, legal_name, state_code) VALUES(1, 'Test company', '33')
+             ON CONFLICT(id) DO UPDATE SET legal_name=excluded.legal_name, state_code=excluded.state_code;
+             INSERT INTO customers(id, name, state_code) VALUES(1, 'Test customer', '33');
+             INSERT INTO suppliers(id, name, state_code) VALUES(1, 'Test supplier', '33');
+             INSERT INTO products(id, name, gst_percent) VALUES(1, 'Test product', 18);",
+        ).unwrap();
+        let mut purchase = PurchaseDraft {
+            supplier_id: 1,
+            supplier_invoice_no: "TEST-1".into(),
+            invoice_date: "2040-03-31".into(),
+            lines: vec![PurchaseLineDraft {
+                product_id: 1,
+                batch_no: "TEST-BATCH".into(),
+                expiry_date: "2042-01-01".into(),
+                quantity_milli: 10_000,
+                free_quantity_milli: 2_000,
+                rate_paise: 10_000,
+                mrp_paise: 20_000,
+                sale_rate_paise: 15_000,
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let scalar = |sql: &str| -> i64 { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
+        assert!(
+            db.post_purchase(year, &purchase)
+                .unwrap_err()
+                .contains("outside the selected financial year")
+        );
+        assert_eq!(scalar("SELECT COUNT(*) FROM purchase_documents"), 0);
+        purchase.invoice_date = "2040-04-01".into();
+        db.post_purchase(year, &purchase).unwrap();
+        assert_eq!(
+            scalar("SELECT total_paise FROM purchase_documents"),
+            118_000
+        );
+        assert!(db.post_purchase(year, &purchase).is_err());
+        assert_eq!(scalar("SELECT last_number FROM purchase_counters"), 1);
+        assert_eq!(scalar("SELECT qty_on_hand_milli FROM batches"), 10_000);
+        assert_eq!(scalar("SELECT free_qty_on_hand_milli FROM batches"), 2_000);
+
+        let mut sale = SalesInvoiceDraft {
+            customer_id: 1,
+            invoice_date: "2041-04-01".into(),
+            payment_mode: "Cash".into(),
+            lines: vec![SalesLineDraft {
+                product_id: 1,
+                quantity_milli: 3_000,
+                free_quantity_milli: 1_000,
+                rate_paise: 15_000,
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        assert!(
+            db.post_sales_invoice(year, &sale)
+                .unwrap_err()
+                .contains("outside the selected financial year")
+        );
+        assert_eq!(scalar("SELECT COUNT(*) FROM sales_invoices"), 0);
+        sale.invoice_date = "2040-04-02".into();
+        sale.lines[0].rate_paise = 15001;
+        purchase.supplier_invoice_no = "TEST-2".into();
+        purchase.lines[0].batch_no = "TEST-B".into();
+        purchase.lines[0].expiry_date = "2042-02-01".into();
+        db.post_purchase(year, &purchase).unwrap();
+        sale.lines[0].quantity_milli = 12000;
+        sale.lines[0].free_quantity_milli = 3000;
+        let (invoice_id, _) = db.post_sales_invoice(year, &sale).unwrap();
+
+        let src = db.sales_return_lines(year, invoice_id).unwrap();
+        assert_eq!(src.len(), 2);
+        let draft = PurchaseReturnDraft {
+            purchase_id: invoice_id,
+            date: "2040-04-03".into(),
+            reason: "Excess order".into(),
+            lines: src.iter().map(|l| (l.id, l.remaining, l.free)).collect(),
+            ..Default::default()
+        };
+        let preview = db.preview_sales_return(year, &draft).unwrap();
+        assert_eq!(
+            preview.total(),
+            scalar("SELECT total_paise FROM sales_invoices")
+        );
+        conn.execute_batch("CREATE TRIGGER fail_credit BEFORE INSERT ON stock_movements WHEN NEW.reference_type='sales_return' AND NEW.batch_id=2 BEGIN SELECT RAISE(ABORT,'fixture');END;").unwrap();
+        assert!(
+            db.post_sales_return(year, &draft, &preview, "admin")
+                .is_err()
+        );
+        assert_eq!(scalar("SELECT COUNT(*) FROM sales_returns"), 0);
+        assert_eq!(scalar("SELECT SUM(qty_on_hand_milli) FROM batches"), 8000);
+        conn.execute_batch("DROP TRIGGER fail_credit").unwrap();
+        let id = db
+            .post_sales_return(year, &draft, &preview, "admin")
+            .unwrap();
+        assert_eq!(
+            scalar("SELECT SUM(free_qty_on_hand_milli) FROM batches"),
+            4000
+        );
+        assert_eq!(scalar("SELECT SUM(qty_on_hand_milli) FROM batches"), 20000);
+        assert!(
+            db.record_sales_payment(year, invoice_id, 1, "Cash", "2040-04-03", "", "")
+                .is_err()
+        );
+        assert_eq!(db.sales_return_document_lines(year, id).unwrap().len(), 2);
+        db.reverse_sales_return(year, id, "2040-04-04", "Correction", "admin")
+            .unwrap();
+        assert_eq!(scalar("SELECT SUM(qty_on_hand_milli) FROM batches"), 8000);
+    }
+    #[test]
+    fn sales_returns_reconcile_credit_rounding_and_batches() {
+        let root = temporary_directory("sales-credits");
+        let db = Database::open_at(root.clone()).unwrap();
+        let year = 2040;
+        db.create_financial_year(year).unwrap();
+        let conn = db.year_connection(year).unwrap();
+        conn.execute_batch(
+            "INSERT INTO company_settings(id, legal_name, state_code) VALUES(1, 'Test company', '33')
+             ON CONFLICT(id) DO UPDATE SET legal_name=excluded.legal_name, state_code=excluded.state_code;
+             INSERT INTO customers(id, name, state_code) VALUES(1, 'Test customer', '33');
+             INSERT INTO suppliers(id, name, state_code) VALUES(1, 'Test supplier', '33');
+             INSERT INTO products(id, name, gst_percent) VALUES(1, 'Test product', 18);",
+        ).unwrap();
+        let mut purchase = PurchaseDraft {
+            supplier_id: 1,
+            supplier_invoice_no: "TEST-1".into(),
+            invoice_date: "2040-03-31".into(),
+            lines: vec![PurchaseLineDraft {
+                product_id: 1,
+                batch_no: "TEST-BATCH".into(),
+                expiry_date: "2042-01-01".into(),
+                quantity_milli: 10_000,
+                free_quantity_milli: 2_000,
+                rate_paise: 10_000,
+                mrp_paise: 20_000,
+                sale_rate_paise: 15_000,
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let scalar = |sql: &str| -> i64 { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
+        assert!(
+            db.post_purchase(year, &purchase)
+                .unwrap_err()
+                .contains("outside the selected financial year")
+        );
+        assert_eq!(scalar("SELECT COUNT(*) FROM purchase_documents"), 0);
+        purchase.invoice_date = "2040-04-01".into();
+        db.post_purchase(year, &purchase).unwrap();
+        assert_eq!(
+            scalar("SELECT total_paise FROM purchase_documents"),
+            118_000
+        );
+        assert!(db.post_purchase(year, &purchase).is_err());
+        assert_eq!(scalar("SELECT last_number FROM purchase_counters"), 1);
+        assert_eq!(scalar("SELECT qty_on_hand_milli FROM batches"), 10_000);
+        assert_eq!(scalar("SELECT free_qty_on_hand_milli FROM batches"), 2_000);
+
+        let mut sale = SalesInvoiceDraft {
+            customer_id: 1,
+            invoice_date: "2041-04-01".into(),
+            payment_mode: "Cash".into(),
+            lines: vec![SalesLineDraft {
+                product_id: 1,
+                quantity_milli: 3_000,
+                free_quantity_milli: 1_000,
+                rate_paise: 15_000,
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        assert!(
+            db.post_sales_invoice(year, &sale)
+                .unwrap_err()
+                .contains("outside the selected financial year")
+        );
+        assert_eq!(scalar("SELECT COUNT(*) FROM sales_invoices"), 0);
+        sale.invoice_date = "2040-04-02".into();
+        sale.lines[0].rate_paise = 15001;
+        sale.amount_received_paise = 53100;
+        let (invoice_id, _) = db.post_sales_invoice(year, &sale).unwrap();
+
+        let src = db.return_sales(year, "Test customer").unwrap();
+        assert_eq!(src.len(), 1);
+        let lines = db.sales_return_lines(year, invoice_id).unwrap();
+        let line = lines[0].id;
+        let mut draft = PurchaseReturnDraft {
+            purchase_id: invoice_id,
+            date: "2040-04-03".into(),
+            reason: "Wrong size".into(),
+            lines: vec![(line, 1000, 500)],
+            ..Default::default()
+        };
+        let mut invalid = draft.clone();
+        invalid.date = "2040-04-01".into();
+        assert!(db.preview_sales_return(year, &invalid).is_err());
+        invalid.date = "2041-04-01".into();
+        assert!(db.preview_sales_return(year, &invalid).is_err());
+        invalid.date = draft.date.clone();
+        invalid.lines = vec![(line, 0, 500)];
+        assert_eq!(db.preview_sales_return(year, &invalid).unwrap().total(), 0);
+        let preview = db.preview_sales_return(year, &draft).unwrap();
+        let first = db
+            .post_sales_return(year, &draft, &preview, "admin")
+            .unwrap();
+        assert!(
+            db.post_sales_return(year, &draft, &preview, "admin")
+                .is_err()
+        );
+        assert_eq!(scalar("SELECT qty_on_hand_milli FROM batches"), 8000);
+        assert_eq!(scalar("SELECT free_qty_on_hand_milli FROM batches"), 1500);
+        assert_eq!(
+            read_party_ledger(&conn, year, 1, true)
+                .unwrap()
+                .last()
+                .unwrap()
+                .balance,
+            -preview.total()
+        );
+        assert_eq!(
+            db.sales_return_document_lines(year, first).unwrap()[0].2,
+            1000
+        );
+        draft.lines = vec![(line, 2001, 0)];
+        assert!(db.preview_sales_return(year, &draft).is_err());
+        draft.lines = vec![(line, 2000, 500)];
+        let rest = db.preview_sales_return(year, &draft).unwrap();
+        let last = db.post_sales_return(year, &draft, &rest, "admin").unwrap();
+        assert_eq!(rest.total() + preview.total(), 53100);
+        assert_eq!(
+            scalar("SELECT SUM(total_paise) FROM sales_financial_events"),
+            0
+        );
+        assert_eq!(
+            scalar(
+                "SELECT SUM(taxable_paise+cgst_paise+sgst_paise+igst_paise) FROM sales_item_events"
+            ),
+            0
+        );
+        assert_eq!(scalar("SELECT total_paise FROM net_sales_invoices"), 0);
+        assert_eq!(scalar("SELECT total_paise FROM sales_invoices"), 53100);
+        assert!(
+            db.reverse_sales_return(year, first, "2040-04-04", "Error", "admin")
+                .is_err()
+        );
+        db.reverse_sales_return(year, last, "2040-04-04", "Error", "admin")
+            .unwrap();
+        assert!(
+            db.reverse_sales_return(year, last, "2040-04-04", "Error", "admin")
+                .is_err()
+        );
+        assert_eq!(db.sales_return_history(year).unwrap().len(), 2);
+        assert_eq!(
+            scalar(
+                "SELECT COUNT(*) FROM stock_batch_reconciliation WHERE actual_quantity<>ledger_quantity OR actual_free<>ledger_free"
+            ),
+            0
+        );
+        assert_eq!(
+            scalar(
+                "SELECT COUNT(*) FROM stock_movement_register WHERE movement_kind='Sales return reversal' AND movement_date='2040-04-04'"
+            ),
+            1
+        );
+        drop(conn);
+        db.create_financial_year(year + 1).unwrap();
+        assert_eq!(
+            db.year_connection(year + 1)
+                .unwrap()
+                .query_row("SELECT opening_balance_paise FROM customers", [], |r| r
+                    .get::<_, i64>(0))
+                .unwrap(),
+            -preview.total()
+        );
+    }
+    #[test]
+    fn purchase_sale_and_receipt_are_atomic_and_year_scoped() {
+        let root = temporary_directory("transaction-flow");
+        let db = Database::open_at(root.clone()).unwrap();
+        let year = 2040;
+        db.create_financial_year(year).unwrap();
+        let conn = db.year_connection(year).unwrap();
+        conn.execute_batch(
+            "INSERT INTO company_settings(id, legal_name, state_code) VALUES(1, 'Test company', '33')
+             ON CONFLICT(id) DO UPDATE SET legal_name=excluded.legal_name, state_code=excluded.state_code;
+             INSERT INTO customers(id, name, state_code) VALUES(1, 'Test customer', '33');
+             INSERT INTO suppliers(id, name, state_code) VALUES(1, 'Test supplier', '33');
+             INSERT INTO products(id, name, gst_percent) VALUES(1, 'Test product', 18);",
+        ).unwrap();
+        let mut purchase = PurchaseDraft {
+            supplier_id: 1,
+            supplier_invoice_no: "TEST-1".into(),
+            invoice_date: "2040-03-31".into(),
+            lines: vec![PurchaseLineDraft {
+                product_id: 1,
+                batch_no: "TEST-BATCH".into(),
+                expiry_date: "2042-01-01".into(),
+                quantity_milli: 10_000,
+                free_quantity_milli: 2_000,
+                rate_paise: 10_000,
+                mrp_paise: 20_000,
+                sale_rate_paise: 15_000,
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let scalar = |sql: &str| -> i64 { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
+        assert!(
+            db.post_purchase(year, &purchase)
+                .unwrap_err()
+                .contains("outside the selected financial year")
+        );
+        assert_eq!(scalar("SELECT COUNT(*) FROM purchase_documents"), 0);
+        purchase.invoice_date = "2040-04-01".into();
+        db.post_purchase(year, &purchase).unwrap();
+        assert_eq!(
+            scalar("SELECT total_paise FROM purchase_documents"),
+            118_000
+        );
+        assert!(db.post_purchase(year, &purchase).is_err());
+        assert_eq!(scalar("SELECT last_number FROM purchase_counters"), 1);
+        assert_eq!(scalar("SELECT qty_on_hand_milli FROM batches"), 10_000);
+        assert_eq!(scalar("SELECT free_qty_on_hand_milli FROM batches"), 2_000);
+
+        let mut sale = SalesInvoiceDraft {
+            customer_id: 1,
+            invoice_date: "2041-04-01".into(),
+            payment_mode: "Cash".into(),
+            lines: vec![SalesLineDraft {
+                product_id: 1,
+                quantity_milli: 3_000,
+                free_quantity_milli: 1_000,
+                rate_paise: 15_000,
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        assert!(
+            db.post_sales_invoice(year, &sale)
+                .unwrap_err()
+                .contains("outside the selected financial year")
+        );
+        assert_eq!(scalar("SELECT COUNT(*) FROM sales_invoices"), 0);
+        sale.invoice_date = "2041-03-31".into();
+        let (invoice_id, _) = db.post_sales_invoice(year, &sale).unwrap();
+        assert_eq!(scalar("SELECT total_paise FROM sales_invoices"), 53_100);
+        assert_eq!(scalar("SELECT qty_on_hand_milli FROM batches"), 7_000);
+        assert_eq!(scalar("SELECT free_qty_on_hand_milli FROM batches"), 1_000);
+        let movements = scalar("SELECT COUNT(*) FROM stock_movements");
+        sale.lines[0].quantity_milli = 8_000;
+        assert!(db.post_sales_invoice(year, &sale).is_err());
+        assert_eq!(scalar("SELECT COUNT(*) FROM sales_invoices"), 1);
+        assert_eq!(scalar("SELECT last_number FROM sales_counters"), 1);
+        assert_eq!(scalar("SELECT COUNT(*) FROM stock_movements"), movements);
+        assert_eq!(scalar("SELECT qty_on_hand_milli FROM batches"), 7_000);
+
+        assert!(
+            db.record_sales_payment(year, invoice_id, 10_000, "Cash", "2041-04-01", "", "")
+                .is_err()
+        );
+        assert_eq!(scalar("SELECT COUNT(*) FROM sales_payments"), 0);
+        db.record_sales_payment(year, invoice_id, 10_000, "Cash", "2041-03-31", "", "")
+            .unwrap();
+        assert!(
+            db.record_sales_payment(year, invoice_id, 43_101, "Cash", "2041-03-31", "", "")
+                .is_err()
+        );
+        assert_eq!(scalar("SELECT received_paise FROM sales_invoices"), 10_000);
+        db.record_sales_payment(
+            year,
+            invoice_id,
+            43_100,
+            "UPI",
+            "2041-03-31",
+            "TEST-REF",
+            "",
+        )
+        .unwrap();
+        assert_eq!(scalar("SELECT received_paise FROM sales_invoices"), 53_100);
+        assert_eq!(
+            scalar("SELECT SUM(amount_paise) FROM sales_payments"),
+            53_100
+        );
+        assert!(
+            db.record_sales_payment(year, invoice_id, 1, "Cash", "2041-03-31", "", "")
+                .is_err()
+        );
+        assert_eq!(scalar("SELECT COUNT(*) FROM sales_payments"), 2);
+        drop(conn);
+        drop(db);
+        remove_directory(&root);
     }
 }

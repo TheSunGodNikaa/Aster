@@ -1,57 +1,277 @@
-# Welcome to ASTER
-
-ASTER is a medical wholesale billing application designed to help
-manage your day-to-day business operations.
+# ASTER Help
 
 ## Getting started
 
-When ASTER starts, select your financial year and working date.
-Sign in using your administrator account to access the workspace.
+### Choose a year and sign in
+![Financial year and working date](screens/start.png)
+Start here on a new installation or when changing the year you work in.
 
-## Your workspace
+1. Select the financial year containing the transaction date. For example, **5 March 2027** belongs to **2026–27**, which starts on 1 April 2026.
+2. Pick the working date on the calendar and check both the day and year. Choose **Continue to sign in**.
+3. On first use, create the administrator account. Otherwise enter your username and password.
+4. Set up **Company settings**, then suppliers, customers and products. Post a purchase before trying to sell the stock.
 
-The sidebar organises the main areas of ASTER.
+**Wrong date?** Check the date on each form before posting. The working date and the computer's calendar date can differ. A date outside the selected year requires a different financial year.
 
-- **Overview** — View business activity and dashboard summaries.
-- **Company settings** — Manage your company information.
-- **Customers** — Maintain customer records.
-- **Suppliers** — Maintain supplier records.
-- **Products / Medicines** — Manage your product catalogue.
-- **Purchase** — Record purchases and incoming stock.
-- **Sales invoice** — Create and post sales invoices.
-- **Stock** — Review available inventory and batch information.
-- **Invoices** — Browse invoices and record customer payments.
-- **Accounts** — Review customer and supplier balances.
-- **Reports** — View business and GST reports.
-- **Settings** — Manage application maintenance and backups.
+### Find your way around
+![Overview and workspace navigation](screens/dashboard.png)
+The sidebar opens modules. The tabs along the top let you switch between open pages.
 
-## Managing purchases
+1. Use **Overview** to check sales, purchases and outstanding amounts. Check the selected period before comparing numbers.
+2. Open the bell for notifications. Use the three dots beside it to open **Help** from any workspace page.
+3. Search Help by task, for example **partial payment**, **missing stock** or **cash out**. Select a screenshot to enlarge it.
+4. Press **Esc** to leave the enlarged view or close Help. Your place in the workspace is preserved.
 
-Use Purchase to record incoming stock against a supplier.
-Purchase entries update inventory when successfully posted.
+**Why do totals differ?** A sale increases sales on its invoice date. A later receipt moves money on the payment date. A credit note reduces sales on the return date.
 
-## Creating sales invoices
+### Start a new financial year
+![Year selector and calendar](screens/start.png)
+Create the next year after reviewing the closing figures for the existing year.
 
-Use Sales Invoice to select a customer, add products, review
-tax calculations and post the invoice.
+1. Review stock, outstanding balances and cash. Create a backup and keep it outside the application folder.
+2. At the year selector, choose **+ Add next financial year**. Check the years carefully before proceeding.
+3. Select the new year and a date within it. Sign in and compare opening balances and stock against the prior closing figures.
 
-Posted invoices can be viewed in the Invoices section.
+**Take care.** Once a newer year exists, ASTER protects historical settlements, returns and adjustments. To view an older year, select it from the list. **Delete year** removes a year and is not a way to switch years.
+
+### Notifications and shortcuts
+![Bell, Help menu and workspace tabs](screens/dashboard.png)
+Use the bell in the upper right to review activity.
+
+1. Open a notification to inspect its related page where available. Choose **Mark all read** after reviewing outstanding items.
+2. Use **F1** to open the guide for your current workspace. **Ctrl+F** focuses Help search. On a narrow window use the menu icon to browse all topics.
+3. Select a screenshot to enlarge it. Choose **Actual size** and scroll to inspect small controls. Use the back arrow to return to the instructions.
+
+**Looking for a payment?** Check the selected party's receipt or payment history for the transaction itself. Notification read status has no effect on balances.
+
+## Setup and masters
+
+### Company settings
+![Company details and invoice settings](screens/company.png)
+Open **Masters → Company settings** before issuing the first invoice.
+
+1. Enter the business name, address and contact details as they should appear on documents.
+2. Check the state and GST registration details together. Review the invoice prefix.
+3. Choose **Save changes**. Reopen the page and check the saved details.
+
+**Check first.** Posted documents preserve saved information. Changing a master record does not rewrite previous invoices.
+
+### Customers
+![Customer directory and editor](screens/customers.png)
+Open **Masters → Customers** for people or businesses that buy from you.
+
+1. Search by name, phone, city or GSTIN to avoid duplicates.
+2. Choose **New customer** or select an existing record. Check the address, state and contact details.
+3. Enter an opening balance only for debt brought into this year. Do not include invoices already entered in ASTER.
+4. Choose **Save customer** or **Save changes**. Find the customer in **Accounts → Customers** to check the balance.
+
+**Missing from a sale?** Check that the customer is active and that you opened the right financial year.
+
+### Suppliers
+![Supplier directory and trading details](screens/suppliers.png)
+Open **Masters → Suppliers** for businesses you purchase from.
+
+1. Search the directory. Choose **New supplier** if the business is missing.
+2. Enter its legal name, state, GSTIN where applicable and contact details. Review any opening amount you owe.
+3. Check the manufacturers and products supplied, then choose **Save supplier**.
+
+**Making a payment?** Use **Accounts → Suppliers**. Editing an opening balance to reflect a payment loses the link to the bill.
+
+### Products and medicines
+![Product catalogue and filters](screens/products.png)
+Open **Masters → Products and medicines** to maintain the catalogue.
+
+1. Search for the product and check the pack or unit before creating another record.
+2. Choose **New product**. Set its name, manufacturer, unit, HSN, GST rate and stock handling as applicable.
+3. Save the product. Use **Purchase** to receive a batch with its actual quantity, expiry and rates.
+
+**Product exists but stock is zero?** A catalogue record alone adds no inventory. Check **Stock → Movements** for the posted purchase.
+
+## Buying and selling
+
+### Receive a purchase
+![Purchase entry and supplier bill fields](screens/purchase.png)
+Open **Transactions → Purchase** with the supplier bill in front of you.
+
+1. Select the supplier. Enter the supplier invoice number and invoice date.
+2. Add each product, batch, expiry, paid quantity, free quantity and rates. Keep free units separate from billed units.
+3. Check discounts, taxable value, GST and total against the bill. Use **Ctrl+N** for another line.
+4. Choose **Post purchase & update stock**. Verify the batch in **Stock** and the bill in **Accounts → Suppliers**.
+
+**Duplicate bill?** Check the supplier and invoice number in the purchase report before trying again.
+
+### Return goods to a supplier
+![Purchase return with an original bill selected](screens/purchase-return.png)
+Use **Transactions → Purchase returns** when goods go back to a supplier.
+
+1. Choose **New return**. Find the original purchase by supplier or bill number and select it.
+2. Enter the date and reason. Match the batch. Enter only the quantities going back, leaving untouched lines blank.
+3. Check the remaining original quantity and current stock. Both must cover the return.
+4. Choose **Review return**, check the tax and supplier credit, then **Confirm and post return**.
+5. Open **Return history → View document** to check the numbered return.
+
+**Example.** Returning two of ten paid packs reduces stock by two and reduces the payable. A paid bill can leave a supplier credit. No cash refund is recorded.
+
+### Create a sales invoice
+![Sales invoice and customer selection](screens/sales.png)
+Open **Transactions → Sales invoice** when dispatching goods.
+
+1. Select the customer and check the invoice date and state.
+2. Search for each product. Check the quantities, available stock, rates and discounts. Repeated selection can increase a quantity.
+3. Review GST, round-off and the final amount. Enter only money actually collected and check the payment method.
+4. Choose **Post invoice** once. Look in **Invoices** for the posted number and remaining balance.
+
+**PDF failed?** If the invoice posted, use **Retry document export**. Posting the sale again would deduct stock twice.
+
+### Sales returns and credit notes
+![Sales return with a customer invoice selected](screens/sales-return.png)
+Open **Transactions → Sales returns** for a customer returning goods from a posted invoice.
+
+1. Search by customer or invoice number. Select the source invoice and match each batch.
+2. Enter the return date, reason and paid or free quantities returned. Choose **Review return**.
+3. Check GST, invoice rounding and customer credit. This workflow puts goods back into available stock. Use it only for units cleared for resale.
+4. Confirm the resale check and choose **Issue credit note**. Open **Credit notes → View document** to verify it.
+
+**Already paid?** The credit stays on the customer account. A cash refund, quarantine and a return against a prior financial year are separate workflows that this screen does not provide.
+
+### Correct a posted return
+![Original sale and return quantities](screens/sales-return.png)
+Use a reversal when the return itself was entered incorrectly.
+
+1. Open **Sales returns → Credit notes** or **Purchase returns → Return history**. Check **View document** against the original invoice.
+2. Choose **Reverse return**, check the date and explain the error. Choose **Confirm reversal** only once.
+3. Verify stock movements and the party ledger before posting a corrected return.
+
+**Blocked reversal?** Reverse newer credit notes on the same invoice first, or newer purchase returns on the affected lines. A sales reversal also needs sufficient stock. A year already carried forward is protected.
+
+### Invoices and payments
+![Invoice register, filters and balances](screens/invoices.png)
+Open **Transactions → Invoices** to look up a sale or collect money against one bill.
+
+1. Choose the period and customer. Search by invoice number. Clear filters if a bill appears missing.
+2. Use **View invoice** to inspect the document. The register shows the net amount after credits.
+3. For one outstanding invoice, choose **Record payment**. Check the date, amount, method and reference. Choose **Save receipt**.
+4. Verify **Payment history** and the remaining amount due. Use **Accounts → Customers** for a receipt covering several bills.
+
+**Avoid double entry.** Money entered while posting the sale is already recorded. Only enter the additional collection.
+
+### View or print an invoice
+![Invoice register and View invoice action](screens/invoices.png)
+Use the posted document when a customer needs another copy.
+
+1. In **Invoices**, find the correct invoice number and check the customer and date.
+2. Choose **View invoice**. Check the preview and page count, then use the print control to select the printer and pages.
+3. If the document is missing, check that export finished on the sales screen. ASTER uses Microsoft Excel to generate the PDF.
+
+**Check the original number.** A credit note changes the outstanding amount but the original invoice file still shows the original sale.
 
 ## Inventory
 
-The Stock section provides an overview of available quantities,
-batch information, expiry dates and stock valuation.
+### Check stock and expiry
+![Stock overview with batch information](screens/stock.png)
+Open **Transactions → Stock → Overview** to see what is on hand.
 
-## Accounts and reports
+1. Search by product or batch. Clear any previous filter before comparing totals.
+2. Select the product and check the batch number, expiry and quantities. Review paid and free stock separately.
+3. Use the low-stock, expiring, expired or out-of-stock filters to narrow the list.
 
-Use Accounts to review outstanding balances.
+**Unexpected quantity?** Trace its movements before making a correction. A missed purchase and a counting error need different actions.
 
-The Reports section provides sales, purchase, stock, receivables,
-payment and GST summaries.
+### Trace a stock movement
+![Movement register and reconciliation](screens/movements.png)
+Open **Stock → Movements** to answer why a batch changed.
 
-## Backup and restore
+1. Search by product, batch, document or reason. Choose the movement type and date range, then **Apply filters**.
+2. Select **View** to inspect the movement. Use **Filter this batch** to isolate the batch.
+3. Match increases and decreases to purchases, sales, returns, adjustments and reversals.
 
-Open Settings to access Backup & Restore.
+**Reconciliation** compares stored quantities with the sum of movements. Use **Review discrepancies** if available. A matching ledger cannot confirm a physical count by itself.
 
-Keep regular backups of your business data and store backup
-archives somewhere safe.
+### Adjust a physical count
+![Stock adjustment form and batch search](screens/adjustments.png)
+Use **Stock → Adjustments** for damage, expiry, missing stock or a verified count correction.
+
+1. Find and select the batch. Check its current paid and free quantities.
+2. Choose **Remove stock** or **Add stock**. Set the date and reason. Enter positive quantities and an explanatory note.
+3. Choose **Review adjustment**. Compare the predicted balance with the physical count. Choose **Confirm and post adjustment**.
+4. For an error, open the adjustment register, select **View → Reverse adjustment**, supply the reason and confirm.
+
+**Example.** If ASTER shows 12 units and you count 10, remove **2**. Entering 10 would leave only 2. Adjustments do not create a supplier or customer credit.
+
+## Accounts and cash
+
+### Record a customer receipt
+![Customer balances and account details](screens/customers-ledger.png)
+Open **Accounts → Customers** when a customer pays you.
+
+1. Select the customer and check outstanding invoices and opening debt. Choose **Record receipt**.
+2. Enter the receipt date, payment method, reference and notes. Allocate the amount to the appropriate invoices or opening balance.
+3. Check that the allocation total equals the money received. Choose **Post receipt**.
+4. Verify **Receipt history** and the ledger. For an eligible incorrect receipt, choose **Reverse** and give a reason.
+
+**Example.** A ₹1,500 receipt split as ₹1,000 and ₹500 across two bills appears once in Day book. Do not enter another cash voucher.
+
+### Pay a supplier
+![Supplier balances and purchase documents](screens/suppliers-ledger.png)
+Open **Accounts → Suppliers** when paying a supplier.
+
+1. Select the supplier and check the net amount payable. Choose **Record payment**.
+2. Enter payment date, method, reference and notes. Allocate the payment to one or more purchases or the unpaid opening balance.
+3. Check the total and choose **Post payment**. Verify **Paid**, **Due** and **Payment history**.
+4. To correct an eligible payment, choose **Reverse**, enter a reason and confirm. Check the ledger before re-entering it.
+
+**Partial payment.** Paying ₹600 against a ₹1,000 unpaid bill leaves ₹400 due. Credits can reduce the total you are allowed to pay.
+
+### Read the day book
+![Day book with sales, receipts and payments](screens/day.png)
+Open **Accounts & Reports → Day & cash book → Day book** to review everything recorded for one business date.
+
+1. Use the arrows or calendar to select the date. **Working day** returns to the date chosen at sign-in.
+2. Read **Value** as the document amount. **In** and **Out** show actual payments across all methods. A credit sale can have a value without any money received.
+3. Press **Ctrl+F** to find a party, reference or document. Select a row for details. Use **↑ / ↓** to move, **Enter** to toggle details and **F5** to refresh.
+
+**Why are there two rows?** A sale and its receipt are different events. Search narrows the register while the summary still covers the whole day.
+
+### Balance the cash book
+![Cash book with a running cash balance](screens/cash.png)
+Open **Day & cash book → Cash book** to reconcile physical cash. UPI, bank transfers and cheques stay outside this balance.
+
+1. If the balance says **Unset**, use **Set opening cash**. Enter the amount held at the start of the financial year, even if you are viewing a later day. Check carefully because it can be set only once.
+2. Compare **Opening + Cash in − Cash out** with **Closing**. Check the running balance beside each movement.
+3. Use **New cash entry** only for other cash movements such as delivery charges. Choose the direction, enter the amount and reason, then **Review → Confirm entry**.
+4. Select an incorrect manual voucher and choose **Reverse entry**. Correct customer and supplier payments at their original source.
+
+**Example.** Opening ₹2,000 plus ₹500 received less ₹125 spent leaves ₹2,375. A ₹1,000 UPI payment does not change that figure. The closing balance carries forward when the next financial year is created.
+
+### Reports and CSV export
+![Report filters and export controls](screens/reports.png)
+Open **Accounts & Reports → Reports** to review a period or export data.
+
+1. Select sales, purchases, stock, receivables, payments or GST. Set the required date range where available.
+2. Review totals and search the rows. Check the date range and filters before comparing with another page.
+3. Choose **Export CSV**. Note the file location in the confirmation and open the exported file to verify it.
+
+**Comparing months.** A return reduces sales or purchases on the return date. A reversal appears on its own date. An original invoice can therefore fall outside the selected period.
+
+## System and recovery
+
+### Backup and restore
+![System settings and database maintenance](screens/settings.png)
+Open **System → Settings → Backup & restore** before maintenance or moving data.
+
+1. Choose **Create backup**, select a destination and wait for the success message. Keep a separate copy of the **.asterbackup** file.
+2. Before restoring, finish pending work, make a fresh backup and close other ASTER instances.
+3. Choose **Restore backup** only when ready to replace the active data. Selecting the archive starts the restore. Check the filename and date before accepting the file picker.
+4. Record the safety backup location shown after success. Verify the year, latest invoices, stock and party balances.
+
+**If a check fails**, keep the error message and the original archive. Use **Run database check** to check the selected year. Avoid posting further entries until the cause is clear.
+
+### Profile and preferences
+![User preferences and profile controls](screens/preferences.png)
+Open your profile in the workspace header and choose **User preferences**.
+
+1. Review your profile details. Use **Save changes** for edited information.
+2. To change your password, enter the current password, the new password and confirmation. Choose **Update password**.
+3. Open **Settings** for application preferences. Try reduced motion if transitions are distracting or compact density if you need more rows on screen.
+
+**Shared computer?** Sign out after work and keep your password private.

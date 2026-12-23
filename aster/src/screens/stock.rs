@@ -7,6 +7,8 @@ use eframe::egui::{
     Response, RichText, ScrollArea, Sense, Shape, Stroke, TextStyle, Ui, Vec2,
 };
 use std::f32::consts::{PI, TAU};
+pub(super) mod movements;
+use movements::{Control, Tab};
 
 // ───────────────────────── Palette ─────────────────────────
 
@@ -192,6 +194,8 @@ struct State {
     selected_at: f64,
     refreshed_at: Option<f64>,
     scroll_to_register: bool,
+    tab: Tab,
+    control: Control,
 }
 
 // ───────────────────────── Entry point ─────────────────────────
@@ -203,7 +207,16 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
             .ctx()
             .data_mut(|d| d.get_temp::<State>(state_id).unwrap_or_default());
 
-        if !state.loaded || state.year != app.selected_year || state.loaded_search != state.search {
+        let frame = ui.ctx().cumulative_frame_nr();
+        let reopened = state.last_pass == 0 || frame > state.last_pass + 1;
+        if reopened {
+            state.control.invalidate();
+        }
+        if reopened
+            || !state.loaded
+            || state.year != app.selected_year
+            || state.loaded_search != state.search
+        {
             state.year = app.selected_year;
             state.loaded_search = state.search.clone();
             state.loaded = true;
@@ -214,11 +227,10 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
         let now = ui.input(|i| i.time);
 
         // Replay the entrance animation each time the screen is opened.
-        let pass = ui.ctx().cumulative_pass_nr();
-        if state.last_pass == 0 || pass > state.last_pass + 1 {
+        if reopened {
             state.entered_at = now;
         }
-        state.last_pass = pass;
+        state.last_pass = frame;
 
         if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             state.selected = None;
@@ -238,6 +250,43 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
 
                 reveal(ui, start, 0, |ui| draw_header(ui, app, &mut state));
                 ui.add_space(crate::theme::density(ui.ctx()).gap() + 4.0);
+
+                let previous = state.tab;
+                let width = ((ui.available_width() - 12.0) / 3.0).clamp(100.0, 150.0);
+                crate::widgets::segmented_value(
+                    ui,
+                    &mut state.tab,
+                    &[
+                        (Tab::Overview, "Overview"),
+                        (Tab::Movements, "Movements"),
+                        (Tab::Adjustments, "Adjustments"),
+                    ],
+                    width,
+                    c::SURFACE_CONTAINER_LOW,
+                    "stock_workspace_tabs",
+                );
+                if previous != state.tab {
+                    state.control.invalidate();
+                }
+                ui.add_space(crate::theme::density(ui.ctx()).gap());
+                if state.tab != Tab::Overview {
+                    let tab = state.tab;
+                    crate::theme::page_fade_in(
+                        ui,
+                        if tab == Tab::Movements {
+                            "stock_movements_tab"
+                        } else {
+                            "stock_adjustments_tab"
+                        },
+                        |ui| {
+                            if state.control.show(ui, app, tab) {
+                                reload(app, &mut state);
+                            }
+                        },
+                    );
+                    ui.add_space(28.0);
+                    return;
+                }
 
                 if !state.error.is_empty() {
                     egui::Frame::new()
@@ -358,8 +407,8 @@ fn draw_header(ui: &mut Ui, app: &AsterApp, state: &mut State) {
     crate::widgets::page_header(
         ui,
         "Inventory",
-        "Stock overview",
-        "On-hand quantities, batch expiry and valuation",
+        "Stock",
+        "On-hand inventory, batch movements and stock corrections",
         |ui| {
             if crate::theme::refresh_button(ui, "stock_refresh", "Refresh").clicked() {
                 let now = ui.input(|i| i.time);
@@ -367,6 +416,7 @@ fn draw_header(ui: &mut Ui, app: &AsterApp, state: &mut State) {
                 state.loaded_search = state.search.clone();
                 state.loaded = true;
                 reload(app, state);
+                state.control.invalidate();
                 state.refreshed_at = state.error.is_empty().then_some(now);
             }
         },
@@ -1743,7 +1793,12 @@ fn clickable(ui: &mut Ui, card: Response, salt: &str) -> Response {
 /// Fade and slide a section in, starting `order` steps after `start`.
 fn reveal(ui: &mut Ui, start: f64, order: usize, add: impl FnOnce(&mut Ui)) -> Response {
     let now = ui.input(|i| i.time);
-    let t = ((now - start - order as f64 * 0.06) / 0.3).clamp(0.0, 1.0) as f32;
+    let duration = crate::theme::motion::enter_secs(ui.ctx());
+    let t = if duration <= 0.0 {
+        1.0
+    } else {
+        ((now - start - order as f64 * 0.06) / f64::from(duration)).clamp(0.0, 1.0) as f32
+    };
     if t < 1.0 {
         ui.ctx().request_repaint();
     }
@@ -1985,4 +2040,34 @@ fn parse_date(date: &str) -> Option<i64> {
         month.into(),
         day.into(),
     ))
+}
+
+pub(crate) fn invalidate_after_return(ctx: &egui::Context) {
+    ctx.data_mut(|d| {
+        let id = egui::Id::unique(STATE_ID);
+        if let Some(mut s) = d.get_temp::<State>(id) {
+            s.loaded = false;
+            d.insert_temp(id, s);
+        }
+    });
+}
+#[cfg(test)]
+pub(super) fn guide_tab(ctx: &egui::Context, adjust: bool) {
+    let mut state = State::default();
+    state.tab = if adjust {
+        Tab::Adjustments
+    } else {
+        Tab::Movements
+    };
+    ctx.data_mut(|d| d.insert_temp(Id::unique(STATE_ID), state));
+}
+pub(super) fn help_topic(ctx: &egui::Context) -> &'static str {
+    match ctx
+        .data(|d| d.get_temp::<State>(Id::unique(STATE_ID)))
+        .map(|s| s.tab)
+    {
+        Some(Tab::Movements) => "movements",
+        Some(Tab::Adjustments) => "adjustments",
+        _ => "stock",
+    }
 }

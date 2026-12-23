@@ -1,3 +1,4 @@
+mod books;
 pub(crate) mod dashboard;
 mod header;
 mod login;
@@ -17,6 +18,7 @@ pub(crate) mod supplier_master;
 pub(crate) mod sales_invoice;
 
 pub(crate) mod purchase_entry;
+pub(crate) mod purchase_returns;
 
 pub(crate) mod invoices;
 
@@ -55,3 +57,5 @@ pub(crate) fn show_background_error(ui: &mut egui::Ui, app: &crate::app::AsterAp
         );
     }
 }
+#[cfg(test)]
+mod help_capture;

@@ -94,7 +94,9 @@ impl Invoice {
     }
 
     fn status(&self) -> (&'static str, Color32, Color32) {
-        if self.balance() == 0 {
+        if self.received > self.total {
+            ("Credit", c::PRIMARY, c::PRIMARY_CONTAINER)
+        } else if self.balance() == 0 {
             ("Paid", c::SUCCESS_TEXT, c::SUCCESS_CONTAINER)
         } else if self.received > 0 {
             ("Partial", c::WARNING, c::WARNING_CONTAINER)
@@ -531,12 +533,13 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
 
         // Actions raised by the register.
         if let Some(invoice) = open_payment {
-            let (year, month, day) = local_date();
             state.payment = Some(PaymentDraft {
                 invoice,
                 amount: String::new(),
                 mode: 0,
-                date: format!("{year:04}-{month:02}-{day:02}"),
+                date: crate::date::parse_dmy_or_iso(&app.date_text)
+                    .map(crate::date::format_iso)
+                    .unwrap_or_default(),
                 date_picker: crate::widgets::DatePickerState::default(),
                 reference: String::new(),
                 notes: String::new(),
@@ -586,7 +589,14 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
 
         if let Some(payment) = state.payment.as_mut() {
             backdrop(&ctx, "inv_backdrop_payment", pay_p);
-            payment_window(&ctx, payment, &mut cancel, &mut save, pay_p);
+            payment_window(
+                &ctx,
+                payment,
+                &mut cancel,
+                &mut save,
+                pay_p,
+                app.selected_year,
+            );
         }
         if cancel {
             state.payment = None;
@@ -1314,7 +1324,7 @@ fn register_card(
                         ("DATE", Align::Min, Some(SortKey::Date)),
                         ("CUSTOMER", Align::Min, Some(SortKey::Customer)),
                         ("STATUS", Align::Min, None),
-                        ("TOTAL", Align::Max, Some(SortKey::Total)),
+                        ("NET TOTAL", Align::Max, Some(SortKey::Total)),
                         ("RECEIVED", Align::Max, Some(SortKey::Received)),
                         ("BALANCE", Align::Max, Some(SortKey::Balance)),
                     ];
@@ -1672,6 +1682,7 @@ fn payment_window(
     cancel: &mut bool,
     save: &mut bool,
     progress: f32,
+    year: i32,
 ) {
     egui::Window::new("record_payment_window")
         .title_bar(false)
@@ -1720,7 +1731,7 @@ fn payment_window(
             ui.columns(3, |cols| {
                 small_metric(
                     &mut cols[0],
-                    "INVOICE TOTAL",
+                    "NET INVOICE TOTAL",
                     &format_paise(p.invoice.total),
                     c::ON_SURFACE,
                 );
@@ -1749,7 +1760,7 @@ fn payment_window(
                     _ => None,
                 }
             };
-            let date_ok = valid_date(&p.date);
+            let date_ok = crate::date::in_financial_year(&p.date, year);
 
             ui.add_space(16.0);
             ui.label(caps("AMOUNT RECEIVED (₹)"));
@@ -1789,19 +1800,20 @@ fn payment_window(
                 if date_response.clicked() {
                     p.date_picker.open_for(&p.date);
                 }
+                let (min, max) = crate::date::financial_year_bounds(year);
                 if let Some(picked) = p.date_picker.show(
                     ctx,
                     "invoice_payment_date_picker",
                     date_response.rect,
                     &p.date,
-                    None,
-                    None,
+                    Some(&min),
+                    Some(&max),
                 ) {
                     p.date = picked;
                 }
                 if !date_ok {
                     cols[0].label(
-                        RichText::new("Choose a valid payment date")
+                        RichText::new("Choose a date within the financial year")
                             .font(crate::theme::body(12.5))
                             .color(c::ERROR),
                     );
@@ -1964,7 +1976,7 @@ fn history_window(
                 ui.columns(3, |cols| {
                     small_metric(
                         &mut cols[0],
-                        "INVOICE TOTAL",
+                        "NET INVOICE TOTAL",
                         &format_paise(invoice.total),
                         c::ON_SURFACE,
                     );
@@ -2080,7 +2092,7 @@ fn load(app: &AsterApp, state: &mut State) {
         .prepare(
             "SELECT id, invoice_no, invoice_date, customer_name_snap,
                     total_paise, received_paise
-             FROM sales_invoices
+             FROM net_sales_invoices
              WHERE status = 'posted'
              ORDER BY invoice_date DESC, id DESC
              LIMIT 5000",
@@ -2129,7 +2141,7 @@ fn load_history(app: &AsterApp, state: &mut State, invoice_id: i64) {
     let result = connection
         .prepare(
             "SELECT payment_date, amount_paise, payment_mode, reference_no, notes
-             FROM sales_payments
+             FROM active_sales_payments
              WHERE invoice_id = ?1
              ORDER BY payment_date DESC, id DESC",
         )
@@ -2480,11 +2492,7 @@ fn rupees_string(paise: i64) -> String {
     format!("{}.{:02}", paise / 100, paise % 100)
 }
 
-fn valid_date(input: &str) -> bool {
-    crate::date::parse_iso(input).is_some()
-}
-
-fn parse_rupees(input: &str) -> Option<i64> {
+pub(crate) fn parse_rupees(input: &str) -> Option<i64> {
     let cleaned = input.trim().replace(',', "");
     if cleaned.is_empty() || cleaned.starts_with('-') {
         return None;

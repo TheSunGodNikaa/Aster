@@ -26,10 +26,13 @@ pub(crate) enum WorkspacePage {
     Suppliers,
     Products,
     Purchase,
+    PurchaseReturns,
     Sales,
+    SalesReturns,
     Stock,
     Invoices,
     Accounts,
+    Books,
     Reports,
     Settings,
     UserPreferences,
@@ -43,10 +46,12 @@ enum NavIcon {
     Truck,
     Box,
     Purchase,
+    PurchaseReturn,
     Sales,
     Stock,
     Invoices,
     Accounts,
+    Books,
     Reports,
     Settings,
     Profile,
@@ -67,7 +72,9 @@ const NAV: &[(&str, &[(WorkspacePage, &str)])] = &[
         "TRANSACTIONS",
         &[
             (WorkspacePage::Purchase, "Purchase"),
+            (WorkspacePage::PurchaseReturns, "Purchase returns"),
             (WorkspacePage::Sales, "Sales invoice"),
+            (WorkspacePage::SalesReturns, "Sales returns"),
             (WorkspacePage::Stock, "Stock"),
             (WorkspacePage::Invoices, "Invoices"),
         ],
@@ -76,6 +83,7 @@ const NAV: &[(&str, &[(WorkspacePage, &str)])] = &[
         "ACCOUNTS & REPORTS",
         &[
             (WorkspacePage::Accounts, "Accounts"),
+            (WorkspacePage::Books, "Day & cash book"),
             (WorkspacePage::Reports, "Reports"),
         ],
     ),
@@ -83,6 +91,26 @@ const NAV: &[(&str, &[(WorkspacePage, &str)])] = &[
 ];
 
 impl WorkspacePage {
+    fn help_topic(self, ctx: &egui::Context, app: &AsterApp) -> &'static str {
+        match self {
+            Self::Dashboard => "dashboard",
+            Self::Company => "company",
+            Self::Customers => "customers",
+            Self::Suppliers => "suppliers",
+            Self::Products => "products",
+            Self::Purchase => "purchase",
+            Self::PurchaseReturns => "purchase-return",
+            Self::Sales => "sales",
+            Self::SalesReturns => "sales-return",
+            Self::Stock => super::stock::help_topic(ctx),
+            Self::Invoices => "invoices",
+            Self::Accounts => super::accounts::help_topic(ctx),
+            Self::Books => super::books::help_topic(ctx, app),
+            Self::Reports => "reports",
+            Self::Settings => "settings",
+            Self::UserPreferences => "preferences",
+        }
+    }
     fn title(self) -> &'static str {
         match self {
             Self::Dashboard => "Dashboard",
@@ -91,10 +119,13 @@ impl WorkspacePage {
             Self::Suppliers => "Suppliers",
             Self::Products => "Products and medicines",
             Self::Purchase => "Purchase",
+            Self::PurchaseReturns => "Purchase returns",
             Self::Sales => "Sales invoice",
+            Self::SalesReturns => "Sales returns",
             Self::Stock => "Stock",
             Self::Invoices => "Invoices",
             Self::Accounts => "Accounts",
+            Self::Books => "Day & cash book",
             Self::Reports => "Reports",
             Self::Settings => "System settings",
             Self::UserPreferences => "User preferences",
@@ -109,10 +140,13 @@ impl WorkspacePage {
             Self::Suppliers => NavIcon::Truck,
             Self::Products => NavIcon::Box,
             Self::Purchase => NavIcon::Purchase,
+            Self::PurchaseReturns => NavIcon::PurchaseReturn,
             Self::Sales => NavIcon::Sales,
+            Self::SalesReturns => NavIcon::PurchaseReturn,
             Self::Stock => NavIcon::Stock,
             Self::Invoices => NavIcon::Invoices,
             Self::Accounts => NavIcon::Accounts,
+            Self::Books => NavIcon::Books,
             Self::Reports => NavIcon::Reports,
             Self::Settings => NavIcon::Settings,
             Self::UserPreferences => NavIcon::Profile,
@@ -716,6 +750,17 @@ impl AsterApp {
     pub(crate) fn show_main(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
 
+        if !self.document_viewer.open
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F1))
+        {
+            self.document_viewer
+                .open(self.workspace_page.help_topic(&ctx, self));
+        }
+        if self.document_viewer.open
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::F))
+        {
+            self.document_viewer.focus_search();
+        }
         let ready_id = Id::unique("aster_main_entered_at");
         let now = ctx.input(|i| i.time);
         if let Some(ready) = ctx.data(|d| d.get_temp::<f64>(ready_id)) {
@@ -891,7 +936,7 @@ impl AsterApp {
                             super::header::MenuAction::Updates => super::header::open_updates(&ctx),
                             super::header::MenuAction::Help => self
                                 .document_viewer
-                                .open("Help", include_str!("../../docs/help.md")),
+                                .open(self.workspace_page.help_topic(&ctx, self)),
                             super::header::MenuAction::Settings => {
                                 self.open_page(WorkspacePage::Settings)
                             }
@@ -1049,9 +1094,12 @@ impl AsterApp {
                         | WorkspacePage::Customers
                         | WorkspacePage::Suppliers
                         | WorkspacePage::Purchase
+                        | WorkspacePage::SalesReturns
+                        | WorkspacePage::PurchaseReturns
                         | WorkspacePage::Sales
                         | WorkspacePage::Stock
                         | WorkspacePage::Accounts
+                        | WorkspacePage::Books
                         | WorkspacePage::Invoices
                 );
 
@@ -1099,10 +1147,14 @@ fn show_page(ui: &mut egui::Ui, app: &mut AsterApp) {
         WorkspacePage::Suppliers => super::supplier_master::show(ui, app),
         WorkspacePage::Products => super::product_master::show(ui, app),
         WorkspacePage::Purchase => super::purchase_entry::show(ui, app),
+        WorkspacePage::SalesReturns | WorkspacePage::PurchaseReturns => {
+            super::purchase_returns::show(ui, app)
+        }
         WorkspacePage::Sales => super::sales_invoice::show(ui, app),
         WorkspacePage::Stock => super::stock::show(ui, app),
         WorkspacePage::Invoices => super::invoices::show(ui, app),
         WorkspacePage::Accounts => super::accounts::show(ui, app),
+        WorkspacePage::Books => super::books::show(ui, app),
         WorkspacePage::Reports => super::reports::show(ui, app),
         WorkspacePage::Settings => super::settings::show(ui, app),
     }
@@ -1508,10 +1560,12 @@ fn paint_nav_icon(ui: &egui::Ui, center: Pos2, icon: NavIcon, color: Color32, si
         NavIcon::Truck => Lucide::Truck,
         NavIcon::Box => Lucide::Package,
         NavIcon::Purchase => Lucide::ArrowDownToLine,
+        NavIcon::PurchaseReturn => Lucide::Undo2,
         NavIcon::Sales => Lucide::ReceiptText,
         NavIcon::Stock => Lucide::Boxes,
         NavIcon::Invoices => Lucide::FileText,
         NavIcon::Accounts => Lucide::Wallet,
+        NavIcon::Books => Lucide::BookOpen,
         NavIcon::Reports => Lucide::ChartNoAxesColumnIncreasing,
         NavIcon::Settings => Lucide::Settings,
     };

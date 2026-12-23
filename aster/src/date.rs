@@ -103,6 +103,23 @@ pub(crate) fn parse_dmy_or_iso(value: &str) -> Option<(i32, u32, u32)> {
     parse_dmy(value).or_else(|| parse_iso(value))
 }
 
+pub(crate) fn in_financial_year(value: &str, start_year: i32) -> bool {
+    parse_iso(value).is_some_and(|(year, month, _)| {
+        if month >= 4 {
+            year == start_year
+        } else {
+            year.checked_sub(1) == Some(start_year)
+        }
+    })
+}
+
+pub(crate) fn financial_year_bounds(start_year: i32) -> (String, String) {
+    (
+        format_iso((start_year, 4, 1)),
+        format_iso((start_year + 1, 3, 31)),
+    )
+}
+
 pub(crate) fn format_iso((year, month, day): (i32, u32, u32)) -> String {
     format!("{year:04}-{month:02}-{day:02}")
 }

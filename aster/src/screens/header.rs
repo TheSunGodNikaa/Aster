@@ -212,7 +212,7 @@ pub(crate) fn app_menu(
             if menu_row(ui, Lucide::RefreshCw, "Check for updates", "").clicked() {
                 action = MenuAction::Updates;
             }
-            if menu_row(ui, Lucide::BookOpen, "Help", "").clicked() {
+            if menu_row(ui, Lucide::BookOpen, "Help", "F1").clicked() {
                 action = MenuAction::Help;
             }
             if menu_row(ui, Lucide::Settings, "System settings", "").clicked() {
