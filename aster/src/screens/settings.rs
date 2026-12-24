@@ -265,6 +265,50 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
             );
         });
 
+        ui.add_space(16.);
+        card(ui, |ui| {
+            section_heading(
+                ui,
+                "Account activity",
+                "Your last 50 sign-in and password events, in local time.",
+            );
+            let id = egui::Id::unique(("access-history", &app.current_user));
+            if ui
+                .add(crate::widgets::button_secondary(ui, "Load activity"))
+                .clicked()
+            {
+                if let Some(db) = &app.db {
+                    let history = db.access_history(&app.current_user);
+                    ui.ctx().data_mut(|d| d.insert_temp(id, history));
+                }
+            }
+            if let Some(result) = ui
+                .ctx()
+                .data(|d| d.get_temp::<Result<Vec<(String, String)>, String>>(id))
+            {
+                match result {
+                    Ok(rows) => crate::theme::page_fade_in(ui, "access_history", |ui| {
+                        if rows.is_empty() {
+                            crate::theme::muted_ui(ui, "No recorded activity.");
+                        }
+                        egui::ScrollArea::vertical()
+                            .id_salt("access-events")
+                            .max_height(220.)
+                            .show(ui, |ui| {
+                                for (time, event) in rows {
+                                    ui.horizontal_wrapped(|ui| {
+                                        ui.label(RichText::new(time).font(crate::theme::mono(13.)));
+                                        ui.label(event);
+                                    });
+                                }
+                            });
+                    }),
+                    Err(error) => {
+                        ui.colored_label(c::ERROR, error);
+                    }
+                }
+            }
+        });
         ui.add_space(24.0);
     });
 }

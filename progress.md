@@ -200,7 +200,7 @@ below. The audited starting point was commit `770cd17`, with a clean tree.
 3. Stock movement history and audited adjustments; then purchase returns,
    sales returns and credit/debit notes with transactional stock/tax/account
    effects. Complete purchase register/detail and outstanding reports.
-4. User administration, permissions/audit log, notification integration,
+4. Customer and supplier aging, notification integration,
    report/print improvements, Help/About and other agreed business workflows.
 5. Release: decide complete backup scope (currently excludes profiles,
    preferences and generated invoice documents), remove or explicitly handle
@@ -433,7 +433,7 @@ Module: `src/screens/login.rs`; stages in `src/app.rs`
     account lockout, attempt limiting, or role/permission model was
     found** --- `verify_user` returns a bool, the single admin role is
     hard-coded (`'admin'`), and the profile area hard-codes the label
-    "Administrator". Multi-user administration remains open (Phase 3).
+    "Administrator". Multi-user administration is deferred.
 
 ### 4.3 Main Workspace and Dashboard
 
@@ -707,10 +707,9 @@ coverage is unit-level only and rollback/failure-path testing remains.
     (`change_password`, with strength/confirmation checks in UI).
 -   [x] Windows Credential Manager (`keyring`) remembers passwords
     only via the opt-in checkbox, with read-back verification.
--   [~] No roles/permissions beyond the single hard-coded admin, no
-    lockout/attempt limiting, no user-management screen, no recovery
-    flow beyond first-run setup. Audit events beyond the text log are
-    absent.
+-   [x] Single administrator with sign-in attempt limiting and account
+    activity history. Staff accounts and role-based permissions are deferred.
+-   [ ] Administrator recovery beyond first-run setup.
 -   [ ] Verify company settings survive restart and remain isolated by
     financial year at runtime; verify remembered-credential behaviour
     on a clean Windows account.
@@ -949,8 +948,8 @@ persistence of preferences and data-location configuration remain.
 -   [~] Startup recovery exists for database-open failures (error
     stage, "existing database was not replaced" message, text log);
     broader recovery drills remain.
--   [ ] Audit logging and permissions review (log currently has no
-    timestamps/rotation; single hard-coded admin role).
+-   [~] Account and business activity have separate logs. Diagnostic
+    text log timestamps and rotation still need review.
 -   [ ] Performance checks with realistic data volumes (several
     queries use `LIMIT 500/1000` guards --- verify intended limits).
 -   [ ] Full regression test suite (currently 8 unit tests only).
@@ -1383,3 +1382,28 @@ recovery testing on test databases remains part of regression testing.
 - The guide is tracked at aster/docs/help.md. Earlier warnings about this file being ignored are obsolete. Include aster/docs/screens and the capture test source with the changes. See README for regeneration.
 - Adjusted the resizable party column in both books so amount columns remain visible at desktop width.
 - Headless verification covered article loading, screenshot decoding, sample searches, compact and desktop modal layouts and the full test suite. 31 passed. The opt-in screenshot generator passed separately. Native Windows keyboard, scaling and visual walkthrough remain pending.
+
+## 24 December 2026 - Administrator sign-in and account activity
+
+- Five consecutive failed password checks for the administrator trigger a 60-second lock, including incorrect current passwords during a password change. The lock survives restarts. Replacement passwords require at least 10 characters.
+- Settings > Account activity > Load activity shows up to 50 recent account events in local time. Refresh with the same button. The global database stores these events, so restoring a backup also restores its account history.
+- Global schema 4 upgrades existing accounts and staged older backups. Back up before upgrading. Older builds reject a newer global schema.
+- Removed the unusable second-account link. ASTER will use one administrator for the current release. Staff accounts, user management screens and role-based permissions are deferred. Administrator recovery remains open.
+- 33 automated tests passed, including lockout across database reopen and immediate sign-in after restoring a schema 3 archive. The screenshot generator was skipped. Native Windows walkthrough remains pending.
+
+## 24 December 2026 - Business transaction audit log
+
+- Accounts & reports > Audit log shows the selected year's transaction history, with search, inclusive transaction dates, module and action filters, 100 events per page, refresh, keyboard selection, changed fields and a read-only source summary. F1 opens the illustrated guide. Help now contains 26 articles and 22 screenshots.
+- Financial-year schema 17 records purchases, sales, direct invoice receipts, customer receipts, supplier payments, both returns, stock adjustments, opening cash and cash vouchers. History begins at migration. SQLite triggers record changes in the source transaction. Existing documents are not backdated.
+- Activity time is stored in UTC and shown in local time. Document dates are separate. Where a transaction lacks user information, Administrator is a role label. It does not establish who was at the computer.
+- Scope is selected document fields. Master changes and individual line edits are outside this log. Receipt allocations are represented by their parent receipt. Invoice balance edits may also appear. The log is not a financial totals report.
+- Back up before opening the new build. Restoring an older backup replaces later history. Database triggers prevent ordinary history updates and deletions but cannot prevent a database owner from replacing a file.
+- Native Windows keyboard, display scaling and large-volume performance checks remain pending. Next planned work is customer and supplier aging.
+
+## 24 December 2026 - Payments & ledger workspace
+
+- Accounts & Reports now has a dedicated Payments & ledger page. Customers and Suppliers each have history and ledger views. The selected party's balance stays visible above the form. A draft locks the party selector until posted or cancelled.
+- Accounts keeps the profile, charts and document list. Open payments & ledger takes the selected party to the new page. The invoice register retains the existing single-invoice payment action. Invoice receipts are visible as read-only rows in the new page.
+- The page reuses the existing posting, allocation, reversal and running balance logic. Accounts skips the extra history and ledger queries. The account and document queries no longer silently stop at 1,000 rows. Large-volume performance still needs a native check.
+- The offline guide now has 29 articles with updated account, customer receipt, supplier payment, payment history and ledger screenshots. The screenshot generator accepts a comma-separated ASTER_HELP_ONLY selection.
+- Headless checks cover draft protection when a customer and supplier have matching IDs, narrow and desktop layouts, allocation field widths and the illustrated guide. Native Windows high-DPI and keyboard walkthrough remains pending.

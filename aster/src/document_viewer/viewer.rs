@@ -94,10 +94,14 @@ fn screenshot(key: &str) -> &'static [u8] {
         "stock",
         "movements",
         "adjustments",
+        "accounts",
+        "transaction-ledger",
+        "payment-history",
         "customers-ledger",
         "suppliers-ledger",
         "day",
         "cash",
+        "audit",
         "reports",
         "settings",
         "preferences"
@@ -565,7 +569,7 @@ mod tests {
     use super::*;
     #[test]
     fn help_catalog_and_search() {
-        assert_eq!(topics().len(), 25);
+        assert_eq!(topics().len(), 29);
         for t in topics() {
             assert!(
                 image::load_from_memory(screenshot(t.screen)).is_ok(),
@@ -580,6 +584,10 @@ mod tests {
             ("gst report", "reports"),
             ("sales returns", "sales-return"),
             ("cash book", "cash"),
+            ("audit log", "audit"),
+            ("transaction ledger", "transaction-ledger"),
+            ("reverse payment", "payment-history"),
+            ("review account", "accounts"),
         ] {
             assert!(matches(q).iter().any(|&i| topics()[i].screen == k), "{q}");
         }

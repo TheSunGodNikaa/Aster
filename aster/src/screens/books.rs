@@ -44,7 +44,7 @@ impl Form {
         }
     }
 }
-fn money(v: i64) -> String {
+pub(super) fn money(v: i64) -> String {
     let a = v.unsigned_abs();
     format!(
         "{}{}.{:02}",

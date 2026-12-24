@@ -32,7 +32,9 @@ pub(crate) enum WorkspacePage {
     Stock,
     Invoices,
     Accounts,
+    Payments,
     Books,
+    Audit,
     Reports,
     Settings,
     UserPreferences,
@@ -51,7 +53,9 @@ enum NavIcon {
     Stock,
     Invoices,
     Accounts,
+    Payments,
     Books,
+    Audit,
     Reports,
     Settings,
     Profile,
@@ -83,8 +87,10 @@ const NAV: &[(&str, &[(WorkspacePage, &str)])] = &[
         "ACCOUNTS & REPORTS",
         &[
             (WorkspacePage::Accounts, "Accounts"),
+            (WorkspacePage::Payments, "Payments & ledger"),
             (WorkspacePage::Books, "Day & cash book"),
             (WorkspacePage::Reports, "Reports"),
+            (WorkspacePage::Audit, "Audit log"),
         ],
     ),
     ("SYSTEM", &[(WorkspacePage::Settings, "Settings")]),
@@ -104,9 +110,11 @@ impl WorkspacePage {
             Self::SalesReturns => "sales-return",
             Self::Stock => super::stock::help_topic(ctx),
             Self::Invoices => "invoices",
-            Self::Accounts => super::accounts::help_topic(ctx),
+            Self::Accounts => "accounts",
+            Self::Payments => super::accounts::payments::help_topic(ctx),
             Self::Books => super::books::help_topic(ctx, app),
             Self::Reports => "reports",
+            Self::Audit => "audit",
             Self::Settings => "settings",
             Self::UserPreferences => "preferences",
         }
@@ -125,8 +133,10 @@ impl WorkspacePage {
             Self::Stock => "Stock",
             Self::Invoices => "Invoices",
             Self::Accounts => "Accounts",
+            Self::Payments => "Payments & ledger",
             Self::Books => "Day & cash book",
             Self::Reports => "Reports",
+            Self::Audit => "Audit log",
             Self::Settings => "System settings",
             Self::UserPreferences => "User preferences",
         }
@@ -146,8 +156,10 @@ impl WorkspacePage {
             Self::Stock => NavIcon::Stock,
             Self::Invoices => NavIcon::Invoices,
             Self::Accounts => NavIcon::Accounts,
+            Self::Payments => NavIcon::Payments,
             Self::Books => NavIcon::Books,
             Self::Reports => NavIcon::Reports,
+            Self::Audit => NavIcon::Audit,
             Self::Settings => NavIcon::Settings,
             Self::UserPreferences => NavIcon::Profile,
         }
@@ -1099,7 +1111,9 @@ impl AsterApp {
                         | WorkspacePage::Sales
                         | WorkspacePage::Stock
                         | WorkspacePage::Accounts
+                        | WorkspacePage::Payments
                         | WorkspacePage::Books
+                        | WorkspacePage::Audit
                         | WorkspacePage::Invoices
                 );
 
@@ -1154,7 +1168,9 @@ fn show_page(ui: &mut egui::Ui, app: &mut AsterApp) {
         WorkspacePage::Stock => super::stock::show(ui, app),
         WorkspacePage::Invoices => super::invoices::show(ui, app),
         WorkspacePage::Accounts => super::accounts::show(ui, app),
+        WorkspacePage::Payments => super::accounts::payments::show(ui, app),
         WorkspacePage::Books => super::books::show(ui, app),
+        WorkspacePage::Audit => super::audit::show(ui, app),
         WorkspacePage::Reports => super::reports::show(ui, app),
         WorkspacePage::Settings => super::settings::show(ui, app),
     }
@@ -1565,7 +1581,9 @@ fn paint_nav_icon(ui: &egui::Ui, center: Pos2, icon: NavIcon, color: Color32, si
         NavIcon::Stock => Lucide::Boxes,
         NavIcon::Invoices => Lucide::FileText,
         NavIcon::Accounts => Lucide::Wallet,
+        NavIcon::Payments => Lucide::Banknote,
         NavIcon::Books => Lucide::BookOpen,
+        NavIcon::Audit => Lucide::ShieldCheck,
         NavIcon::Reports => Lucide::ChartNoAxesColumnIncreasing,
         NavIcon::Settings => Lucide::Settings,
     };

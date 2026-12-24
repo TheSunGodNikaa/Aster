@@ -15,14 +15,16 @@ use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 
 use crate::date::local_date;
 
-const CURRENT_GLOBAL_SCHEMA: i64 = 3;
-const CURRENT_YEAR_SCHEMA: i64 = 16;
+mod access;
+const CURRENT_GLOBAL_SCHEMA: i64 = 4;
+const CURRENT_YEAR_SCHEMA: i64 = 17;
 mod supplier_payments;
 pub(crate) use supplier_payments::{SupplierPaymentDraft, SupplierPaymentRecord};
 mod customer_receipts;
 pub(crate) use customer_receipts::CustomerReceiptDraft;
 mod account_ledger;
 pub(crate) use account_ledger::{LedgerRow, read_party_ledger};
+pub(crate) mod audit;
 pub(crate) mod books;
 mod purchase_returns;
 mod sales_returns;
@@ -1014,6 +1016,11 @@ impl Database {
                 .map_err(|error| format!("Apply global schema migration 3: {error}"))?;
         }
 
+        if version < 4 {
+            connection
+                .execute_batch(access::MIGRATION)
+                .map_err(|e| format!("Apply account history migration: {e}"))?;
+        }
         let final_version: i64 = connection
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .map_err(|error| format!("Verify global schema version: {error}"))?;
@@ -1646,6 +1653,10 @@ impl Database {
                 .execute_batch(include_str!("database/books.sql"))
                 .map_err(|e| format!("Apply cash book migration: {e}"))?;
         }
+        if version < 17 {
+            audit::migrate(&connection)
+                .map_err(|e| format!("Apply transaction audit migration: {e}"))?;
+        }
         let stored_year: Option<i32> = connection
             .query_row(
                 "SELECT financial_year_start FROM aster_meta WHERE id = 1",
@@ -2218,6 +2229,12 @@ impl Database {
                 }
             })?;
         transaction
+            .execute(
+                "INSERT INTO access_events(user_id,event) VALUES(?1,'Administrator created')",
+                [transaction.last_insert_rowid()],
+            )
+            .map_err(|e| format!("Record administrator setup: {e}"))?;
+        transaction
             .commit()
             .map_err(|error| format!("Finish administrator setup: {error}"))?;
         Ok(())
@@ -2259,50 +2276,6 @@ impl Database {
              ON CONFLICT(username) DO UPDATE SET display_name = excluded.display_name, email = excluded.email",
             params![username, name, email],
         ).map_err(|e| format!("Save user profile: {e}"))?;
-        Ok(())
-    }
-
-    pub(crate) fn verify_user(&self, username: &str, password: &str) -> Result<bool, String> {
-        let connection = self.connection()?;
-        let password_hash: Option<String> = connection
-            .query_row(
-                "SELECT password_hash FROM users WHERE username = ?1 AND active = 1",
-                [username],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(|error| format!("Read user credentials: {error}"))?;
-        let Some(password_hash) = password_hash else {
-            return Ok(false);
-        };
-        let parsed = PasswordHash::new(&password_hash)
-            .map_err(|error| format!("Stored password hash is invalid: {error}"))?;
-        Ok(Argon2::default()
-            .verify_password(password.as_bytes(), &parsed)
-            .is_ok())
-    }
-
-    pub(crate) fn change_password(
-        &self,
-        username: &str,
-        current_password: &str,
-        new_password: &str,
-    ) -> Result<(), String> {
-        if !self.verify_user(username, current_password)? {
-            return Err("Your current password is incorrect.".into());
-        }
-        let salt = SaltString::generate(&mut OsRng);
-        let password_hash = Argon2::default()
-            .hash_password(new_password.as_bytes(), &salt)
-            .map_err(|error| format!("Hash password: {error}"))?
-            .to_string();
-        let connection = self.connection()?;
-        connection
-            .execute(
-                "UPDATE users SET password_hash = ?1 WHERE username = ?2 AND active = 1",
-                params![password_hash, username],
-            )
-            .map_err(|error| format!("Update password: {error}"))?;
         Ok(())
     }
 
@@ -2411,6 +2384,11 @@ impl Database {
             let global_path = temp_dir.join("global.sqlite3");
             extract_backup_entry(&mut archive, "global.sqlite3", &global_path)?;
             validate_global_backup(&global_path, &years)?;
+            {
+                let staged_global = Connection::open(&global_path)
+                    .map_err(|e| format!("Open staged account database: {e}"))?;
+                self.migrate_global(&staged_global)?;
+            }
 
             let mut staged = vec![(global_path, self.path.clone())];
 

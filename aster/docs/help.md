@@ -8,8 +8,10 @@ Start here on a new installation or when changing the year you work in.
 
 1. Select the financial year containing the transaction date. For example, **5 March 2027** belongs to **2026–27**, which starts on 1 April 2026.
 2. Pick the working date on the calendar and check both the day and year. Choose **Continue to sign in**.
-3. On first use, create the administrator account. Otherwise enter your username and password.
+3. ASTER uses one administrator account per installation. Create it on first use, then sign in with the same username and password for every financial year.
 4. Set up **Company settings**, then suppliers, customers and products. Post a purchase before trying to sell the stock.
+
+**Too many attempts?** Five consecutive incorrect passwords temporarily lock the account for 60 seconds. Wait for the time shown before trying again. Restarting ASTER does not shorten the wait. Incorrect current passwords during password changes count toward the same limit.
 
 **Wrong date?** Check the date on each form before posting. The working date and the computer's calendar date can differ. A date outside the selected year requires a different financial year.
 
@@ -75,7 +77,7 @@ Open **Masters → Suppliers** for businesses you purchase from.
 2. Enter its legal name, state, GSTIN where applicable and contact details. Review any opening amount you owe.
 3. Check the manufacturers and products supplied, then choose **Save supplier**.
 
-**Making a payment?** Use **Accounts → Suppliers**. Editing an opening balance to reflect a payment loses the link to the bill.
+**Making a payment?** Use **Payments & ledger → Suppliers**. Editing an opening balance to reflect a payment loses the link to the bill.
 
 ### Products and medicines
 ![Product catalogue and filters](screens/products.png)
@@ -151,7 +153,7 @@ Open **Transactions → Invoices** to look up a sale or collect money against on
 1. Choose the period and customer. Search by invoice number. Clear filters if a bill appears missing.
 2. Use **View invoice** to inspect the document. The register shows the net amount after credits.
 3. For one outstanding invoice, choose **Record payment**. Check the date, amount, method and reference. Choose **Save receipt**.
-4. Verify **Payment history** and the remaining amount due. Use **Accounts → Customers** for a receipt covering several bills.
+4. Verify **Payment history** and the remaining amount due. Use **Payments & ledger → Customers** for a receipt covering several bills.
 
 **Avoid double entry.** Money entered while posting the sale is already recorded. Only enter the additional collection.
 
@@ -200,27 +202,53 @@ Use **Stock → Adjustments** for damage, expiry, missing stock or a verified co
 
 ## Accounts and cash
 
+### Review an account
+![Account overview and document history](screens/accounts.png)
+Open **Accounts** to check balances, credit limits, charts and documents.
+
+1. Choose **Customers** or **Suppliers** and find the party by name.
+2. Select the account to review its profile and outstanding documents.
+3. Choose **Open payments & ledger** to work with that party directly. The Accounts tab keeps your place.
+
 ### Record a customer receipt
-![Customer balances and account details](screens/customers-ledger.png)
-Open **Accounts → Customers** when a customer pays you.
+![Customer receipt and invoice allocation](screens/customers-ledger.png)
+Open **Payments & ledger → Customers** when a customer pays you.
 
 1. Select the customer and check outstanding invoices and opening debt. Choose **Record receipt**.
 2. Enter the receipt date, payment method, reference and notes. Allocate the amount to the appropriate invoices or opening balance.
 3. Check that the allocation total equals the money received. Choose **Post receipt**.
-4. Verify **Receipt history** and the ledger. For an eligible incorrect receipt, choose **Reverse** and give a reason.
+4. Select the receipt in **Receipts** to review its allocations. For an eligible incorrect receipt, choose **Reverse**, enter a reason and confirm. Receipts marked **Invoice** are read-only here.
 
 **Example.** A ₹1,500 receipt split as ₹1,000 and ₹500 across two bills appears once in Day book. Do not enter another cash voucher.
 
 ### Pay a supplier
-![Supplier balances and purchase documents](screens/suppliers-ledger.png)
-Open **Accounts → Suppliers** when paying a supplier.
+![Supplier payment and purchase allocation](screens/suppliers-ledger.png)
+Open **Payments & ledger → Suppliers** when paying a supplier.
 
 1. Select the supplier and check the net amount payable. Choose **Record payment**.
 2. Enter payment date, method, reference and notes. Allocate the payment to one or more purchases or the unpaid opening balance.
-3. Check the total and choose **Post payment**. Verify **Paid**, **Due** and **Payment history**.
+3. Check the total and choose **Post payment**. Select the row in **Payments** to verify the allocations. The purchase documents in **Accounts** show **Paid** and **Due**.
 4. To correct an eligible payment, choose **Reverse**, enter a reason and confirm. Check the ledger before re-entering it.
 
 **Partial payment.** Paying ₹600 against a ₹1,000 unpaid bill leaves ₹400 due. Credits can reduce the total you are allowed to pay.
+
+### Review or reverse a payment
+![Payment history with a selected supplier payment and its allocation](screens/payment-history.png)
+Open **Payments & ledger** and select a party. Choose **Receipts** for customers or **Payments** for suppliers.
+
+1. Select the row and check the date, amount, method and allocations. A receipt marked **Invoice** can be inspected here but cannot be reversed here.
+2. To correct an eligible entry, choose **Reverse**. Check the date shown. ASTER uses the working date for the reversal.
+3. Enter the reason and choose **Confirm reversal**. The original row remains visible with its reversal date. Verify the restored balance on **Ledger** before posting a replacement.
+
+### Read a transaction ledger
+![Customer ledger with a running balance](screens/transaction-ledger.png)
+Open **Payments & ledger** to follow one party's balance through the selected financial year.
+
+1. Choose **Customers** or **Suppliers**. Search by name, city, phone or GSTIN and select the party. Press Enter in the search field to select the first match.
+2. Choose **Ledger** to follow the opening balance, invoices, payments, returns and reversals in date order. A positive balance is money to collect from a customer or pay to a supplier.
+3. Switch back to **Receipts** or **Payments** to inspect individual settlements. Press **F5** to refresh after completing or cancelling an entry.
+
+**Example** A customer owes ₹2,000 and pays ₹750. The receipt appears as a credit and the running balance drops to ₹1,250. A supplier payment reduces the balance through a debit.
 
 ### Read the day book
 ![Day book with sales, receipts and payments](screens/day.png)
@@ -242,6 +270,19 @@ Open **Day & cash book → Cash book** to reconcile physical cash. UPI, bank tra
 4. Select an incorrect manual voucher and choose **Reverse entry**. Correct customer and supplier payments at their original source.
 
 **Example.** Opening ₹2,000 plus ₹500 received less ₹125 spent leaves ₹2,375. A ₹1,000 UPI payment does not change that figure. The closing balance carries forward when the next financial year is created.
+
+### Trace a change in the audit log
+![Audit log with a cash voucher selected](screens/audit.png)
+Open **Accounts & reports → Audit log**. Press **F1** on the audit screen to return to this guide.
+
+1. Choose the financial year containing the transaction. Search by document number, party name or reason. Select a module and action to narrow the list.
+2. Set **From date** and **To date** to filter by transaction date, including both endpoints. A reversal uses its reversal date. **Recorded locally** shows when ASTER saved the change on the computer.
+3. Select a row to read its recorded values or compare **Before** and **After**. Use the arrow keys to move between rows. On smaller screens, press **Enter** to open details.
+4. Choose **View source record** for the current document summary. Use **Older** and **Newer** to change pages, **Reset** to clear filters and **F5** to refresh.
+
+**Example** Search for a supplier payment such as SP-1. If it was reversed, compare the original posting with the reversal reason. A receipt can also appear as an edit to the invoice balance. Count the payment only once.
+
+**Coverage** History begins with the audit upgrade and tracks document summaries. Individual line edits are outside its scope. Administrator is the fallback label when the document has no recorded user. Restoring a backup returns the log to the state saved in that backup. For sign-ins, open Settings → Account activity.
 
 ### Reports and CSV export
 ![Report filters and export controls](screens/reports.png)
@@ -273,5 +314,6 @@ Open your profile in the workspace header and choose **User preferences**.
 1. Review your profile details. Use **Save changes** for edited information.
 2. To change your password, enter the current password, the new password and confirmation. Choose **Update password**.
 3. Open **Settings** for application preferences. Try reduced motion if transitions are distracting or compact density if you need more rows on screen.
+4. In **Settings**, scroll to **Account activity** and choose **Load activity** to see up to 50 recent events in local time, newest first. Choose it again to refresh. If you see a sign-in you do not recognise, change your password.
 
 **Shared computer?** Sign out after work and keep your password private.

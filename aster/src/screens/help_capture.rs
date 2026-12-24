@@ -171,14 +171,18 @@ fn help_capture() {
     for (page, name) in [
         (Books, "help"),
         (Books, "day"),
+        (Audit, "audit"),
         (Books, "cash"),
         (PurchaseReturns, "purchase-return"),
         (SalesReturns, "sales-return"),
         (Stock, "stock"),
         (Stock, "movements"),
         (Stock, "adjustments"),
-        (Accounts, "suppliers-ledger"),
-        (Accounts, "customers-ledger"),
+        (Accounts, "accounts"),
+        (Payments, "suppliers-ledger"),
+        (Payments, "customers-ledger"),
+        (Payments, "transaction-ledger"),
+        (Payments, "payment-history"),
         (Invoices, "invoices"),
         (Sales, "sales"),
         (Purchase, "purchase"),
@@ -195,6 +199,11 @@ fn help_capture() {
         if std::env::var_os("ASTER_HELP_CHECK").is_some() && name != "help" {
             continue;
         }
+        if let Ok(only) = std::env::var("ASTER_HELP_ONLY") {
+            if !only.split(',').any(|id| id == name) {
+                continue;
+            }
+        }
         eprintln!("Capturing {name}");
         let ctx = egui::Context::default();
         theme::set_light_theme(&ctx);
@@ -206,7 +215,9 @@ fn help_capture() {
         match name {
             "help" => app.document_viewer.open("day"),
             "cash" => super::books::guide_cash(&ctx, &app),
-            "suppliers-ledger" => super::accounts::guide_supplier(&ctx),
+            "suppliers-ledger" | "customers-ledger" | "transaction-ledger" | "payment-history" => {
+                super::accounts::payments::guide(&ctx, &app, name)
+            }
             "movements" | "adjustments" => super::stock::guide_tab(&ctx, name == "adjustments"),
             "purchase-return" | "sales-return" => {
                 super::purchase_returns::guide_form(&ctx, &app, name == "sales-return")

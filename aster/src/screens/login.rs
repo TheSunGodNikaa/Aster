@@ -226,7 +226,6 @@ impl AsterApp {
 
         let mut submit = false;
         let mut back = false;
-        let mut create_account = false;
 
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(c::SURFACE_SUBTLE).inner_margin(0.0))
@@ -516,13 +515,6 @@ impl AsterApp {
                     {
                         submit = true;
                     }
-                    let link_rect = Rect::from_min_size(
-                        Pos2::new(actions.left(), actions.bottom() + 8.0),
-                        Vec2::new(actions.width(), 26.0),
-                    );
-                    if create_account_link(ui, link_rect).clicked() {
-                        create_account = true;
-                    }
                     screens::show_background_error(ui, self);
                 });
             });
@@ -536,21 +528,6 @@ impl AsterApp {
             ls.filled_for.clear();
             ctx.data_mut(|d| d.insert_temp(state_id, ls));
             self.set_stage(Stage::SelectYearAndDate, &ctx);
-            return;
-        }
-        if create_account {
-            self.username.clear();
-            self.password.clear();
-            self.message.clear();
-            ls.loaded = false;
-            ls.focused_once = false;
-            ls.autofilled = false;
-            ls.filled_for.clear();
-            ctx.data_mut(|d| {
-                d.insert_temp(state_id, ls);
-                d.remove::<LoginUi>(Id::unique("aster_setup_ui"));
-            });
-            self.set_stage(Stage::FirstRunSetup, &ctx);
             return;
         }
         if submit {
@@ -979,54 +956,6 @@ fn brand(ui: &mut egui::Ui, logo: Option<&egui::TextureHandle>) {
                 .color(c::OUTLINE),
         );
     });
-}
-
-/// "Need another account? Create account" line, centred in `rect`.
-fn create_account_link(ui: &mut egui::Ui, rect: Rect) -> egui::Response {
-    let ctx = ui.ctx().clone();
-    let response = ui.interact(
-        rect,
-        Id::unique("aster_login_create_account"),
-        Sense::click(),
-    );
-    let hover = ctx.animate_bool_with_time(response.id, response.hovered(), anim(&ctx));
-    let lead = ui.painter().layout_no_wrap(
-        "Need another account?  ".to_owned(),
-        FontId::proportional(12.5),
-        c::ON_SURFACE_VARIANT,
-    );
-    let action = ui.painter().layout_no_wrap(
-        "Create account".to_owned(),
-        FontId::proportional(12.5),
-        mix(c::PRIMARY, c::PRIMARY_DEEP, hover),
-    );
-    let total = lead.size().x + action.size().x;
-    let left = rect.center().x - total / 2.0;
-    let y = rect.center().y;
-    let action_left = left + lead.size().x;
-    let action_w = action.size().x;
-    let action_h = action.size().y;
-    ui.painter().galley(
-        Pos2::new(left, y - lead.size().y / 2.0),
-        lead,
-        c::ON_SURFACE_VARIANT,
-    );
-    ui.painter().galley(
-        Pos2::new(action_left, y - action_h / 2.0),
-        action,
-        c::PRIMARY,
-    );
-    if hover > 0.0 {
-        ui.painter().hline(
-            action_left..=(action_left + action_w * hover),
-            y + action_h / 2.0,
-            Stroke::new(1.2_f32, c::PRIMARY),
-        );
-    }
-    if response.hovered() {
-        ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-    }
-    response
 }
 
 fn year_pill(ui: &mut egui::Ui, year: i32) {

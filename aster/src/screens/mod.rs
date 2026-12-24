@@ -1,3 +1,4 @@
+mod audit;
 mod books;
 pub(crate) mod dashboard;
 mod header;
