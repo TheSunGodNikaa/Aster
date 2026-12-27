@@ -10,7 +10,7 @@ pub(crate) fn log_message(level: &str, message: &str) {
         return;
     };
     let log_path = PathBuf::from(local_app_data)
-        .join("Aster")
+        .join(crate::storage::folder())
         .join("logs")
         .join("aster.log");
     if let Some(parent) = log_path.parent() {

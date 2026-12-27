@@ -8,6 +8,7 @@ use eframe::egui::{
 };
 use std::collections::BTreeMap;
 use std::f32::consts::{PI, TAU};
+use std::sync::Arc;
 
 // ───────────────────────── Palette ─────────────────────────
 const MONTHS: [&str; 12] = [
@@ -84,6 +85,8 @@ struct Invoice {
     number: String,
     date: String,
     customer: String,
+    customer_key: String,
+    number_key: String,
     total: i64,
     received: i64,
 }
@@ -126,7 +129,10 @@ struct State {
     sort_asc: bool,
     period: Period,
     customer: Option<String>,
-    invoices: Vec<Invoice>,
+    invoices: Arc<Vec<Invoice>>,
+    customers: Arc<Vec<String>>,
+    scope: Option<Arc<Scope>>,
+    view: Option<Arc<View>>,
     history_for: Option<i64>,
     missing_pdf: Option<(i64, String)>,
     history: Vec<Receipt>,
@@ -140,6 +146,150 @@ struct State {
     copied_at: f64,
 }
 
+// Cache year/customer summaries independently of the register's text and status filters.
+struct Scope {
+    customer: Option<String>,
+    list: Arc<Vec<Invoice>>,
+    stats: Stats,
+    top: Vec<(String, i64)>,
+    invoiced: [i64; 12],
+    collected: [i64; 12],
+}
+struct View {
+    needle: String,
+    cutoff: Option<String>,
+    filter: Filter,
+    sort_key: SortKey,
+    sort_asc: bool,
+    counts: [usize; 5],
+    indices: Vec<usize>,
+    totals: [i64; 3],
+}
+impl State {
+    fn scope(&mut self) -> Arc<Scope> {
+        if let Some(data) = &self.scope {
+            if data.customer == self.customer {
+                return data.clone();
+            }
+        }
+        self.view = None;
+        let list = match &self.customer {
+            None => self.invoices.clone(),
+            Some(name) => Arc::new(
+                self.invoices
+                    .iter()
+                    .filter(|i| &i.customer == name)
+                    .cloned()
+                    .collect(),
+            ),
+        };
+        let scoped = list.as_slice();
+        let mut by: BTreeMap<String, i64> = BTreeMap::new();
+        for invoice in scoped {
+            if invoice.balance() > 0 {
+                *by.entry(invoice.customer.clone()).or_default() += invoice.balance();
+            }
+        }
+        let mut rows: Vec<(String, i64)> = by.into_iter().collect();
+        rows.sort_by(|a, b| b.1.cmp(&a.1));
+
+        rows.truncate(5);
+
+        let mut invoiced = [0_i64; 12];
+        let mut collected = [0_i64; 12];
+        for invoice in scoped {
+            if let Some(m) = invoice.date.get(5..7).and_then(|m| m.parse::<usize>().ok()) {
+                if (1..=12).contains(&m) {
+                    let idx = (m + 8) % 12;
+                    invoiced[idx] += invoice.total;
+                    collected[idx] += invoice.received;
+                }
+            }
+        }
+
+        let scope = Arc::new(Scope {
+            customer: self.customer.clone(),
+            stats: stats(scoped),
+            list,
+            top: rows,
+            invoiced,
+            collected,
+        });
+        self.scope = Some(scope.clone());
+        scope
+    }
+    fn view(&mut self, scope: &Scope) -> Arc<View> {
+        let needle = self.search.trim().to_lowercase();
+        let cutoff = period_cutoff(self.period, local_date());
+        let (sort_key, sort_asc, filter) = (self.sort_key, self.sort_asc, self.filter);
+        if let Some(v) = &self.view {
+            if v.needle == needle
+                && v.cutoff == cutoff
+                && v.filter == filter
+                && v.sort_key == sort_key
+                && v.sort_asc == sort_asc
+            {
+                return v.clone();
+            }
+        }
+        let mut indices = Vec::new();
+        let mut totals = [0; 3];
+        let mut counts = [0; 5];
+        for (index, i) in scope.list.iter().enumerate() {
+            if cutoff.as_ref().is_some_and(|d| &i.date < d)
+                || (!needle.is_empty()
+                    && !i.number_key.contains(&needle)
+                    && !i.customer_key.contains(&needle))
+            {
+                continue;
+            }
+            counts[Filter::All as usize] += 1;
+            if i.balance() == 0 {
+                counts[Filter::Paid as usize] += 1;
+            } else {
+                counts[Filter::Pending as usize] += 1;
+                counts[if i.received > 0 {
+                    Filter::Partial
+                } else {
+                    Filter::Unpaid
+                } as usize] += 1;
+            }
+            if matches_filter(i, filter) {
+                indices.push(index);
+                totals[0] += i.total;
+                totals[1] += i.received;
+                totals[2] += i.balance();
+            }
+        }
+        // The database already supplies newest-first order.
+        if sort_key != SortKey::Date || sort_asc {
+            indices.sort_by(|&ia, &ib| {
+                let (a, b) = (&scope.list[ia], &scope.list[ib]);
+                let ord = match sort_key {
+                    SortKey::Invoice => a.number.cmp(&b.number),
+                    SortKey::Date => a.date.cmp(&b.date).then(a.id.cmp(&b.id)),
+                    SortKey::Customer => a.customer_key.cmp(&b.customer_key),
+                    SortKey::Total => a.total.cmp(&b.total),
+                    SortKey::Received => a.received.cmp(&b.received),
+                    SortKey::Balance => a.balance().cmp(&b.balance()),
+                };
+                if sort_asc { ord } else { ord.reverse() }
+            });
+        }
+        let v = Arc::new(View {
+            needle,
+            cutoff,
+            filter,
+            sort_key,
+            sort_asc,
+            counts,
+            indices,
+            totals,
+        });
+        self.view = Some(v.clone());
+        v
+    }
+}
 #[derive(Default)]
 struct Stats {
     total: i64,
@@ -302,7 +452,7 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
         let ctx = ui.ctx().clone();
         let now = ctx.input(|i| i.time);
         let state_id = Id::unique("aster_invoice_register_state");
-        let mut state = ctx.data_mut(|d| d.get_temp::<State>(state_id).unwrap_or_default());
+        let mut state = ctx.data_mut(|d| d.remove_temp::<State>(state_id).unwrap_or_default());
 
         // The screen counts as "opened" when it was not drawn on the previous frame
         // (first visit, or the user navigated away and came back).
@@ -324,27 +474,9 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
             load(app, &mut state);
         }
 
-        // Distinct customers for the picker.
-        let mut customers: Vec<String> =
-            state.invoices.iter().map(|i| i.customer.clone()).collect();
-        customers.sort_by_key(|c| c.to_lowercase());
-        customers.dedup();
-
-        if let Some(selected) = &state.customer {
-            if !customers.contains(selected) {
-                state.customer = None;
-            }
-        }
-
-        // Everything on the page (KPIs, charts, register) is scoped to the chosen customer.
-        let scoped: Vec<Invoice> = state
-            .invoices
-            .iter()
-            .filter(|i| state.customer.as_ref().map_or(true, |c| &i.customer == c))
-            .cloned()
-            .collect();
-        let st = stats(&scoped);
-
+        let customers = state.customers.clone();
+        let scoped = state.scope();
+        let st = &scoped.stats;
         // Animation progress
         let start = state.intro_start;
         let epoch = state.epoch;
@@ -405,7 +537,8 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
                             });
                         });
                     if retry {
-                        load(app, &mut state);
+                        state.loaded = false;
+                        ui.ctx().request_repaint();
                     }
                     ui.add_space(12.0);
                 }
@@ -433,7 +566,7 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
                                         .color(c::ON_SURFACE),
                                 );
                                 ui.label(
-                                    RichText::new(format!("·  {} invoices", scoped.len()))
+                                    RichText::new(format!("·  {} invoices", scoped.list.len()))
                                         .font(crate::theme::body(13.0))
                                         .color(c::ON_SURFACE_VARIANT),
                                 );
@@ -506,7 +639,7 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
                 // Charts
                 reveal(ui, reveal_progress(&ctx, now, start, 3), |ui| {
                     ui.columns(2, |cols| {
-                        donut_card(&mut cols[0], &mut state, &st, chart_grow);
+                        donut_card(&mut cols[0], &mut state, st, chart_grow);
                         top_customers_card(&mut cols[1], &mut state, &scoped, chart_grow);
                     });
                 });
@@ -541,7 +674,7 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
                 .iter()
                 .find(|invoice| invoice.id == invoice_id)
             {
-                match crate::invoice_export::invoice_file_paths(app.selected_year, &invoice.number)
+                match crate::invoice_export::invoice_view_paths(app.selected_year, &invoice.number)
                 {
                     Ok((pdf_path, _)) if !pdf_path.exists() => {
                         state.missing_pdf = Some((invoice_id, invoice.number.clone()));
@@ -612,7 +745,7 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
 }
 
 // ───────────────────────── Sections ─────────────────────────
-fn header(ui: &mut Ui, app: &AsterApp, state: &mut State) {
+fn header(ui: &mut Ui, _app: &AsterApp, state: &mut State) {
     ui.horizontal(|ui| {
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
@@ -639,7 +772,8 @@ fn header(ui: &mut Ui, app: &AsterApp, state: &mut State) {
 
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if crate::theme::refresh_button(ui, "invoices_refresh", "Refresh").clicked() {
-                load(app, state);
+                state.loaded = false;
+                ui.ctx().request_repaint();
             }
         });
     });
@@ -747,7 +881,7 @@ fn donut_card(ui: &mut Ui, state: &mut State, st: &Stats, grow: f32) {
     });
 }
 
-fn top_customers_card(ui: &mut Ui, state: &mut State, scoped: &[Invoice], grow: f32) {
+fn top_customers_card(ui: &mut Ui, state: &mut State, scoped: &Scope, grow: f32) {
     let ctx = ui.ctx().clone();
     card(ui, |ui| {
         ui.set_min_height(262.0);
@@ -758,17 +892,8 @@ fn top_customers_card(ui: &mut Ui, state: &mut State, scoped: &[Invoice], grow: 
         );
         ui.add_space(12.0);
 
-        let mut by: BTreeMap<String, i64> = BTreeMap::new();
-        for invoice in scoped {
-            if invoice.balance() > 0 {
-                *by.entry(invoice.customer.clone()).or_default() += invoice.balance();
-            }
-        }
-        let mut rows: Vec<(String, i64)> = by.into_iter().collect();
-        rows.sort_by(|a, b| b.1.cmp(&a.1));
-        let all_outstanding: i64 = rows.iter().map(|r| r.1).sum();
-        rows.truncate(5);
-
+        let rows = &scoped.top;
+        let all_outstanding = scoped.stats.outstanding;
         if rows.is_empty() {
             ui.add_space(36.0);
             ui.vertical_centered(|ui| {
@@ -850,7 +975,7 @@ fn top_customers_card(ui: &mut Ui, state: &mut State, scoped: &[Invoice], grow: 
     });
 }
 
-fn monthly_card(ui: &mut Ui, year: i32, scoped: &[Invoice], grow: f32) {
+fn monthly_card(ui: &mut Ui, year: i32, scoped: &Scope, grow: f32) {
     let ctx = ui.ctx().clone();
     card(ui, |ui| {
         ui.horizontal(|ui| {
@@ -869,18 +994,8 @@ fn monthly_card(ui: &mut Ui, year: i32, scoped: &[Invoice], grow: f32) {
         });
         ui.add_space(12.0);
 
-        let mut invoiced = [0_i64; 12];
-        let mut collected = [0_i64; 12];
-        for invoice in scoped {
-            if let Some(m) = invoice.date.get(5..7).and_then(|m| m.parse::<usize>().ok()) {
-                if (1..=12).contains(&m) {
-                    let idx = (m + 8) % 12;
-                    invoiced[idx] += invoice.total;
-                    collected[idx] += invoice.received;
-                }
-            }
-        }
-
+        let invoiced = scoped.invoiced;
+        let collected = scoped.collected;
         let max = invoiced
             .iter()
             .chain(collected.iter())
@@ -1091,7 +1206,7 @@ fn monthly_card(ui: &mut Ui, year: i32, scoped: &[Invoice], grow: f32) {
 fn register_card(
     ui: &mut Ui,
     state: &mut State,
-    scoped: &[Invoice],
+    scoped: &Scope,
     customers: &[String],
     open_payment: &mut Option<Invoice>,
     open_history: &mut Option<i64>,
@@ -1176,20 +1291,8 @@ fn register_card(
         });
 
         // ── Search + period applied (status chips show counts for these)
-        let needle = state.search.trim().to_lowercase();
-        let cutoff = period_cutoff(state.period, local_date());
-        let searched: Vec<&Invoice> = scoped
-            .iter()
-            .filter(|i| {
-                (needle.is_empty()
-                    || i.number.to_lowercase().contains(&needle)
-                    || i.customer.to_lowercase().contains(&needle))
-                    && cutoff
-                        .as_ref()
-                        .map_or(true, |c| i.date.as_str() >= c.as_str())
-            })
-            .collect();
-
+        let view = state.view(scoped);
+        let filtered = &view.indices;
         ui.add_space(12.0);
         ui.horizontal(|ui| {
             for (label, filter) in [
@@ -1199,10 +1302,7 @@ fn register_card(
                 ("Partial", Filter::Partial),
                 ("Paid", Filter::Paid),
             ] {
-                let n = searched
-                    .iter()
-                    .filter(|i| matches_filter(i, filter))
-                    .count();
+                let n = view.counts[filter as usize];
                 let selected = state.filter == filter;
                 let t = ctx.animate_bool_with_time(
                     Id::unique(("inv_chip", label)),
@@ -1226,24 +1326,6 @@ fn register_card(
         });
 
         // ── Filter + sort
-        let mut filtered: Vec<&Invoice> = searched
-            .iter()
-            .copied()
-            .filter(|i| matches_filter(i, state.filter))
-            .collect();
-        let (sort_key, sort_asc) = (state.sort_key, state.sort_asc);
-        filtered.sort_by(|a, b| {
-            let ord = match sort_key {
-                SortKey::Invoice => a.number.cmp(&b.number),
-                SortKey::Date => a.date.cmp(&b.date).then(a.id.cmp(&b.id)),
-                SortKey::Customer => a.customer.to_lowercase().cmp(&b.customer.to_lowercase()),
-                SortKey::Total => a.total.cmp(&b.total),
-                SortKey::Received => a.received.cmp(&b.received),
-                SortKey::Balance => a.balance().cmp(&b.balance()),
-            };
-            if sort_asc { ord } else { ord.reverse() }
-        });
-
         ui.add_space(14.0);
 
         // ── Column widths (the frames below add 12px padding either side)
@@ -1379,7 +1461,7 @@ fn register_card(
                             .max_height(visible_h)
                             .show_rows(ui, row_height, total_rows, |ui, range| {
                                 for idx in range {
-                                    let invoice = filtered[idx];
+                                    let invoice = &scoped.list[filtered[idx]];
                                     let width = ui.available_width();
                                     let (rect, resp) = ui.allocate_exact_size(
                                         Vec2::new(width, row_height),
@@ -1581,15 +1663,13 @@ fn register_card(
             });
         // ── Footer: counts, totals in view, CSV export
         ui.add_space(10.0);
-        let view_total: i64 = filtered.iter().map(|i| i.total).sum();
-        let view_received: i64 = filtered.iter().map(|i| i.received).sum();
-        let view_balance: i64 = filtered.iter().map(|i| i.balance()).sum();
+        let [view_total, view_received, view_balance] = view.totals;
         ui.horizontal(|ui| {
             ui.label(
                 RichText::new(format!(
                     "Showing {} of {} invoices",
                     filtered.len(),
-                    scoped.len()
+                    scoped.list.len()
                 ))
                 .font(crate::theme::body(12.5))
                 .color(c::ON_SURFACE_VARIANT),
@@ -1642,7 +1722,12 @@ fn register_card(
                     .on_hover_text("Copy the invoices currently in view to the clipboard")
                     .clicked()
                 {
-                    ctx.copy_text(invoices_csv(&filtered));
+                    ctx.copy_text(invoices_csv(
+                        &filtered
+                            .iter()
+                            .map(|&i| &scoped.list[i])
+                            .collect::<Vec<_>>(),
+                    ));
                     state.copied_at = now;
                 }
             });
@@ -1804,6 +1889,10 @@ fn history_window(
 fn load(app: &AsterApp, state: &mut State) {
     state.year = app.selected_year;
     state.loaded = true;
+    state.scope = None;
+    state.view = None;
+    state.invoices = Default::default();
+    state.customers = Default::default();
     state.error.clear();
 
     let Some(db) = app.db.as_ref() else {
@@ -1825,18 +1914,21 @@ fn load(app: &AsterApp, state: &mut State) {
                     total_paise, received_paise, customer_id
              FROM net_sales_invoices
              WHERE status = 'posted'
-             ORDER BY invoice_date DESC, id DESC
-             LIMIT 5000",
+             ORDER BY invoice_date DESC, id DESC",
         )
         .map_err(|error| error.to_string())
         .and_then(|mut statement| {
             statement
                 .query_map([], |row| {
+                    let number: String = row.get(1)?;
+                    let customer: String = row.get(3)?;
                     Ok(Invoice {
+                        number_key: number.to_lowercase(),
+                        customer_key: customer.to_lowercase(),
                         id: row.get(0)?,
-                        number: row.get(1)?,
+                        number,
                         date: row.get(2)?,
-                        customer: row.get(3)?,
+                        customer,
                         total: row.get(4)?,
                         received: row.get(5)?,
                         customer_id: row.get(6)?,
@@ -1848,7 +1940,25 @@ fn load(app: &AsterApp, state: &mut State) {
         });
 
     match result {
-        Ok(invoices) => state.invoices = invoices,
+        Ok(invoices) => {
+            let mut customers: Vec<_> = invoices
+                .iter()
+                .map(|i| i.customer.as_str())
+                .collect::<std::collections::BTreeSet<_>>()
+                .into_iter()
+                .map(str::to_owned)
+                .collect();
+            customers.sort_by_cached_key(|s| s.to_lowercase());
+            if state
+                .customer
+                .as_ref()
+                .is_some_and(|name| !customers.contains(name))
+            {
+                state.customer = None;
+            }
+            state.customers = Arc::new(customers);
+            state.invoices = Arc::new(invoices);
+        }
         Err(error) => state.error = format!("Could not read invoices: {error}"),
     }
 }
@@ -2249,3 +2359,6 @@ pub(crate) fn parse_rupees(input: &str) -> Option<i64> {
         .checked_add(paise)
         .filter(|amount| *amount > 0)
 }
+
+#[cfg(test)]
+mod volume;

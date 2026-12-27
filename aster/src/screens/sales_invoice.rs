@@ -2203,7 +2203,7 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
 
         let mut state = ui
             .ctx()
-            .data(|data| data.get_temp::<SalesState>(id))
+            .data_mut(|data| data.remove_temp::<SalesState>(id))
             .unwrap_or_default();
 
         if state.year != app.selected_year {

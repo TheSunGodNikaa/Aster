@@ -182,6 +182,10 @@ struct State {
     search: String,
     loaded_search: String,
     rows: Vec<StockRow>,
+    summary: StockSummary,
+    order: Option<(StockFilter, SortBy)>,
+    visible: Vec<usize>,
+    visible_value: i64,
     selected: Option<i64>,
     error: String,
     loaded: bool,
@@ -205,10 +209,10 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
 
         let mut state = ui
             .ctx()
-            .data_mut(|d| d.get_temp::<State>(state_id).unwrap_or_default());
+            .data_mut(|d| d.remove_temp::<State>(state_id).unwrap_or_default());
 
         let frame = ui.ctx().cumulative_frame_nr();
-        let reopened = state.last_pass == 0 || frame > state.last_pass + 1;
+        let reopened = !state.loaded || frame > state.last_pass + 1;
         if reopened {
             state.control.invalidate();
         }
@@ -305,8 +309,12 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
                     ui.add_space(crate::theme::density(ui.ctx()).gap());
                 }
 
-                draw_alert(ui, &mut state, today);
-                reveal(ui, start, 1, |ui| draw_metrics(ui, &mut state, today));
+                if state.summary.day != Some(today) {
+                    state.summary = StockSummary::build(&state, today);
+                    state.order = None;
+                }
+                draw_alert(ui, &mut state);
+                reveal(ui, start, 1, |ui| draw_metrics(ui, &mut state));
                 ui.add_space(crate::theme::density(ui.ctx()).gap());
 
                 reveal(ui, start, 2, |ui| {
@@ -317,17 +325,17 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
                 reveal(ui, start, 3, |ui| {
                     if ui.available_width() >= 900.0 {
                         ui.columns(2, |cols| {
-                            health_card(&mut cols[0], &mut state, today);
+                            health_card(&mut cols[0], &mut state);
                             top_value_card(&mut cols[1], &mut state);
                         });
                     } else {
-                        health_card(ui, &mut state, today);
+                        health_card(ui, &mut state);
                         ui.add_space(crate::theme::density(ui.ctx()).gap());
                         top_value_card(ui, &mut state);
                     }
                 });
                 ui.add_space(crate::theme::density(ui.ctx()).gap());
-                reveal(ui, start, 4, |ui| expiry_card(ui, &state, today));
+                reveal(ui, start, 4, |ui| expiry_card(ui, &state));
 
                 ui.add_space(28.0);
             });
@@ -338,6 +346,8 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
 
 fn reload(app: &AsterApp, state: &mut State) {
     state.rows.clear();
+    state.summary = StockSummary::default();
+    state.order = None;
     state.error.clear();
 
     let Some(db) = app.db.as_ref() else {
@@ -353,31 +363,24 @@ fn reload(app: &AsterApp, state: &mut State) {
         }
     };
 
+    let mut positions = std::collections::HashMap::new();
     for record in records {
         let product_id = record.product_id;
 
-        let index = match state
-            .rows
-            .iter()
-            .position(|row| row.product.id == product_id)
-        {
-            Some(index) => index,
-            None => {
-                state.rows.push(StockRow {
-                    product: ProductLite {
-                        id: record.product_id,
-                        name: record.product_name.clone(),
-                        brand: record.brand_name.clone(),
-                        unit: record.unit_name.clone(),
-                        reorder: record.reorder_level,
-                    },
-                    ..Default::default()
-                });
+        let index = *positions.entry(product_id).or_insert_with(|| {
+            state.rows.push(StockRow {
+                product: ProductLite {
+                    id: record.product_id,
+                    name: record.product_name.clone(),
+                    brand: record.brand_name.clone(),
+                    unit: record.unit_name.clone(),
+                    reorder: record.reorder_level,
+                },
+                ..Default::default()
+            });
 
-                state.rows.len() - 1
-            }
-        };
-
+            state.rows.len() - 1
+        });
         let row = &mut state.rows[index];
 
         if record.batch_id.is_some() {
@@ -423,8 +426,8 @@ fn draw_header(ui: &mut Ui, app: &AsterApp, state: &mut State) {
     );
 }
 
-fn draw_alert(ui: &mut Ui, state: &mut State, today: i64) {
-    let (batches, value) = expired_exposure(&state.rows, today);
+fn draw_alert(ui: &mut Ui, state: &mut State) {
+    let (batches, value) = state.summary.expired;
     if batches == 0 {
         return;
     }
@@ -459,25 +462,18 @@ fn draw_alert(ui: &mut Ui, state: &mut State, today: i64) {
     ui.add_space(12.0);
 }
 
-fn draw_metrics(ui: &mut Ui, state: &mut State, today: i64) {
+fn draw_metrics(ui: &mut Ui, state: &mut State) {
     let total_products = state.rows.len();
-    let in_stock = state.rows.iter().filter(|r| r.total_qty() > 0.0).count();
-    let total_qty: f64 = state.rows.iter().map(|r| r.qty).sum();
-    let total_value: i64 = state.rows.iter().map(|r| r.stock_value).sum();
-    let low = state.rows.iter().filter(|r| r.is_low()).count();
-    let out = state.rows.iter().filter(|r| r.total_qty() <= 0.0).count();
-    let (expired_batches, expired_value) = expired_exposure(&state.rows, today);
-    let expiring_batches: usize = state
-        .rows
-        .iter()
-        .flat_map(|r| r.batches.iter())
-        .filter(|b| {
-            b.has_stock()
-                && b.days_left(today)
-                    .is_some_and(|d| (0..=EXPIRY_WINDOW_DAYS).contains(&d))
-        })
-        .count();
-
+    let StockSummary {
+        in_stock,
+        total_qty,
+        total_value,
+        low,
+        out,
+        expired: (expired_batches, expired_value),
+        expiring_batches,
+        ..
+    } = state.summary;
     ui.columns(4, |cols| {
         metric(
             &mut cols[0],
@@ -535,6 +531,105 @@ fn draw_metrics(ui: &mut Ui, state: &mut State, today: i64) {
     });
 }
 
+// Recompute only when the catalogue changes or the calendar rolls over.
+#[derive(Clone, Default)]
+struct StockSummary {
+    day: Option<i64>,
+    in_stock: usize,
+    total_qty: f64,
+    total_value: i64,
+    low: usize,
+    out: usize,
+    expired: (usize, i64),
+    expiring_batches: usize,
+    counts: [usize; 5],
+    matches: [usize; 6],
+    top: Vec<(i64, String, i64)>,
+    value: [i64; 7],
+    units: [f64; 7],
+    batches: [usize; 7],
+}
+impl StockSummary {
+    fn build(state: &State, today: i64) -> Self {
+        let total_products = state.rows.len();
+        let in_stock = state.rows.iter().filter(|r| r.total_qty() > 0.0).count();
+        let total_qty: f64 = state.rows.iter().map(|r| r.qty).sum();
+        let total_value: i64 = state.rows.iter().map(|r| r.stock_value).sum();
+        let low = state.rows.iter().filter(|r| r.is_low()).count();
+        let out = state.rows.iter().filter(|r| r.total_qty() <= 0.0).count();
+        let (expired_batches, expired_value) = expired_exposure(&state.rows, today);
+        let expiring_batches: usize = state
+            .rows
+            .iter()
+            .flat_map(|r| r.batches.iter())
+            .filter(|b| {
+                b.has_stock()
+                    && b.days_left(today)
+                        .is_some_and(|d| (0..=EXPIRY_WINDOW_DAYS).contains(&d))
+            })
+            .count();
+
+        let mut counts = [0_usize; 5];
+        for row in &state.rows {
+            let idx = match row.health(today) {
+                Health::Healthy => 0,
+                Health::Low => 1,
+                Health::Expiring => 2,
+                Health::Expired => 3,
+                Health::OutOfStock => 4,
+            };
+            counts[idx] += 1;
+        }
+
+        let mut rows: Vec<(i64, String, i64)> = state
+            .rows
+            .iter()
+            .filter(|r| r.stock_value > 0)
+            .map(|r| (r.product.id, r.product.name.clone(), r.stock_value))
+            .collect();
+        rows.sort_by(|a, b| b.2.cmp(&a.2));
+        rows.truncate(6);
+
+        let mut value = [0_i64; 7];
+        let mut units = [0.0_f64; 7];
+        let mut batches = [0_usize; 7];
+        for batch in state.rows.iter().flat_map(|r| r.batches.iter()) {
+            if !batch.has_stock() {
+                continue;
+            }
+            let idx = expiry_bucket(batch.days_left(today));
+            value[idx] += batch.value();
+            units[idx] += batch.qty + batch.free_qty;
+            batches[idx] += 1;
+        }
+
+        let matches = [
+            total_products,
+            counts[0],
+            low,
+            state.rows.iter().filter(|r| r.has_expiring(today)).count(),
+            state.rows.iter().filter(|r| r.has_expired(today)).count(),
+            out,
+        ];
+        Self {
+            day: Some(today),
+            in_stock,
+            total_qty,
+            total_value,
+            low,
+            out,
+            expired: (expired_batches, expired_value),
+            expiring_batches,
+            counts,
+            matches,
+            top: rows,
+            value,
+            units,
+            batches,
+        }
+    }
+}
+
 fn expired_exposure(rows: &[StockRow], today: i64) -> (usize, i64) {
     let mut count = 0;
     let mut value = 0;
@@ -554,7 +649,7 @@ struct Seg {
     filter: StockFilter,
 }
 
-fn health_card(ui: &mut Ui, state: &mut State, today: i64) {
+fn health_card(ui: &mut Ui, state: &mut State) {
     card(ui, |ui| {
         ui.set_min_height(250.0);
         section_title(
@@ -564,18 +659,7 @@ fn health_card(ui: &mut Ui, state: &mut State, today: i64) {
         );
         ui.add_space(12.0);
 
-        let mut counts = [0_usize; 5];
-        for row in &state.rows {
-            let idx = match row.health(today) {
-                Health::Healthy => 0,
-                Health::Low => 1,
-                Health::Expiring => 2,
-                Health::Expired => 3,
-                Health::OutOfStock => 4,
-            };
-            counts[idx] += 1;
-        }
-
+        let counts = state.summary.counts;
         let segs = [
             Seg {
                 label: "Healthy",
@@ -656,15 +740,7 @@ fn top_value_card(ui: &mut Ui, state: &mut State) {
         );
         ui.add_space(12.0);
 
-        let mut rows: Vec<(i64, String, i64)> = state
-            .rows
-            .iter()
-            .filter(|r| r.stock_value > 0)
-            .map(|r| (r.product.id, r.product.name.clone(), r.stock_value))
-            .collect();
-        rows.sort_by(|a, b| b.2.cmp(&a.2));
-        rows.truncate(6);
-
+        let rows = &state.summary.top;
         if rows.is_empty() {
             ui.add_space(40.0);
             crate::widgets::empty_state(
@@ -676,9 +752,9 @@ fn top_value_card(ui: &mut Ui, state: &mut State) {
         }
 
         let max = rows.iter().map(|r| r.2).max().unwrap_or(1).max(1);
-        let total: i64 = state.rows.iter().map(|r| r.stock_value).sum();
+        let total = state.summary.total_value;
 
-        for (id, name, value) in &rows {
+        for (id, name, value) in rows {
             let selected = state.selected == Some(*id);
             ui.horizontal(|ui| {
                 let text = RichText::new(truncate(name, 26))
@@ -723,7 +799,7 @@ fn top_value_card(ui: &mut Ui, state: &mut State) {
     });
 }
 
-fn expiry_card(ui: &mut Ui, state: &State, today: i64) {
+fn expiry_card(ui: &mut Ui, state: &State) {
     card(ui, |ui| {
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
@@ -755,19 +831,12 @@ fn expiry_card(ui: &mut Ui, state: &State, today: i64) {
             c::OUTLINE,
         ];
 
-        let mut value = [0_i64; 7];
-        let mut units = [0.0_f64; 7];
-        let mut batches = [0_usize; 7];
-        for batch in state.rows.iter().flat_map(|r| r.batches.iter()) {
-            if !batch.has_stock() {
-                continue;
-            }
-            let idx = expiry_bucket(batch.days_left(today));
-            value[idx] += batch.value();
-            units[idx] += batch.qty + batch.free_qty;
-            batches[idx] += 1;
-        }
-
+        let StockSummary {
+            value,
+            units,
+            batches,
+            ..
+        } = state.summary;
         if batches.iter().sum::<usize>() == 0 {
             ui.add_space(30.0);
             crate::widgets::empty_state(
@@ -1028,11 +1097,7 @@ fn draw_register(ui: &mut Ui, state: &mut State, today: i64, table_h: f32) {
                 ("Expired", StockFilter::Expired),
                 ("Out of stock", StockFilter::OutOfStock),
             ] {
-                let n = state
-                    .rows
-                    .iter()
-                    .filter(|r| row_matches(r, filter, today))
-                    .count();
+                let n = state.summary.matches[filter as usize];
                 let kind = Kind::Chip(state.filter == filter);
                 if action(ui, &format!("{label}  {n}"), None, kind).clicked() {
                     state.filter = filter;
@@ -1043,24 +1108,28 @@ fn draw_register(ui: &mut Ui, state: &mut State, today: i64, table_h: f32) {
         ui.add_space(14.0);
 
         // Visible rows
-        let mut view: Vec<&StockRow> = state
-            .rows
-            .iter()
-            .filter(|r| row_matches(r, state.filter, today))
-            .collect();
-        match state.sort {
-            SortBy::Name => view.sort_by_key(|r| r.product.name.to_lowercase()),
-            SortBy::Value => view.sort_by(|a, b| b.stock_value.cmp(&a.stock_value)),
-            SortBy::QtyLow => view.sort_by(|a, b| {
-                a.total_qty()
-                    .partial_cmp(&b.total_qty())
-                    .unwrap_or(std::cmp::Ordering::Equal)
-            }),
-            SortBy::Expiry => {
-                view.sort_by_key(|r| r.next_expiry(today).map_or(i64::MAX, |(_, d)| d))
+        if state.order != Some((state.filter, state.sort)) {
+            let rows = &state.rows;
+            let view = &mut state.visible;
+            view.clear();
+            view.extend((0..rows.len()).filter(|&i| row_matches(&rows[i], state.filter, today)));
+            match state.sort {
+                SortBy::Name => view.sort_by_cached_key(|&i| rows[i].product.name.to_lowercase()),
+                SortBy::Value => view.sort_by_key(|&i| std::cmp::Reverse(rows[i].stock_value)),
+                SortBy::QtyLow => view.sort_by(|&a, &b| {
+                    rows[a]
+                        .total_qty()
+                        .partial_cmp(&rows[b].total_qty())
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                }),
+                SortBy::Expiry => view.sort_by_cached_key(|&i| {
+                    rows[i].next_expiry(today).map_or(i64::MAX, |(_, d)| d)
+                }),
             }
+            state.visible_value = view.iter().map(|&i| rows[i].stock_value).sum();
+            state.order = Some((state.filter, state.sort));
         }
-
+        let view = &state.visible;
         if view.is_empty() {
             crate::widgets::empty_state(
                 ui,
@@ -1124,15 +1193,16 @@ fn draw_register(ui: &mut Ui, state: &mut State, today: i64, table_h: f32) {
             })
             .show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
+                ui.spacing_mut().item_spacing.y = 0.;
+                let row_height = STOCK_CELL_HEIGHT + 12.;
                 ScrollArea::vertical()
                     .id_salt("stock_table_rows")
                     .min_scrolled_height(table_h)
                     .max_height(table_h)
                     .auto_shrink([false, true])
-                    .show(ui, |ui| {
-                        ui.spacing_mut().item_spacing.y = 0.0;
-
-                        for (idx, row) in view.iter().enumerate() {
+                    .show_rows(ui, row_height, view.len(), |ui, range| {
+                        for idx in range {
+                            let row = &state.rows[view[idx]];
                             let selected = state.selected == Some(row.product.id);
                             let bg = if selected {
                                 c::PRIMARY_CONTAINER
@@ -1142,7 +1212,6 @@ fn draw_register(ui: &mut Ui, state: &mut State, today: i64, table_h: f32) {
                                 c::SURFACE_LOW
                             };
 
-                            let row_height = crate::theme::density(ui.ctx()).row_height();
                             let area = Rect::from_min_size(
                                 ui.cursor().min,
                                 Vec2::new(ui.available_width(), row_height),
@@ -1194,7 +1263,7 @@ fn draw_register(ui: &mut Ui, state: &mut State, today: i64, table_h: f32) {
                     });
             });
 
-        let shown_value: i64 = view.iter().map(|r| r.stock_value).sum();
+        let shown_value = state.visible_value;
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             ui.label(
@@ -1226,11 +1295,12 @@ fn draw_register(ui: &mut Ui, state: &mut State, today: i64, table_h: f32) {
     });
 }
 
+const STOCK_CELL_HEIGHT: f32 = 58.;
 fn stock_row(ui: &mut Ui, row: &StockRow, today: i64, w: &[f32; 6]) {
     let health = row.health(today);
     let (fg, bg) = health.colors();
 
-    cell(ui, w[0], 58.0, Align::Min, |ui| {
+    cell(ui, w[0], STOCK_CELL_HEIGHT, Align::Min, |ui| {
         ui.add(
             egui::Label::new(
                 RichText::new(&row.product.name)
@@ -1253,11 +1323,11 @@ fn stock_row(ui: &mut Ui, row: &StockRow, today: i64, w: &[f32; 6]) {
         );
     });
 
-    cell(ui, w[1], 58.0, Align::Min, |ui| {
+    cell(ui, w[1], STOCK_CELL_HEIGHT, Align::Min, |ui| {
         badge(ui, health.label(), fg, bg);
     });
 
-    cell(ui, w[2], 58.0, Align::Max, |ui| {
+    cell(ui, w[2], STOCK_CELL_HEIGHT, Align::Max, |ui| {
         ui.label(
             RichText::new(format!("{} {}", format_qty(row.qty), row.product.unit))
                 .font(crate::theme::body(14.0))
@@ -1277,7 +1347,7 @@ fn stock_row(ui: &mut Ui, row: &StockRow, today: i64, w: &[f32; 6]) {
         }
     });
 
-    cell(ui, w[3], 58.0, Align::Max, |ui| {
+    cell(ui, w[3], STOCK_CELL_HEIGHT, Align::Max, |ui| {
         ui.label(
             RichText::new(row.batches.len().to_string())
                 .font(crate::theme::body(14.0))
@@ -1285,7 +1355,7 @@ fn stock_row(ui: &mut Ui, row: &StockRow, today: i64, w: &[f32; 6]) {
         );
     });
 
-    cell(ui, w[4], 58.0, Align::Max, |ui| {
+    cell(ui, w[4], STOCK_CELL_HEIGHT, Align::Max, |ui| {
         match row.next_expiry(today) {
             Some((date, days)) => {
                 let (color, _) = expiry_tone(days);
@@ -1311,7 +1381,7 @@ fn stock_row(ui: &mut Ui, row: &StockRow, today: i64, w: &[f32; 6]) {
         }
     });
 
-    cell(ui, w[5], 58.0, Align::Max, |ui| {
+    cell(ui, w[5], STOCK_CELL_HEIGHT, Align::Max, |ui| {
         ui.label(
             RichText::new(format_paise(row.stock_value))
                 .font(crate::theme::mono(14.0))

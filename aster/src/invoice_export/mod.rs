@@ -143,18 +143,39 @@ pub(crate) fn invoice_file_paths(
     year: i32,
     invoice_no: &str,
 ) -> Result<(PathBuf, PathBuf), String> {
-    let root = std::env::current_exe()
-        .map_err(|error| format!("Locate ASTER executable: {error}"))?
-        .parent()
-        .ok_or_else(|| "ASTER executable folder could not be determined.".to_owned())?
-        .to_path_buf();
+    let root = crate::storage::documents()?;
+    Ok(paths_in(&root, year, invoice_no))
+}
+
+pub(crate) fn invoice_view_paths(
+    year: i32,
+    invoice_no: &str,
+) -> Result<(PathBuf, PathBuf), String> {
+    let current = invoice_file_paths(year, invoice_no)?;
+    // Read older exports beside this executable without moving or replacing them.
+    if !crate::storage::test_shop() && !current.0.try_exists().map_err(|e| e.to_string())? {
+        if let Some(parent) = std::env::current_exe()
+            .ok()
+            .as_deref()
+            .and_then(Path::parent)
+        {
+            let legacy = paths_in(parent, year, invoice_no);
+            if legacy.0.is_file() {
+                return Ok(legacy);
+            }
+        }
+    }
+    Ok(current)
+}
+
+fn paths_in(root: &Path, year: i32, invoice_no: &str) -> (PathBuf, PathBuf) {
     let year_folder = format!("{year}-{:02}", (year + 1) % 100);
     let filename = safe_invoice_filename(invoice_no);
     let base = root.join(year_folder).join("invoices");
-    Ok((
+    (
         base.join("Pdf").join(format!("{filename}.pdf")),
         base.join("xlsx").join(format!("{filename}.xlsx")),
-    ))
+    )
 }
 
 pub(crate) fn open_invoice_file(path: &Path) -> Result<(), String> {
@@ -180,12 +201,6 @@ pub(crate) fn open_invoice_file(path: &Path) -> Result<(), String> {
 }
 
 fn export_posted_invoice(request: InvoiceExportRequest) -> Result<String, String> {
-    let exe_dir = std::env::current_exe()
-        .map_err(|error| format!("Locate ASTER executable: {error}"))?
-        .parent()
-        .ok_or_else(|| "ASTER executable folder could not be determined.".to_owned())?
-        .to_path_buf();
-    let template = resolve_invoice_template(&exe_dir)?;
     let (pdf_output, xlsx_output) = invoice_file_paths(request.year, &request.invoice.invoice_no)?;
     let invoice_dir = xlsx_output
         .parent()
@@ -209,7 +224,12 @@ fn export_posted_invoice(request: InvoiceExportRequest) -> Result<String, String
         }
     }
 
-    create_cgst_sgst_xlsx(request.invoice, &template, &staged_xlsx)?;
+    let template = prepare_templates(&staging)?;
+    let result = create_cgst_sgst_xlsx(request.invoice, &template, &staged_xlsx);
+    for name in ["cgst_sgst_template.xlsx", "igst_invoice_final.xlsx"] {
+        let _ = std::fs::remove_file(staging.join(name));
+    }
+    result?;
     if !staged_pdf.is_file() || !staged_xlsx.is_file() {
         return Err("The invoice exporter did not create both Excel and PDF files.".to_owned());
     }
@@ -226,27 +246,21 @@ fn export_posted_invoice(request: InvoiceExportRequest) -> Result<String, String
     Ok(format!("PDF ready for invoice {filename}."))
 }
 
-fn resolve_invoice_template(exe_dir: &Path) -> Result<PathBuf, String> {
-    let mut candidates = vec![exe_dir.join("invoice_templates")];
-    if let Some(parent) = exe_dir.parent() {
-        candidates.push(parent.join("invoice_templates"));
-        if let Some(project_root) = parent.parent() {
-            candidates.push(project_root.join("invoice_templates"));
-        }
+fn prepare_templates(staging: &Path) -> Result<PathBuf, String> {
+    for (name, data) in [
+        (
+            "cgst_sgst_template.xlsx",
+            include_bytes!("../../invoice_templates/cgst_sgst_template.xlsx").as_slice(),
+        ),
+        (
+            "igst_invoice_final.xlsx",
+            include_bytes!("../../invoice_templates/igst_invoice_final.xlsx").as_slice(),
+        ),
+    ] {
+        std::fs::write(staging.join(name), data)
+            .map_err(|e| format!("Prepare invoice template: {e}"))?;
     }
-    candidates.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("invoice_templates"));
-    if let Ok(current) = std::env::current_dir() {
-        candidates.push(current.join("invoice_templates"));
-    }
-    candidates.dedup();
-    for directory in candidates {
-        let cgst = directory.join("cgst_sgst_template.xlsx");
-        let igst = directory.join("igst_invoice_final.xlsx");
-        if cgst.is_file() && igst.is_file() {
-            return Ok(cgst);
-        }
-    }
-    Err("Invoice templates were not found. Place cgst_sgst_template.xlsx and igst_invoice_final.xlsx in the invoice_templates folder beside Aster.exe (or the project folder while developing).".to_owned())
+    Ok(staging.join("cgst_sgst_template.xlsx"))
 }
 
 fn safe_invoice_filename(invoice_no: &str) -> String {
@@ -315,4 +329,23 @@ fn recovery_keeps_existing_documents() {
     assert_eq!(fs::read(&book).unwrap(), b"original");
     assert_eq!(fs::read(&pdf).unwrap(), b"preview");
     fs::remove_dir_all(base).unwrap();
+}
+
+#[test]
+fn standalone_templates_and_paths() {
+    let dir = std::env::temp_dir().join(format!("aster-templates-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let local = prepare_templates(&dir).unwrap();
+    for path in [local, dir.join("igst_invoice_final.xlsx")] {
+        assert!(
+            xlsx_template::read_invoice_sheet(&path)
+                .unwrap()
+                .contains("worksheet")
+        );
+        std::fs::remove_file(path).unwrap();
+    }
+    let (pdf, book) = paths_in(&dir, 2026, "A/123");
+    assert_eq!(pdf, dir.join("2026-27/invoices/Pdf/A_123.pdf"));
+    assert_eq!(book, dir.join("2026-27/invoices/xlsx/A_123.xlsx"));
+    std::fs::remove_dir(dir).unwrap();
 }

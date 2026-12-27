@@ -1286,6 +1286,7 @@ pub(crate) mod tests {
             display_name: String::new(),
             profile_email: String::new(),
             profile_message: String::new(),
+            updater: Default::default(),
             invoice_export: Default::default(),
             pdf_viewer: Default::default(),
             document_viewer: Default::default(),

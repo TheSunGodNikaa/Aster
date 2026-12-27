@@ -84,7 +84,7 @@ pub(crate) fn show(ui: &mut Ui, app: &mut AsterApp) {
     let id = egui::Id::unique(("books", app.selected_year, &app.current_user));
     let mut s = ui
         .ctx()
-        .data_mut(|d| d.get_temp::<State>(id).unwrap_or_default());
+        .data_mut(|d| d.remove_temp::<State>(id).unwrap_or_default());
     let frame = ui.ctx().cumulative_frame_nr();
     if s.working != app.date_text || s.day.is_empty() {
         let Some(day) = date::parse_dmy_or_iso(&app.date_text) else {

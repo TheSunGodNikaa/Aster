@@ -276,6 +276,7 @@ struct ReportState {
     search: String,
     columns: Vec<Column>,
     rows: Vec<ReportRow>,
+    table: Option<TableCache>,
     metrics: Vec<Metric>,
     breakdown: Option<Breakdown>,
     footnote: String,
@@ -323,7 +324,7 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
         let id = Id::unique("aster_reports_workspace_v2");
         let mut state = ui
             .ctx()
-            .data_mut(|data| data.get_temp::<ReportState>(id).unwrap_or_default());
+            .data_mut(|data| data.remove_temp::<ReportState>(id).unwrap_or_default());
 
         if state.year != app.selected_year {
             let kind = state.kind;
@@ -1311,7 +1312,16 @@ fn draw_table(ui: &mut egui::Ui, state: &mut ReportState) {
             });
         });
 
-        let rows = visible_rows(state);
+        if state
+            .table
+            .as_ref()
+            .is_none_or(|t| t.search != state.search || t.sort != (state.sort_col, state.sort_desc))
+        {
+            state.table = Some(TableCache::build(state));
+        }
+        let table = state.table.as_ref().unwrap();
+        let rows = &table.indices;
+        let totals = &table.totals;
         let total_rows = rows.len();
         let page_size = state.page_size.max(1);
         let pages = total_rows.div_ceil(page_size).max(1);
@@ -1338,30 +1348,6 @@ fn draw_table(ui: &mut egui::Ui, state: &mut ReportState) {
             return;
         }
 
-        // totals over every filtered row
-        let totals: Vec<String> = state
-            .columns
-            .iter()
-            .enumerate()
-            .map(|(index, column)| {
-                if index == 0 {
-                    return "TOTAL".to_owned();
-                }
-                if !column.kind.summable() {
-                    return String::new();
-                }
-                let sum: f64 = rows
-                    .iter()
-                    .map(|row| row.cells[index].num.unwrap_or(0.0))
-                    .sum();
-                match column.kind {
-                    ColKind::Money => format_paise(sum as i64),
-                    ColKind::Qty => format!("{:.3}", sum / 1000.0),
-                    _ => (sum as i64).to_string(),
-                }
-            })
-            .collect();
-
         // column widths fit the content, then share any spare room
         let measure = |text: &str, size: f32| {
             ui.painter()
@@ -1379,7 +1365,8 @@ fn draw_table(ui: &mut egui::Ui, state: &mut ReportState) {
                     .min_width()
                     .max(measure(&column.title.to_uppercase(), 11.0) + 14.0)
                     .max(measure(&totals[i], 13.5));
-                for row in &rows[start..end] {
+                for &idx in &rows[start..end] {
+                    let row = &state.rows[idx];
                     if let Some(cell) = row.cells.get(i) {
                         w = w.max(measure(&cell.text, 13.0) + 18.0);
                     }
@@ -1469,7 +1456,8 @@ fn draw_table(ui: &mut egui::Ui, state: &mut ReportState) {
 
                 // current page
                 let row_height = crate::theme::density(ui.ctx()).table_row_height();
-                for (n, row) in rows[start..end].iter().enumerate() {
+                for (n, &idx) in rows[start..end].iter().enumerate() {
+                    let row = &state.rows[idx];
                     let (line, _) =
                         ui.allocate_exact_size(Vec2::new(table_w, row_height), Sense::hover());
                     if !ui.is_rect_visible(line) {
@@ -1647,13 +1635,61 @@ fn measure_width(ui: &egui::Ui, text: &str) -> f32 {
 
 // ───────────────────────────── row filtering / sorting ─────────────────────────────
 
+#[derive(Clone)]
+struct TableCache {
+    search: String,
+    sort: (Option<usize>, bool),
+    indices: Vec<usize>,
+    totals: Vec<String>,
+}
+impl TableCache {
+    fn build(state: &ReportState) -> Self {
+        let rows = visible_indices(state);
+        // totals over every filtered row
+        let totals: Vec<String> = state
+            .columns
+            .iter()
+            .enumerate()
+            .map(|(index, column)| {
+                if index == 0 {
+                    return "TOTAL".to_owned();
+                }
+                if !column.kind.summable() {
+                    return String::new();
+                }
+                let sum: f64 = rows
+                    .iter()
+                    .map(|&i| state.rows[i].cells[index].num.unwrap_or(0.0))
+                    .sum();
+                match column.kind {
+                    ColKind::Money => format_paise(sum as i64),
+                    ColKind::Qty => format!("{:.3}", sum / 1000.0),
+                    _ => (sum as i64).to_string(),
+                }
+            })
+            .collect();
+
+        Self {
+            search: state.search.clone(),
+            sort: (state.sort_col, state.sort_desc),
+            indices: rows,
+            totals,
+        }
+    }
+}
 fn visible_rows(state: &ReportState) -> Vec<&ReportRow> {
+    visible_indices(state)
+        .into_iter()
+        .map(|i| &state.rows[i])
+        .collect()
+}
+
+fn visible_indices(state: &ReportState) -> Vec<usize> {
     let search = state.search.trim().to_lowercase();
 
-    let mut rows: Vec<&ReportRow> = state
-        .rows
-        .iter()
-        .filter(|row| {
+    let mut rows: Vec<usize> = (0..state.rows.len())
+        .filter(|&i| {
+            let row = &state.rows[i];
             search.is_empty()
                 || row
                     .cells
@@ -1663,7 +1699,8 @@ fn visible_rows(state: &ReportState) -> Vec<&ReportRow> {
         .collect();
 
     if let Some(column) = state.sort_col {
-        rows.sort_by(|a, b| {
+        rows.sort_by(|&i, &j| {
+            let (a, b) = (&state.rows[i], &state.rows[j]);
             let (Some(x), Some(y)) = (a.cells.get(column), b.cells.get(column)) else {
                 return Ordering::Equal;
             };
@@ -1730,8 +1767,8 @@ fn export_csv(state: &ReportState) -> Result<String, String> {
         ));
     }
 
-    let dir = std::path::Path::new("exports");
-    std::fs::create_dir_all(dir)
+    let dir = crate::storage::documents()?.join("exports");
+    std::fs::create_dir_all(&dir)
         .map_err(|e| format!("Export failed: could not create the exports folder ({e})."))?;
     let path = dir.join(format!(
         "{}_{}_to_{}.csv",
@@ -1748,6 +1785,7 @@ fn export_csv(state: &ReportState) -> Result<String, String> {
 // ───────────────────────────── loading ─────────────────────────────
 
 fn load_report(app: &AsterApp, state: &mut ReportState) {
+    state.table = None;
     state.generation += 1;
     state.error = None;
     state.notice.clear();

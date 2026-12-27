@@ -74,8 +74,10 @@ impl Row {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 struct Cache {
+    order: Option<(Status, Option<i64>, SortKey, bool)>,
+    visible: Vec<usize>,
     year: i32,
     search: String,
     rows: Vec<Row>,
@@ -325,6 +327,8 @@ fn set_flag(ui: &egui::Ui, id: Id, value: bool) {
 
 fn load(app: &AsterApp, year: i32, search: &str) -> Cache {
     let mut cache = Cache {
+        order: None,
+        visible: Vec::new(),
         year,
         search: search.to_owned(),
         rows: Vec::new(),
@@ -456,7 +460,7 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
             .data(|d| d.get_temp::<ProductForm>(form_id))
             .filter(|f| f.year == year)
             .unwrap_or_else(|| ProductForm::new(year));
-        let mut cache: Option<Cache> = ctx.data(|d| d.get_temp(cache_id));
+        let mut cache: Option<Cache> = ctx.data_mut(|d| d.remove_temp(cache_id));
         if view.reload || cache.as_ref().map_or(true, |c| c.year != year) {
             cache = Some(load(app, year, &view.search));
             view.reload = false;
@@ -577,35 +581,58 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
         }
 
         // ---- filtered + sorted rows
-        let mut shown: Vec<&Row> = cache
-            .rows
-            .iter()
-            .filter(|r| match view.status {
-                Status::All => true,
-                Status::Active => r.active,
-                Status::Inactive => !r.active,
-            })
-            .filter(|r| {
-                view.manufacturer_filter
-                    .map_or(true, |id| r.manufacturer_id == Some(id))
-            })
-            .collect();
-        shown.sort_by(|a, b| {
-            let order = match view.sort {
-                SortKey::Name => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
-                SortKey::Manufacturer => a
-                    .manufacturer
-                    .to_lowercase()
-                    .cmp(&b.manufacturer.to_lowercase()),
-                SortKey::Gst => a.gst_num.total_cmp(&b.gst_num),
-                SortKey::Reorder => a.reorder_num.total_cmp(&b.reorder_num),
-            };
-            if view.descending {
-                order.reverse()
-            } else {
-                order
+        let order = (
+            view.status,
+            view.manufacturer_filter,
+            view.sort,
+            view.descending,
+        );
+        if cache.order != Some(order) {
+            let rows = &cache.rows;
+            let indices = &mut cache.visible;
+            indices.clear();
+            indices.extend((0..rows.len()).filter(|&i| {
+                let row = &rows[i];
+                let active = match view.status {
+                    Status::All => true,
+                    Status::Active => row.active,
+                    Status::Inactive => !row.active,
+                };
+                active
+                    && view
+                        .manufacturer_filter
+                        .is_none_or(|id| row.manufacturer_id == Some(id))
+            }));
+            match view.sort {
+                SortKey::Manufacturer | SortKey::Name => {
+                    let key = |&i: &usize| {
+                        if view.sort == SortKey::Name {
+                            rows[i].name.to_lowercase()
+                        } else {
+                            rows[i].manufacturer.to_lowercase()
+                        }
+                    };
+                    if view.descending {
+                        indices.sort_by_cached_key(|i| std::cmp::Reverse(key(i)));
+                    } else {
+                        indices.sort_by_cached_key(key);
+                    }
+                }
+                SortKey::Gst | SortKey::Reorder => indices.sort_by(|&a, &b| {
+                    let value = |r: &Row| {
+                        if view.sort == SortKey::Gst {
+                            r.gst_num
+                        } else {
+                            r.reorder_num
+                        }
+                    };
+                    let cmp = value(&rows[a]).total_cmp(&value(&rows[b]));
+                    if view.descending { cmp.reverse() } else { cmp }
+                }),
             }
-        });
+            cache.order = Some(order);
+        }
+        let shown = &cache.visible;
 
         // ---- table + drawer
         let total_w = ui.available_width();
@@ -620,7 +647,7 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
             table(
-                ui, app, year, &mut view, &mut form, &cache, &shown, table_w, avail_h,
+                ui, app, year, &mut view, &mut form, &cache, shown, table_w, avail_h,
             );
             if drawer_t > 0.01 {
                 ui.add_space(gap);
@@ -830,7 +857,7 @@ fn table(
     view: &mut View,
     form: &mut ProductForm,
     cache: &Cache,
-    shown: &[&Row],
+    shown: &[usize],
     width: f32,
     height: f32,
 ) {
@@ -993,7 +1020,7 @@ fn table(
             |ui, range| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 for index in range {
-                    let row = shown[index];
+                    let row = &cache.rows[shown[index]];
                     let (rect, response) = ui.allocate_exact_size(
                         Vec2::new(
                             ui.available_width(),

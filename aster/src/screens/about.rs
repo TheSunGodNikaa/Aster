@@ -4,7 +4,7 @@ use crate::{
     widgets,
 };
 use eframe::egui::{self, Align, Id, Layout, RichText, Ui};
-use egui_lucide::Lucide;
+
 use std::{
     io::{Cursor, Read},
     sync::{Arc, OnceLock},
@@ -209,52 +209,79 @@ fn licences(ui: &mut Ui, s: &mut About) {
     });
 }
 
-pub(super) fn show(ctx: &egui::Context, app: &AsterApp) {
+pub(super) fn show(ctx: &egui::Context, app: &mut AsterApp) {
     let Some(mut state) = ctx.data_mut(|d| d.remove_temp::<About>(id())) else {
         return;
     };
     let screen = ctx.content_rect();
     let mut close = false;
-    let modal=egui::Modal::new(id()).frame(widgets::dialog_frame(ctx,1.)).show(ctx,|ui|{
- ui.set_width((screen.width()-80.).clamp(310.,520.));
- theme::page_fade_in(ui,"about_window",|ui|{
-    ui.horizontal(|ui|{
-        if let Some(logo)=&app.logo{
-            ui.add(egui::Image::new(logo).fit_to_exact_size(egui::Vec2::splat(58.)).corner_radius(12));
-        }
-        ui.vertical(|ui|{
-            ui.label(RichText::new("ASTER Billing").font(theme::heading(24.)));
-            theme::muted_ui(ui,"Medical wholesale billing and inventory");
+    let modal = egui::Modal::new(id())
+        .frame(widgets::dialog_frame(ctx, 1.))
+        .show(ctx, |ui| {
+            ui.set_width((screen.width() - 80.).clamp(310., 520.));
+            theme::page_fade_in(ui, "about_window", |ui| {
+                ui.horizontal(|ui| {
+                    if let Some(logo) = &app.logo {
+                        ui.add(
+                            egui::Image::new(logo)
+                                .fit_to_exact_size(egui::Vec2::splat(58.))
+                                .corner_radius(12),
+                        );
+                    }
+                    ui.vertical(|ui| {
+                        ui.label(RichText::new("ASTER Billing").font(theme::heading(24.)));
+                        theme::muted_ui(ui, "Medical wholesale billing and inventory");
+                    });
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        widgets::pill(ui, &format!("v{VERSION}"), c::PRIMARY, c::PRIMARY_CONTAINER);
+                    });
+                });
+                ui.add_space(16.);
+                widgets::segmented_value(
+                    ui,
+                    &mut state.tab,
+                    &[
+                        (Tab::Overview, "Overview"),
+                        (Tab::Licences, "Licences"),
+                        (Tab::Updates, "Updates"),
+                    ],
+                    (ui.available_width() - 6.) / 3.,
+                    c::SURFACE_CONTAINER_LOW,
+                    "about_tabs",
+                );
+                ui.add_space(12.);
+                let height = (screen.height() - 265.).clamp(175., 300.);
+                egui::ScrollArea::vertical()
+                    .id_salt(("about_body", state.tab as usize))
+                    .max_height(height)
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        ui.spacing_mut().item_spacing.y = 7.;
+                        match state.tab {
+                            Tab::Overview => theme::page_fade_in(ui, "about_details", |ui| {
+                                overview(ui, &mut state)
+                            }),
+                            Tab::Licences => theme::page_fade_in(ui, "about_licences", |ui| {
+                                licences(ui, &mut state)
+                            }),
+                            Tab::Updates => theme::page_fade_in(ui, "about_updates", |ui| {
+                                app.updater.ui(ui, app.invoice_export.has_pending());
+                            }),
+                        }
+                    });
+                ui.separator();
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    close = widgets::button_primary(ui, "Close").clicked();
+                    if state.tab == Tab::Overview && ui.link("Check for updates").clicked() {
+                        app.updater.check();
+                        state.tab = Tab::Updates;
+                    }
+                });
+            });
         });
-        ui.with_layout(Layout::right_to_left(Align::Center),|ui|{
-            widgets::pill(ui,&format!("v{VERSION}"),c::PRIMARY,c::PRIMARY_CONTAINER);
-        });
-    });
-    ui.add_space(16.);
-    widgets::segmented_value(ui,&mut state.tab,&[(Tab::Overview,"Overview"),(Tab::Licences,"Licences"),(Tab::Updates,"Updates")],(ui.available_width()-6.)/3.,c::SURFACE_CONTAINER_LOW,"about_tabs");
-    ui.add_space(12.);
-    let height=(screen.height()-265.).clamp(175.,300.);
-    egui::ScrollArea::vertical().id_salt(("about_body",state.tab as usize)).max_height(height).auto_shrink([false,false]).show(ui,|ui|{
-       ui.spacing_mut().item_spacing.y=7.;
-       match state.tab{
-        Tab::Overview=>theme::page_fade_in(ui,"about_details",|ui|overview(ui,&mut state)),
-        Tab::Licences=>theme::page_fade_in(ui,"about_licences",|ui|licences(ui,&mut state)),
-        Tab::Updates=>theme::page_fade_in(ui,"about_updates",|ui|{
-            ui.add_space(12.);
-            ui.add(Lucide::CloudOff.size(28.).color(c::PRIMARY).image());
-            ui.label(RichText::new("Online checks are unavailable").font(theme::heading(18.)));
-            ui.label(format!("Installed version {VERSION}"));
-            theme::muted_ui(ui,"This build cannot contact an update service. Back up your databases before installing a new version.");
-        })
-       }
-    });
-    ui.separator();
-    ui.with_layout(Layout::right_to_left(Align::Center),|ui|{
-        close=widgets::button_primary(ui,"Close").clicked();
-        if state.tab==Tab::Overview && ui.link("Check for updates").clicked(){state.tab=Tab::Updates;}
-    });
- });
- });
+    if state.tab != Tab::Updates || close || modal.should_close() {
+        app.updater.dismiss();
+    }
     if !close && !modal.should_close() {
         ctx.data_mut(|d| d.insert_temp(id(), state));
     }
@@ -271,7 +298,7 @@ mod tests {
             assert!(!licence.is_empty());
             assert!(notice(&format!("{name}.txt")).is_some());
         }
-        let app = crate::screens::stock::movements::tests::fixture_app();
+        let mut app = crate::screens::stock::movements::tests::fixture_app();
         let ctx = egui::Context::default();
         theme::set_light_theme(&ctx);
         open(&ctx, &app, false);
@@ -288,7 +315,7 @@ mod tests {
                         )),
                         ..Default::default()
                     },
-                    |ui| show(ui.ctx(), &app),
+                    |ui| show(ui.ctx(), &mut app),
                 );
                 out.textures_delta.clear();
                 assert!(is_open(&ctx));

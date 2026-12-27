@@ -760,6 +760,7 @@ fn reveal(ui: &mut egui::Ui, key: &'static str, index: usize, content: impl FnOn
 
 impl AsterApp {
     pub(crate) fn show_main(&mut self, ui: &mut egui::Ui) {
+        self.updater.tick(ui.ctx());
         let ctx = ui.ctx().clone();
 
         if !self.document_viewer.open
@@ -903,7 +904,10 @@ impl AsterApp {
                     ui.painter().rect_filled(div, 0.0, c::OUTLINE_VARIANT);
                     ui.add_space(12.0);
 
-                    let tabs_width = (ui.available_width() - 409.0).max(120.0);
+                    let tabs_width = (ui.available_width()
+                        - 409.0
+                        - if self.updater.has_update() { 48. } else { 0. })
+                    .max(120.0);
                     ui.allocate_ui_with_layout(
                         Vec2::new(tabs_width, HEADER_HEIGHT),
                         egui::Layout::left_to_right(Align::Min),
@@ -919,6 +923,20 @@ impl AsterApp {
 
                         ui.add_space(10.0);
 
+                        if self.updater.has_update() {
+                            if super::header::icon_button(
+                                ui,
+                                egui_lucide::Lucide::Download,
+                                true,
+                                0,
+                            )
+                            .on_hover_text("Update available")
+                            .clicked()
+                            {
+                                super::about::open(&ctx, self, true);
+                            }
+                            ui.add_space(6.);
+                        }
                         let panel_open = ctx.data(|d| {
                             d.get_temp::<bool>(Id::unique("aster_notification_panel_open"))
                                 .unwrap_or(false)
@@ -947,6 +965,7 @@ impl AsterApp {
                             format!("FY {}–{}", self.selected_year, self.selected_year + 1);
                         match super::header::app_menu(ui, &year_label, self.logo.as_ref()) {
                             super::header::MenuAction::Updates => {
+                                self.updater.check();
                                 super::about::open(&ctx, self, true)
                             }
                             super::header::MenuAction::About => {

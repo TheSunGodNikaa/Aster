@@ -739,7 +739,7 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
         let ctx = ui.ctx().clone();
         let now = ui.input(|i| i.time);
         let key = Id::unique(("purchase-entry", app.selected_year));
-        let mut s = ctx.data_mut(|d| d.get_temp::<State>(key).unwrap_or_default());
+        let mut s = ctx.data_mut(|d| d.remove_temp::<State>(key).unwrap_or_default());
 
         if !s.loaded {
             s.loaded = true;

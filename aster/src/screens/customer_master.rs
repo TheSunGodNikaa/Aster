@@ -177,7 +177,7 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
         let key = Id::unique(("customer-master", app.selected_year));
         let mut s = ui
             .ctx()
-            .data_mut(|d| d.get_temp::<State>(key).unwrap_or_default());
+            .data_mut(|d| d.remove_temp::<State>(key).unwrap_or_default());
         if !s.loaded {
             reload(&mut s, app);
         }

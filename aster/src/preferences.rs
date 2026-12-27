@@ -31,7 +31,7 @@ impl Preferences {
             std::env::var_os("LOCALAPPDATA")
                 .ok_or_else(|| io::Error::other("Missing local app data directory"))?,
         )
-        .join("Aster")
+        .join(crate::storage::folder())
         .join("preferences.json"))
     }
 

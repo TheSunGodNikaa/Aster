@@ -16,6 +16,7 @@ use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 use crate::date::local_date;
 
 mod access;
+pub(crate) use access::AccountApproval;
 mod recovery;
 const CURRENT_GLOBAL_SCHEMA: i64 = 4;
 const CURRENT_YEAR_SCHEMA: i64 = 17;
@@ -623,7 +624,7 @@ impl Database {
     pub(crate) fn open() -> Result<Self, String> {
         let local_app_data = std::env::var_os("LOCALAPPDATA")
             .ok_or_else(|| "Windows Local AppData is not available.".to_owned())?;
-        Self::open_at(PathBuf::from(local_app_data).join("Aster"))
+        Self::open_at(PathBuf::from(local_app_data).join(crate::storage::folder()))
     }
 
     pub(crate) fn open_at(directory: PathBuf) -> Result<Self, String> {
@@ -2216,6 +2217,31 @@ impl Database {
     }
 
     pub(crate) fn create_admin(&self, username: &str, password: &str) -> Result<(), String> {
+        self.insert_admin(username, password, None)
+    }
+
+    pub(crate) fn create_approved_admin(
+        &self,
+        username: &str,
+        password: &str,
+        approval: &AccountApproval,
+    ) -> Result<(), String> {
+        self.insert_admin(username, password, Some(approval))
+    }
+
+    fn insert_admin(
+        &self,
+        username: &str,
+        password: &str,
+        approval: Option<&AccountApproval>,
+    ) -> Result<(), String> {
+        let username = username.trim();
+        if username.is_empty() || username.chars().any(char::is_control) {
+            return Err("Enter a valid user name.".into());
+        }
+        if password.chars().count() < 10 {
+            return Err("Use at least 10 characters.".into());
+        }
         let salt = SaltString::generate(&mut OsRng);
         let password_hash = Argon2::default()
             .hash_password(password.as_bytes(), &salt)
@@ -2228,7 +2254,24 @@ impl Database {
         let already_set_up: bool = transaction
             .query_row("SELECT EXISTS(SELECT 1 FROM users)", [], |row| row.get(0))
             .map_err(|error| format!("Check administrator setup: {error}"))?;
-        if already_set_up {
+        if let Some(a) = approval {
+            // Any newer access event (including password changes and prior use) invalidates approval.
+            if a.expired()
+                || a.path != self.path
+                || !transaction
+                    .query_row(
+                        "SELECT EXISTS(SELECT 1 FROM users u JOIN access_events e ON e.user_id=u.id
+                WHERE u.id=?1 AND u.active=1 AND u.role='admin' AND u.locked_until<=unixepoch()
+                AND e.id=?2 AND e.event='Account creation approved'
+                AND e.id=(SELECT MAX(id) FROM access_events WHERE user_id=u.id))",
+                        params![a.admin, a.event],
+                        |r| r.get::<_, bool>(0),
+                    )
+                    .map_err(|e| format!("Check approval: {e}"))?
+            {
+                return Err("Approval no longer valid. Go back and approve again.".into());
+            }
+        } else if already_set_up {
             return Err("Administrator setup has already been completed.".into());
         }
         transaction
@@ -2249,6 +2292,14 @@ impl Database {
                 [transaction.last_insert_rowid()],
             )
             .map_err(|e| format!("Record administrator setup: {e}"))?;
+        if let Some(a) = approval {
+            transaction
+                .execute(
+                    "INSERT INTO access_events(user_id,event) VALUES(?1,?2)",
+                    params![a.admin, format!("Created administrator {username}")],
+                )
+                .map_err(|e| format!("Record approval: {e}"))?;
+        }
         transaction
             .commit()
             .map_err(|error| format!("Finish administrator setup: {error}"))?;

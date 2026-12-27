@@ -41,3 +41,16 @@ The About window reads the version and developer credit from Cargo package metad
 ## Legacy references
 
 Files in `resource/` are reference material only. The old Access databases are not imported, copied, or migrated; ASTER will start with a new SQLite database and empty business data.
+
+## Windows update channel
+
+Keep source, Git history, shop files and credentials in private storage. The only update channel is [Aster-Releases](https://github.com/TheSunGodNikaa/Aster-Releases). Nothing is published by running ASTER or its tests.
+
+When an update is ready, use a stable tag like `v0.2.0` matching the Cargo version and attach exactly one `ASTER-0.2.0-x64.msi` with matching version numbers. Write public release notes without customer information. Confirm that GitHub reports a SHA-256 digest on the uploaded asset before publishing. The digest checks integrity against the release metadata. It does not independently authenticate a publisher if the GitHub account is compromised.
+
+Automatic checks use Windows curl over HTTPS. The app saves verified downloads under `%LOCALAPPDATA%\Aster\updates`. Windows PowerShell and .NET recheck the hash before starting Windows Installer. Test a real upgrade with sample data before rollout.
+
+
+### Practice with a separate shop
+
+From the `aster` directory, run `cargo run --locked -- --test-shop`. Verify the **[TEST SHOP]** window title before creating a year, administrator and practice records. The separate shop persists in `%LOCALAPPDATA%\Aster-Test`. Start without this flag for normal use. **Create account** on the sign-in screen grants full access to the current shop after administrator approval.

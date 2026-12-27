@@ -1,5 +1,16 @@
 # ASTER --- Development Progress
 
+## 27 December 2026 - Scrolling and resizing
+
+- Restored egui's default wheel distance. Stock and Accounts render only visible rows. Stock summaries, account and product order, and report filters and totals are reused until inputs change. Large forms retain their data without copying entire lists on each frame.
+- 54 regular tests passed. The opt-in shop_volume test now sends wheel events while resizing the viewport. On this PC the release build measured 0.67 to 0.99 ms for Stock and 1.14 to 1.82 ms for Accounts over five warm frames after opening. Headless CPU layout and tessellation only. Windows presentation, display scaling and trackpad feel still need interactive validation.
+
+## 27 December 2026 - Administrator access and shop volume
+
+- Sign in > Create account adds a full administrator to the same shop. Approval requires an existing administrator, expires after five minutes and permits one successful creation. First-run setup still rejects a second account. Staff roles remain deferred.
+- For separate practice records, run `cargo run --locked -- --test-shop` from the Rust project. Confirm the [TEST SHOP] title. The practice shop uses Aster-Test for its own databases, settings, documents and logs, with separate remembered users and credentials. No records are copied. Start normally to return to the live shop.
+- Removed the invoice register's 5,000-row cap. Cache summaries and filtered results and draw visible rows. Run `cargo test --offline --locked shop_volume -- --ignored --nocapture` for the temporary 10,000-product, 2,000-customer, 500-supplier, 20,000-purchase, 50,000-invoice and 100,000-movement fixture. It checks full-year totals, lookup of the oldest invoice and customer/status filters. This is a synthetic read benchmark. Real shop reconciliation and interactive testing on the target machine remain open.
+
 ## Release readiness review - 26 December 2026
 
 This review supersedes earlier next-step lists. Keep new accounting features, aging, staff accounts and roles deferred. Preserve the existing single-shop workflow. The original workflow and resource/implementation.md are design references. Items listed there are not automatically release requirements.
@@ -9,6 +20,10 @@ This review supersedes earlier next-step lists. Keep new accounting features, ag
 - Billing and stock tests cover year boundaries, GST splits, invoice rounding, batch quantities, adjustments, returns, receipt and payment allocation, reversal, carry-forward and audit history. The single-invoice receipt test checks balances and cash entries together. These are sample cases. Full report reconciliation against real shop totals is still open.
 - Backup publication now uses a flushed temporary archive beside the destination. Missing source files fail without creating empty databases. Snapshots must match the manifest and financial year. Restore checks year schema compatibility, stages complete replacements and rolls back earlier replacements on handled errors, including removal of newly added files. It refuses a target with a remaining SQLite journal or WAL.
 - New tests cover a failed overwrite, a missing year, a truncated archive, a late replacement failure, a two-year restore and recovering the previous data from its safety archive. All 40 regular tests passed. The opt-in screenshot generator was skipped.
+
+### Windows updater - 27 December 2026
+
+The private Aster repository holds the project. The client checks TheSunGodNikaa/Aster-Releases anonymously once per workspace session and on request. It compares stable versions, shows notes, offers cancellable downloads and checks the installer size and GitHub SHA-256 digest. Windows Installer starts only on confirmation after ASTER exits, with another hash check and an exclusive data-folder lock. Release publishing remains paused. The GitHub API timed out in the development environment. Verify a live release and installer handoff in a disposable Windows account before production use.
 
 ### Restore reliability - 27 December 2026
 
@@ -26,12 +41,12 @@ After a failed export, Sales Invoice offers Retry document export and Export lat
 
 ### About ASTER - 27 December 2026
 
-The three-dot menu opens About with build and database details, searchable offline licences and update status. Help includes a screenshot and instructions. Review 20 entries with licence identifiers only before distribution. Online update checks remain deferred.
+The three-dot menu opens About with build and database details, searchable offline licences and update status. Help includes a screenshot and instructions. Review 20 entries with licence identifiers only before distribution. See the updater entry above for subsequent work.
 
 ### Remaining release checks, in order
 
 1. Verify invoice creation, PDF preview and physical printing against saved totals for local and interstate sales. Keep Microsoft Excel for PDF conversion. Test the missing Excel error and confirm a failed export cannot lead to duplicate billing. The amount_words module is empty.
-2. Compare sample results with independently reconciled shop totals. Check realistic data volumes, including the invoice register's 5,000-row limit. Reports currently offer CSV.
+2. Compare sample results with independently reconciled shop totals. Repeat the synthetic volume check on the target PC in release mode. Reports currently offer CSV.
 3. Verify power interruption in a disposable Windows VM and walk through the restore completion screen, draft removal and restored sign-in on desktop. Backups include SQLite data only. Preserve exported documents and preferences separately.
 4. Walk through high-DPI, keyboard and printing behaviour on Windows. Define the installed data layout, build and test an installer and upgrade without changing business files.
 5. Confirm separately whether delivery challans, stock transfers and dedicated printer settings from the original outline are needed. No dedicated workflows were found for them. Do not add them to this release without a business decision.

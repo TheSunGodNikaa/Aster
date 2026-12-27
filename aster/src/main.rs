@@ -1,3 +1,5 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod app;
 mod database;
 mod date;
@@ -7,7 +9,9 @@ mod logging;
 mod notifications;
 mod preferences;
 mod screens;
+mod storage;
 mod theme;
+mod updater;
 mod utils;
 mod widgets;
 
@@ -28,7 +32,7 @@ fn main() -> eframe::Result<()> {
 
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
-            .with_title("ASTER · Select date and financial year")
+            .with_title(storage::title("ASTER · Select date and financial year"))
             .with_inner_size(app::MAIN_MIN_SIZE)
             .with_maximized(true)
             .with_min_inner_size(app::MAIN_MIN_SIZE)

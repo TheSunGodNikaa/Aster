@@ -8,8 +8,12 @@ Start here on a new installation or when changing the year you work in.
 
 1. Select the financial year containing the transaction date. For example, **5 March 2027** belongs to **2026–27**, which starts on 1 April 2026.
 2. Pick the working date on the calendar and check both the day and year. Choose **Continue to sign in**.
-3. ASTER uses one administrator account per installation. Create it on first use, then sign in with the same username and password for every financial year.
+3. Create the first administrator on first use. Your username and password work across financial years.
 4. Set up **Company settings**, then suppliers, customers and products. Post a purchase before trying to sell the stock.
+
+**Add another administrator** Select **Create account** below Sign in. An existing administrator enters their own credentials and approves. Within five minutes, enter a different username and a new password of at least 10 characters, confirm it and create the account. Sign in with the new credentials. Both administrators can view and change all shop records.
+
+**Practice separately** Start ASTER with the --test-shop option. Check that the window title starts with [TEST SHOP] before entering sample transactions. Create a financial year and first administrator there. Practice data stays in a separate folder between runs. Launch normally to return to your shop.
 
 **Too many attempts?** Five consecutive incorrect passwords temporarily lock the account for 60 seconds. Wait for the time shown before trying again. Restarting ASTER does not shorten the wait. Incorrect current passwords during password changes count toward the same limit.
 
@@ -306,7 +310,10 @@ Open the **three-dot menu** beside notifications and choose **About ASTER**. The
 
 - Choose **Copy system details** to share build and database versions with support. Customer records and file paths stay private.
 - Open **Licences** and search by component name or licence. Select a result to read the available notices.
-- **Check for updates** opens the **Updates** tab. Online checks are unavailable in this version.
+- ASTER checks public GitHub releases in the background when the workspace first opens. Offline billing still works. Use **Check for updates** to retry or select the download icon beside your profile.
+- Review the version and release notes, then choose **Download**. You can cancel during transfer. ASTER checks the file size and SHA-256 digest before offering installation.
+- Save drafts, finish invoice exports and back up your data. Select **Install update** and confirm **Close ASTER and run installer**. Reopen ASTER after Windows Installer finishes.
+- If no release is available or verification fails, keep using the current version. Never run a partial download.
 
 ### Backup and restore
 ![System settings and database maintenance](screens/settings.png)

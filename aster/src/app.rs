@@ -43,6 +43,7 @@ pub(crate) struct AsterApp {
     pub(crate) display_name: String,
     pub(crate) profile_email: String,
     pub(crate) profile_message: String,
+    pub(crate) updater: crate::updater::Updater,
     pub(crate) invoice_export: crate::invoice_export::InvoiceExportManager,
     pub(crate) pdf_viewer: crate::invoice_export::pdf_viewer::PdfViewer,
     pub(crate) document_viewer: crate::document_viewer::DocumentViewer,
@@ -117,6 +118,7 @@ impl AsterApp {
             display_name: String::new(),
             profile_email: String::new(),
             profile_message: String::new(),
+            updater: Default::default(),
             invoice_export: crate::invoice_export::InvoiceExportManager::default(),
             pdf_viewer: crate::invoice_export::pdf_viewer::PdfViewer::default(),
             document_viewer: crate::document_viewer::DocumentViewer::default(),
@@ -180,7 +182,7 @@ impl AsterApp {
                 return;
             }
         };
-        ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.into()));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Title(crate::storage::title(title)));
     }
 
     fn resize_small(&mut self, ctx: &egui::Context, title: &str, size: [f32; 2]) {
@@ -190,7 +192,7 @@ impl AsterApp {
         ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(egui::Vec2::new(
             size[0], size[1],
         )));
-        ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.into()));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Title(crate::storage::title(title)));
         ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::Vec2::new(
             size[0], size[1],
         )));

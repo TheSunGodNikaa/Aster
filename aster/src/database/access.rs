@@ -18,9 +18,30 @@ fn err(e: rusqlite::Error) -> String {
     format!("Account database: {e}")
 }
 
+#[derive(Clone)]
+pub(crate) struct AccountApproval {
+    pub(super) path: PathBuf,
+    pub(super) admin: i64,
+    pub(super) event: i64,
+    issued: std::time::Instant,
+}
+impl AccountApproval {
+    pub(crate) fn expired(&self) -> bool {
+        self.issued.elapsed().as_secs() >= 300
+    }
+}
+
 impl Database {
+    pub(crate) fn approve_account(
+        &self,
+        username: &str,
+        password: &str,
+    ) -> Result<Option<AccountApproval>, String> {
+        self.authenticate(username, password, None, true)
+    }
     pub(crate) fn verify_user(&self, username: &str, password: &str) -> Result<bool, String> {
-        self.authenticate(username, password, None)
+        self.authenticate(username, password, None, false)
+            .map(|a| a.is_some())
     }
     pub(crate) fn change_password(
         &self,
@@ -31,7 +52,10 @@ impl Database {
         if new.chars().count() < 10 {
             return Err("Use at least 10 characters.".into());
         }
-        if !self.authenticate(username, current, Some(new))? {
+        if !self
+            .authenticate(username, current, Some(new), false)?
+            .is_some()
+        {
             return Err("Your current password is incorrect.".into());
         }
         Ok(())
@@ -41,7 +65,8 @@ impl Database {
         username: &str,
         password: &str,
         replacement: Option<&str>,
-    ) -> Result<bool, String> {
+        approval: bool,
+    ) -> Result<Option<AccountApproval>, String> {
         let mut c = self.connection()?;
         let tx = c
             .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -56,7 +81,7 @@ impl Database {
             .optional()
             .map_err(err)?;
         let Some((id, hash, attempts, wait)) = row else {
-            return Ok(false);
+            return Ok(None);
         };
         if wait > 0 {
             return Err(format!("Too many attempts. Try again in {} seconds.", wait));
@@ -83,6 +108,8 @@ impl Database {
                 )
                 .map_err(err)?;
                 "Password changed"
+            } else if approval {
+                "Account creation approved"
             } else {
                 "Signed in"
             }
@@ -110,11 +137,17 @@ impl Database {
             params![id, event],
         )
         .map_err(err)?;
+        let event = tx.last_insert_rowid();
         tx.commit().map_err(err)?;
         if !valid && attempts >= 4 {
             return Err("Too many attempts. Try again in 60 seconds.".into());
         }
-        Ok(valid)
+        Ok(valid.then(|| AccountApproval {
+            path: self.path.clone(),
+            admin: id,
+            event,
+            issued: std::time::Instant::now(),
+        }))
     }
     pub(crate) fn access_history(&self, actor: &str) -> Result<Vec<(String, String)>, String> {
         let c = self.connection()?;
@@ -135,6 +168,40 @@ impl Database {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn new_account_requires_single_use_approval_and_survives_restart() {
+        let dir = std::env::temp_dir().join(format!(
+            "aster-approval-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let db = Database::open_at(dir.clone()).unwrap();
+        let pass = "admin test password";
+        let other = "another test password";
+        db.create_admin("Owner", pass).unwrap();
+        assert!(db.approve_account("Owner", "wrong").unwrap().is_none());
+        let mut a = db.approve_account("Owner", pass).unwrap().unwrap();
+        a.issued -= std::time::Duration::from_secs(301);
+        assert!(db.create_approved_admin("Other", other, &a).is_err());
+        let a = db.approve_account("Owner", pass).unwrap().unwrap();
+        assert!(db.create_approved_admin("Owner", other, &a).is_err());
+        db.create_approved_admin("Other", other, &a).unwrap();
+        assert!(db.create_approved_admin("Third", other, &a).is_err());
+        assert_eq!(
+            db.access_history("Owner").unwrap()[0].1,
+            "Created administrator Other"
+        );
+        drop(db);
+        let db = Database::open_at(dir.clone()).unwrap();
+        assert!(db.verify_user("Other", other).unwrap());
+        assert!(db.verify_user("Owner", pass).unwrap());
+        drop(db);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn lockout_survives_restart_and_password_changes_are_audited() {
         let dir = std::env::temp_dir().join(format!(

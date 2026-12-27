@@ -117,6 +117,9 @@ struct State {
     search: String,
     document_search: String,
     accounts: Vec<Account>,
+    visible: std::sync::Arc<Vec<usize>>,
+    order: Option<(AccountType, AccountFilter, SortBy)>,
+    top: Vec<(i64, String, i64)>,
     documents: Vec<Document>,
     selected: Option<i64>,
     loaded: bool,
@@ -313,7 +316,7 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
 
         let mut state = ui
             .ctx()
-            .data_mut(|data| data.get_temp::<State>(state_id).unwrap_or_default());
+            .data_mut(|data| data.remove_temp::<State>(state_id).unwrap_or_default());
 
         let frame = ui.ctx().cumulative_frame_nr();
         let needs_reload = frame > state.last_frame + 1
@@ -619,15 +622,7 @@ fn top_accounts_card(ui: &mut Ui, app: &AsterApp, state: &mut State) {
         );
         ui.add_space(12.0);
 
-        let mut rows: Vec<(i64, String, i64)> = state
-            .accounts
-            .iter()
-            .filter(|a| a.balance(kind) > 0)
-            .map(|a| (a.id, a.name.clone(), a.balance(kind)))
-            .collect();
-        rows.sort_by(|a, b| b.2.cmp(&a.2));
-        rows.truncate(5);
-
+        let rows = state.top.clone();
         if rows.is_empty() {
             ui.add_space(34.0);
             ui.vertical_centered(|ui| {
@@ -774,17 +769,25 @@ fn draw_account_list(ui: &mut Ui, app: &AsterApp, state: &mut State) {
         });
 
         // Visible list
-        let mut view: Vec<Account> = state
-            .accounts
-            .iter()
-            .filter(|a| account_matches(a, state.account_filter, kind))
-            .cloned()
-            .collect();
-        match state.sort {
-            SortBy::Name => view.sort_by_key(|a| a.name.to_lowercase()),
-            SortBy::Balance => view.sort_by(|a, b| b.balance(kind).cmp(&a.balance(kind))),
-            SortBy::Activity => view.sort_by(|a, b| b.activity(kind).cmp(&a.activity(kind))),
+        let order = (kind, state.account_filter, state.sort);
+        if state.order != Some(order) {
+            let accounts = &state.accounts;
+            let mut indices: Vec<_> = (0..accounts.len())
+                .filter(|&i| account_matches(&accounts[i], state.account_filter, kind))
+                .collect();
+            match state.sort {
+                SortBy::Name => indices.sort_by_cached_key(|&i| accounts[i].name.to_lowercase()),
+                SortBy::Balance => {
+                    indices.sort_by_key(|&i| std::cmp::Reverse(accounts[i].balance(kind)))
+                }
+                SortBy::Activity => {
+                    indices.sort_by_key(|&i| std::cmp::Reverse(accounts[i].activity(kind)))
+                }
+            }
+            state.order = Some(order);
+            state.visible = std::sync::Arc::new(indices);
         }
+        let view = state.visible.clone();
 
         ui.add_space(10.0);
         ui.horizontal(|ui| {
@@ -802,7 +805,8 @@ fn draw_account_list(ui: &mut Ui, app: &AsterApp, state: &mut State) {
                     if ui.small_button("Clear filters").clicked() {
                         state.search.clear();
                         state.account_filter = AccountFilter::All;
-                        load_accounts(app, state);
+                        state.loaded = false;
+                        ui.ctx().request_repaint();
                     }
                 });
             }
@@ -824,18 +828,20 @@ fn draw_account_list(ui: &mut Ui, app: &AsterApp, state: &mut State) {
         let down = !typing && ui.input(|i| i.key_pressed(egui::Key::ArrowDown));
         let up = !typing && ui.input(|i| i.key_pressed(egui::Key::ArrowUp));
         let jumped = (down || up) && !view.is_empty();
+        let mut jump_to = None;
 
         if jumped {
             let current = view
                 .iter()
-                .position(|a| Some(a.id) == state.selected)
+                .position(|&i| Some(state.accounts[i].id) == state.selected)
                 .unwrap_or(0);
             let next = if down {
                 (current + 1).min(view.len() - 1)
             } else {
                 current.saturating_sub(1)
             };
-            state.selected = Some(view[next].id);
+            jump_to = Some(next);
+            state.selected = Some(state.accounts[view[next]].id);
             state.filter = InvoiceFilter::All;
             state.document_search.clear();
             state.notice.clear();
@@ -844,19 +850,28 @@ fn draw_account_list(ui: &mut Ui, app: &AsterApp, state: &mut State) {
 
         let list_h = (ui.ctx().content_rect().height() - 220.0).clamp(460.0, 820.0);
 
+        ui.spacing_mut().item_spacing.y = 6.;
+        let height = crate::theme::density(ui.ctx()).row_height() + 6.;
         ScrollArea::vertical()
             .id_salt("accounts_list_scroll")
             .min_scrolled_height(list_h)
             .max_height(list_h)
             .auto_shrink([false, true])
-            .show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 6.0;
-                for account in &view {
+            .show_rows(ui, height, view.len(), |ui, range| {
+                if let Some(next) = jump_to {
+                    let y = ui.cursor().top() + (next as f32 - range.start as f32) * (height + 6.);
+                    ui.scroll_to_rect(
+                        Rect::from_min_size(
+                            egui::pos2(ui.cursor().left(), y),
+                            Vec2::new(1., height),
+                        ),
+                        None,
+                    );
+                }
+                for i in range {
+                    let account = &state.accounts[view[i]];
                     let selected = state.selected == Some(account.id);
                     let response = account_item(ui, account, selected, kind);
-                    if jumped && selected {
-                        response.scroll_to_me(None);
-                    }
                     if response.clicked() && !selected {
                         state.selected = Some(account.id);
                         state.filter = InvoiceFilter::All;
@@ -1512,17 +1527,19 @@ fn draw_documents(ui: &mut Ui, app: &AsterApp, state: &mut State, account: &Acco
                     ui.set_min_width(ui.available_width());
                     let rows_h = (ui.ctx().content_rect().height() - 260.0).clamp(420.0, 720.0);
 
+                    ui.spacing_mut().item_spacing.y = 0.;
+                    let height = crate::theme::density(ui.ctx()).table_row_height() + 8.;
                     ScrollArea::vertical()
                         .id_salt("account_documents_rows")
                         .min_scrolled_height(rows_h)
                         .max_height(rows_h)
                         .auto_shrink([false, true])
-                        .show(ui, |ui| {
-                            ui.spacing_mut().item_spacing.y = 0.0;
-                            for (idx, doc) in documents.iter().enumerate() {
+                        .show_rows(ui, height, documents.len(), |ui, range| {
+                            for idx in range {
+                                let doc = documents[idx];
                                 let area = Rect::from_min_size(
                                     ui.cursor().min,
-                                    Vec2::new(ui.available_width(), 48.0),
+                                    Vec2::new(ui.available_width(), height),
                                 );
                                 let fill = if ui.rect_contains_pointer(area) {
                                     c::PRIMARY_CONTAINER
@@ -1694,7 +1711,7 @@ fn document_row(ui: &mut Ui, doc: &Document, customers: bool, w: &[f32]) {
     }
 }
 
-fn filtered_documents(state: &State) -> Vec<Document> {
+fn filtered_documents(state: &State) -> Vec<&Document> {
     let query = state.document_search.trim().to_lowercase();
 
     state
@@ -1713,7 +1730,6 @@ fn filtered_documents(state: &State) -> Vec<Document> {
 
             matches_query && matches_filter
         })
-        .cloned()
         .collect()
 }
 
@@ -1776,6 +1792,9 @@ fn statement_text(account: &Account, kind: AccountType, documents: &[Document]) 
 
 // ───────────────────────── Data loading ─────────────────────────
 fn load_accounts(app: &AsterApp, state: &mut State) {
+    state.order = None;
+    state.top.clear();
+    state.visible = Default::default();
     state.year = app.selected_year;
     state.loaded_search = state.search.clone();
     state.loaded = true;
@@ -1913,6 +1932,17 @@ fn load_accounts(app: &AsterApp, state: &mut State) {
     match result {
         Ok(accounts) => {
             state.accounts = accounts;
+            let kind = state.kind;
+            let mut rows: Vec<(i64, String, i64)> = state
+                .accounts
+                .iter()
+                .filter(|a| a.balance(kind) > 0)
+                .map(|a| (a.id, a.name.clone(), a.balance(kind)))
+                .collect();
+            rows.sort_by(|a, b| b.2.cmp(&a.2));
+            rows.truncate(5);
+
+            state.top = rows;
 
             if !state
                 .accounts

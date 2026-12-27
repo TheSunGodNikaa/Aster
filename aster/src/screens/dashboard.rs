@@ -212,6 +212,8 @@ mod dashboard_date_tests {
         assert_eq!(credit_day.today_sales, -5000);
         assert_eq!(credit_day.daily[0].sales, -5000);
         assert_eq!(credit_day.receivables, 25000);
+        assert_eq!(credit_day.monthly.len(), 6);
+        assert_eq!(credit_day.monthly.last().unwrap().sales, 15000);
         drop(conn);
         drop(db);
         let _ = std::fs::remove_dir_all(root);
@@ -244,7 +246,13 @@ fn load_dashboard(
     data.period_invoices = period_row.2;
 
     data.receivables = conn.query_row(
-        "SELECT COALESCE(SUM(MAX(0,c.opening_balance_paise-COALESCE(t.opening_paid_paise,0)+COALESCE((SELECT SUM(total_paise-received_paise) FROM net_sales_invoices WHERE customer_id=c.id AND status='posted'),0))),0) FROM customers c LEFT JOIN customer_opening_receipt_totals t ON c.id=t.customer_id",
+        "WITH balances AS (
+            SELECT customer_id,SUM(total_paise-received_paise) AS due
+            FROM net_sales_invoices WHERE status='posted' GROUP BY customer_id
+         )
+         SELECT COALESCE(SUM(MAX(0,c.opening_balance_paise-COALESCE(t.opening_paid_paise,0)+COALESCE(b.due,0))),0)
+         FROM customers c LEFT JOIN customer_opening_receipt_totals t ON c.id=t.customer_id
+         LEFT JOIN balances b ON b.customer_id=c.id",
         [], |r| r.get(0)
     ).map_err(|e| format!("Read customer receivables: {e}"))?;
     data.overdue_receivables = conn.query_row(
@@ -273,12 +281,18 @@ fn load_dashboard(
 
     {
         let mut stmt = conn.prepare(
-            "WITH RECURSIVE days(n,day) AS (SELECT 0,date(?1) UNION ALL SELECT n+1,date(day,'+1 day') FROM days WHERE n+1<?2) \
-             SELECT substr(day,9,2)||'/'||substr(day,6,2), COALESCE(SUM(s.total_paise),0), COALESCE(SUM(s.cgst_paise+s.sgst_paise+s.igst_paise),0) \
-             FROM days LEFT JOIN sales_financial_events s ON s.invoice_date=days.day AND s.status='posted' GROUP BY days.n,days.day ORDER BY days.n"
+            "WITH RECURSIVE days(n,day) AS (
+                SELECT 0,date(?1) UNION ALL SELECT n+1,date(day,'+1 day') FROM days WHERE n+1<?2
+             ), daily AS (
+                SELECT invoice_date,SUM(total_paise) AS sales,SUM(cgst_paise+sgst_paise+igst_paise) AS gst
+                FROM sales_financial_events WHERE status='posted' AND invoice_date BETWEEN ?1 AND ?3
+                GROUP BY invoice_date
+             )
+             SELECT substr(day,9,2)||'/'||substr(day,6,2),COALESCE(s.sales,0),COALESCE(s.gst,0)
+             FROM days LEFT JOIN daily s ON s.invoice_date=days.day ORDER BY days.n"
         ).map_err(|e| format!("Prepare daily sales chart: {e}"))?;
         let rows = stmt
-            .query_map(rusqlite::params![start, period.days()], |r| {
+            .query_map(rusqlite::params![start, period.days(), end], |r| {
                 Ok(DailyPoint {
                     label: r.get(0)?,
                     sales: r.get(1)?,
@@ -294,11 +308,20 @@ fn load_dashboard(
 
     {
         let mut stmt = conn.prepare(
-            "WITH RECURSIVE months(n,month) AS (SELECT 0,date(?1,'start of month','-5 months') UNION ALL SELECT n+1,date(month,'+1 month') FROM months WHERE n<5) \
-             SELECT substr(month,6,2)||'/'||substr(month,3,2),\
-             COALESCE((SELECT SUM(total_paise) FROM sales_financial_events WHERE status='posted' AND invoice_date>=month AND invoice_date<date(month,'+1 month')),0),\
-             COALESCE((SELECT SUM(total) FROM purchase_financial_events WHERE event_date>=month AND event_date<date(month,'+1 month')),0)\
-             FROM months ORDER BY n"
+            "WITH RECURSIVE months(n,month) AS (
+                SELECT 0,date(?1,'start of month','-5 months') UNION ALL SELECT n+1,date(month,'+1 month') FROM months WHERE n<5
+             ), sales AS (
+                SELECT substr(invoice_date,1,7) AS bucket,SUM(total_paise) AS amount FROM sales_financial_events
+                WHERE status='posted' AND invoice_date>=date(?1,'start of month','-5 months')
+                AND invoice_date<date(?1,'start of month','+1 month') GROUP BY bucket
+             ), purchases AS (
+                SELECT substr(event_date,1,7) AS bucket,SUM(total) AS amount FROM purchase_financial_events
+                WHERE event_date>=date(?1,'start of month','-5 months')
+                AND event_date<date(?1,'start of month','+1 month') GROUP BY bucket
+             )
+             SELECT substr(month,6,2)||'/'||substr(month,3,2),COALESCE(s.amount,0),COALESCE(p.amount,0)
+             FROM months LEFT JOIN sales s ON s.bucket=substr(month,1,7)
+             LEFT JOIN purchases p ON p.bucket=substr(month,1,7) ORDER BY n"
         ).map_err(|e| format!("Prepare monthly comparison chart: {e}"))?;
         let rows = stmt
             .query_map([today], |r| {
