@@ -1,3 +1,4 @@
+mod about;
 mod audit;
 mod books;
 pub(crate) mod dashboard;
@@ -39,7 +40,7 @@ pub(crate) fn show_error(ui: &mut egui::Ui, error: &str) {
             ui.add_space(8.0);
             ui.label(error);
             ui.add_space(8.0);
-            ui.label("The existing database was not replaced. Check the log for details.");
+            ui.label("Check the startup log for details.");
         });
     });
 }

@@ -16,6 +16,7 @@ use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 use crate::date::local_date;
 
 mod access;
+mod recovery;
 const CURRENT_GLOBAL_SCHEMA: i64 = 4;
 const CURRENT_YEAR_SCHEMA: i64 = 17;
 mod supplier_payments;
@@ -613,6 +614,7 @@ pub(crate) struct NotificationRecord {
 }
 
 pub(crate) struct Database {
+    _folder_lock: fs::File,
     path: PathBuf,
     data_dir: PathBuf,
 }
@@ -627,9 +629,12 @@ impl Database {
     pub(crate) fn open_at(directory: PathBuf) -> Result<Self, String> {
         fs::create_dir_all(&directory).map_err(|error| format!("Create data folder: {error}"))?;
         let db = Self {
+            _folder_lock: recovery::lock(&directory)?,
             path: directory.join("aster.sqlite3"),
             data_dir: directory.join("data"),
         };
+        db.recover_restore()
+            .map_err(|e| format!("Interrupted restore. Data remains locked for recovery. {e}"))?;
         let connection = db.connection()?;
         db.migrate_global(&connection)?;
 
@@ -1689,6 +1694,16 @@ impl Database {
         Ok(path)
     }
 
+    // About must not create or migrate a database just to inspect its version.
+    pub(crate) fn schema_versions(&self, year: i32) -> [Option<i64>; 2] {
+        [&self.path, &self.year_database_path(year)].map(|path| {
+            let db = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+                .ok()?;
+            db.pragma_query_value(None, "user_version", |r| r.get(0))
+                .ok()
+        })
+    }
+
     pub(crate) fn financial_years(&self) -> Result<Vec<i32>, String> {
         let connection = self.connection()?;
         let mut statement = connection
@@ -2280,14 +2295,40 @@ impl Database {
     }
 
     pub(crate) fn backup_to_path(&self, destination: &Path) -> Result<(), String> {
+        let parent = destination
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        // Protect SQLite files and their journals, including Windows case aliases.
+        let name = destination
+            .file_name()
+            .ok_or("Choose a backup file.")?
+            .to_string_lossy()
+            .to_ascii_lowercase();
+        if name
+            .trim_end_matches([' ', '.'])
+            .starts_with("aster.sqlite3")
+        {
+            return Err("Choose a backup filename other than the active database name.".into());
+        }
         let years = self.financial_years()?;
-        let parent = destination.parent().unwrap_or(Path::new("."));
+        if years.is_empty() {
+            return Err("There are no financial years to back up.".into());
+        }
         fs::create_dir_all(parent).map_err(|e| format!("Create backup folder: {e}"))?;
 
-        let temp_dir = backup_temp_dir()?;
+        // Stage beside the requested archive so publishing is one same-volume rename.
+        let temp_dir = backup_temp_dir(&std::env::temp_dir())?;
+        let pending = parent.join(format!(
+            ".aster-{}-{}.partial",
+            std::process::id(),
+            unique_stamp()
+        ));
+        let mut created = false;
         let result = (|| {
-            let file =
-                fs::File::create(destination).map_err(|e| format!("Create backup archive: {e}"))?;
+            let file = fs::File::create_new(&pending)
+                .map_err(|e| format!("Create backup archive: {e}"))?;
+            created = true;
             let mut archive = ZipWriter::new(file);
             let options =
                 SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
@@ -2310,6 +2351,7 @@ impl Database {
 
             let global_snapshot = temp_dir.join("global.sqlite3");
             create_sqlite_snapshot(&self.path, &global_snapshot)?;
+            validate_global_backup(&global_snapshot, &years)?;
             archive
                 .start_file("global.sqlite3", options)
                 .map_err(|e| format!("Add global database: {e}"))?;
@@ -2321,6 +2363,7 @@ impl Database {
             for year in &years {
                 let snapshot = temp_dir.join(format!("{year}.sqlite3"));
                 create_sqlite_snapshot(&self.year_database_path(*year), &snapshot)?;
+                validate_year_backup(&snapshot, *year)?;
 
                 archive
                     .start_file(format!("years/{year}.sqlite3"), options)
@@ -2332,18 +2375,24 @@ impl Database {
                     .map_err(|e| format!("Write {year} snapshot: {e}"))?;
             }
 
-            archive
+            let file = archive
                 .finish()
                 .map_err(|e| format!("Finish backup archive: {e}"))?;
-            Ok(())
+            file.sync_all()
+                .map_err(|e| format!("Flush backup archive: {e}"))?;
+            drop(file);
+            fs::rename(&pending, destination).map_err(|e| format!("Save completed backup: {e}"))
         })();
 
+        if created && result.is_err() {
+            let _ = fs::remove_file(&pending);
+        }
         let _ = fs::remove_dir_all(&temp_dir);
         result
     }
 
     pub(crate) fn restore_from_path(&self, source: &Path) -> Result<PathBuf, String> {
-        let temp_dir = backup_temp_dir()?;
+        let temp_dir = backup_temp_dir(&std::env::temp_dir())?;
 
         let result = (|| {
             let file = fs::File::open(source).map_err(|e| format!("Open backup archive: {e}"))?;
@@ -2390,14 +2439,14 @@ impl Database {
                 self.migrate_global(&staged_global)?;
             }
 
-            let mut staged = vec![(global_path, self.path.clone())];
+            let mut staged = vec![("global".to_owned(), global_path)];
 
             for year in &years {
                 let entry = format!("years/{year}.sqlite3");
                 let staged_path = temp_dir.join(format!("{year}.sqlite3"));
                 extract_backup_entry(&mut archive, &entry, &staged_path)?;
                 validate_year_backup(&staged_path, *year)?;
-                staged.push((staged_path, self.year_database_path(*year)));
+                staged.push((year.to_string(), staged_path));
             }
 
             // A separate, complete safety backup is created before any live database
@@ -2408,7 +2457,8 @@ impl Database {
             ));
             self.backup_to_path(&safety_path)?;
 
-            replace_databases_safely(&staged)?;
+            self.install_restore(&staged)
+                .map_err(|e| format!("{e} Safety backup: {}", safety_path.display()))?;
 
             Ok(safety_path)
         })();
@@ -3341,6 +3391,9 @@ impl Database {
         Ok((purchase_id, purchase_no))
     }
 
+    // Keep legacy direct receipts available for compatibility tests. New
+    // collections use record_customer_receipt, including single invoices.
+    #[cfg(test)]
     pub(crate) fn record_sales_payment(
         &self,
         year: i32,
@@ -4279,19 +4332,23 @@ fn unique_stamp() -> u128 {
         .as_millis()
 }
 
-fn backup_temp_dir() -> Result<PathBuf, String> {
-    let path = std::env::temp_dir().join(format!(
+fn backup_temp_dir(parent: &Path) -> Result<PathBuf, String> {
+    let path = parent.join(format!(
         "aster-backup-{}-{}",
         std::process::id(),
-        unique_stamp()
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos()
     ));
-    fs::create_dir_all(&path).map_err(|e| format!("Create temporary backup folder: {e}"))?;
+    fs::create_dir(&path).map_err(|e| format!("Create temporary backup folder: {e}"))?;
     Ok(path)
 }
 
 fn create_sqlite_snapshot(source: &Path, destination: &Path) -> Result<(), String> {
-    let source_connection = Connection::open(source)
-        .map_err(|e| format!("Open source database {}: {e}", source.display()))?;
+    let source_connection =
+        Connection::open_with_flags(source, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)
+            .map_err(|e| format!("Open source database {}: {e}", source.display()))?;
     let mut destination_connection =
         Connection::open(destination).map_err(|e| format!("Create SQLite snapshot: {e}"))?;
 
@@ -4374,6 +4431,14 @@ fn validate_global_backup(path: &Path, expected_years: &[i32]) -> Result<(), Str
 
 fn validate_year_backup(path: &Path, expected_year: i32) -> Result<(), String> {
     let connection = validate_sqlite_file(path)?;
+    let version: i64 = connection
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .map_err(|e| e.to_string())?;
+    if !(1..=CURRENT_YEAR_SCHEMA).contains(&version) {
+        return Err(format!(
+            "Unsupported database version {version} for financial year {expected_year}."
+        ));
+    }
     let stored_year: i32 = connection
         .query_row(
             "SELECT financial_year_start FROM aster_meta WHERE id = 1",
@@ -4391,41 +4456,6 @@ fn validate_year_backup(path: &Path, expected_year: i32) -> Result<(), String> {
     Ok(())
 }
 
-fn replace_databases_safely(staged: &[(PathBuf, PathBuf)]) -> Result<(), String> {
-    let stamp = unique_stamp();
-    let mut replaced: Vec<(PathBuf, PathBuf)> = Vec::new();
-
-    for (index, (staged_path, target_path)) in staged.iter().enumerate() {
-        if let Some(parent) = target_path.parent() {
-            fs::create_dir_all(parent).map_err(|e| format!("Prepare database folder: {e}"))?;
-        }
-
-        let old_path = target_path.with_extension(format!("pre-restore-{stamp}-{index}"));
-        if target_path.exists() {
-            fs::rename(target_path, &old_path)
-                .map_err(|e| format!("Protect existing database: {e}"))?;
-        }
-
-        if let Err(error) = fs::copy(staged_path, target_path) {
-            if old_path.exists() {
-                let _ = fs::rename(&old_path, target_path);
-            }
-            for (old, target) in replaced.iter().rev() {
-                let _ = fs::remove_file(target);
-                let _ = fs::rename(old, target);
-            }
-            return Err(format!("Replace database: {error}"));
-        }
-
-        if old_path.exists() {
-            replaced.push((old_path, target_path.clone()));
-        }
-    }
-
-    // Old database copies are retained as an additional recovery measure.
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -4433,6 +4463,74 @@ mod tests {
         path::Path,
         time::{SystemTime, UNIX_EPOCH},
     };
+
+    #[test]
+    fn failed_backup_does_not_destroy_the_last_good_archive() {
+        let root = temporary_directory("backup-retention");
+        let db = Database::open_at(root.clone()).unwrap();
+        let y = db.financial_years().unwrap()[0];
+        let archive = root.join("good.asterbackup");
+        db.backup_to_path(&archive).unwrap();
+        let saved = fs::read(&archive).unwrap();
+        let year = db.year_database_path(y);
+        fs::rename(&year, root.join("unavailable")).unwrap();
+        assert!(db.backup_to_path(&archive).is_err());
+        assert!(!year.exists());
+        assert_eq!(saved, fs::read(&archive).unwrap());
+        assert!(
+            !fs::read_dir(&root)
+                .unwrap()
+                .flatten()
+                .any(|e| e.path().extension().is_some_and(|x| x == "partial"))
+        );
+        remove_directory(&root);
+    }
+
+    #[test]
+    fn restore_checks_corrupt_archive_and_recovers_two_years() {
+        let root = temporary_directory("two-year-restore");
+        let db = Database::open_at(root.clone()).unwrap();
+        let y = db.financial_years().unwrap()[0];
+        db.create_financial_year(y + 1).unwrap();
+        let archive = root.join("years.asterbackup");
+        db.backup_to_path(&archive).unwrap();
+        for year in [y, y + 1] {
+            db.year_connection(year)
+                .unwrap()
+                .execute(
+                    "INSERT INTO customers(name) VALUES(?1)",
+                    [format!("Original {year}")],
+                )
+                .unwrap();
+        }
+        db.backup_to_path(&archive).unwrap();
+        let corrupt = root.join("truncated.asterbackup");
+        let bytes = fs::read(&archive).unwrap();
+        fs::write(&corrupt, &bytes[..bytes.len() / 2]).unwrap();
+        for year in [y, y + 1] {
+            db.year_connection(year)
+                .unwrap()
+                .execute("UPDATE customers SET name='Changed'", [])
+                .unwrap();
+        }
+        let name = |year| {
+            db.year_connection(year)
+                .unwrap()
+                .query_row("SELECT name FROM customers", [], |r| r.get::<_, String>(0))
+                .unwrap()
+        };
+        assert!(db.restore_from_path(&corrupt).is_err());
+        assert_eq!(name(y), "Changed");
+        let safety = db.restore_from_path(&archive).unwrap();
+        for year in [y, y + 1] {
+            assert_eq!(name(year), format!("Original {year}"));
+        }
+        db.restore_from_path(&safety).unwrap();
+        for year in [y, y + 1] {
+            assert_eq!(name(year), "Changed");
+        }
+        remove_directory(&root);
+    }
 
     fn temporary_directory(label: &str) -> PathBuf {
         let stamp = SystemTime::now()
@@ -5485,6 +5583,130 @@ mod tests {
                 .unwrap(),
             -preview.total()
         );
+    }
+    #[test]
+    fn saved_invoice_workbooks_match_stock_and_tax() {
+        verify_exports(false);
+    }
+
+    #[test]
+    #[ignore = "Requires desktop Microsoft Excel"]
+    fn excel_invoice_preview() {
+        verify_exports(true);
+    }
+
+    fn verify_exports(excel: bool) {
+        use crate::invoice_export as export;
+        let root = temporary_directory("export-check");
+        let db = Database::open_at(root.clone()).unwrap();
+        let year = 2040;
+        db.create_financial_year(year).unwrap();
+        let conn = db.year_connection(year).unwrap();
+        conn.execute_batch(
+            "INSERT INTO company_settings(id, legal_name, state_code) VALUES(1, 'Test company', '33')
+             ON CONFLICT(id) DO UPDATE SET legal_name=excluded.legal_name, state_code=excluded.state_code;
+             INSERT INTO customers(id, name, state_code) VALUES(1, 'Test customer', '33');
+             INSERT INTO suppliers(id, name, state_code) VALUES(1, 'Test supplier', '33');
+             INSERT INTO products(id, name, gst_percent) VALUES(1, 'Test product', 18);",
+        ).unwrap();
+        let purchase = PurchaseDraft {
+            supplier_id: 1,
+            supplier_invoice_no: "TEST-1".into(),
+            invoice_date: "2040-04-01".into(),
+            lines: vec![PurchaseLineDraft {
+                product_id: 1,
+                batch_no: "TEST-BATCH".into(),
+                expiry_date: "2042-01-01".into(),
+                quantity_milli: 10_000,
+                free_quantity_milli: 2_000,
+                rate_paise: 10_000,
+                mrp_paise: 20_000,
+                sale_rate_paise: 15_000,
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        db.post_purchase(year, &purchase).unwrap();
+        let sale = SalesInvoiceDraft {
+            customer_id: 1,
+            invoice_date: "2040-04-02".into(),
+            payment_mode: "Cash".into(),
+            lines: vec![SalesLineDraft {
+                product_id: 1,
+                quantity_milli: 3_000,
+                free_quantity_milli: 1_000,
+                rate_paise: 15_000,
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+
+        let template = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("invoice_templates/cgst_sgst_template.xlsx");
+        for (index, code) in ["33", "32"].into_iter().enumerate() {
+            conn.execute("UPDATE customers SET state_code=?1 WHERE id=1", [code])
+                .unwrap();
+            let (id, _) = db.post_sales_invoice(year, &sale).unwrap();
+            let detail = db.sales_invoice_detail(year, id).unwrap();
+            assert_eq!(detail.total_paise, 53100);
+            let path = root.join(format!("test-{code}.xlsx"));
+            assert!(
+                export::create_cgst_sgst_xlsx(
+                    detail.clone(),
+                    &root.join("missing/template.xlsx"),
+                    &path
+                )
+                .is_err()
+            );
+            let saved = db.sales_invoice_detail(year, id).unwrap();
+            if excel {
+                export::create_cgst_sgst_xlsx(saved, &template, &path).unwrap();
+                export::pdf_viewer::verify_preview(&path.with_extension("pdf"));
+            } else {
+                export::write_workbook(saved, &template, &path).unwrap();
+            }
+            let xml = export::xlsx_template::read_invoice_sheet(&path).unwrap();
+            let cell = |addr: &str| -> f64 {
+                let part = xml
+                    .split_once(&format!("r=\"{addr}\""))
+                    .unwrap()
+                    .1
+                    .split("</c>")
+                    .next()
+                    .unwrap();
+                part.split_once("<v>")
+                    .unwrap()
+                    .1
+                    .split('<')
+                    .next()
+                    .unwrap()
+                    .parse()
+                    .unwrap()
+            };
+            assert_eq!(cell("O28"), 450.);
+            assert_eq!(cell("O33"), 531.);
+            if index == 0 {
+                assert_eq!(cell("O29"), 40.5);
+                assert_eq!(cell("O30"), 40.5);
+            } else {
+                assert_eq!(cell("O29"), 81.);
+            }
+            let scalar = |sql: &str| conn.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+            let count = index as i64 + 1;
+            assert_eq!(scalar("SELECT COUNT(*) FROM sales_invoices"), count);
+            assert_eq!(scalar("SELECT last_number FROM sales_counters"), count);
+            assert_eq!(
+                scalar("SELECT qty_on_hand_milli FROM batches"),
+                10000 - 3000 * count
+            );
+            assert_eq!(
+                scalar("SELECT free_qty_on_hand_milli FROM batches"),
+                2000 - 1000 * count
+            );
+        }
+        drop(conn);
+        drop(db);
+        remove_directory(&root);
     }
     #[test]
     fn purchase_sale_and_receipt_are_atomic_and_year_scoped() {

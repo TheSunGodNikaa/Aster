@@ -61,3 +61,4 @@ Desktop.ini
 *.exe
 *.zip
 *.pdb
+!/aster/docs/third-party.zip

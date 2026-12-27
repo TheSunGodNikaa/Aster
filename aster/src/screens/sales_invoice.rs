@@ -2054,6 +2054,7 @@ fn show_dock(ui: &mut egui::Ui, app: &mut AsterApp, state: &mut SalesState) {
                                     crate::invoice_export::InvoiceExportRequest {
                                         year: state.year,
                                         invoice: detail,
+                                        recover_missing: false,
                                     },
                                 );
                                 if let Some(db) = app.db.as_ref() {
@@ -2104,15 +2105,21 @@ fn show_dock(ui: &mut egui::Ui, app: &mut AsterApp, state: &mut SalesState) {
                 });
             } else if app.invoice_export.can_retry() {
                 ui.label(
-                    RichText::new("Document export needs attention. Retry it before posting another invoice.")
+                    RichText::new("Invoice saved. Retry the export or recover it later from Invoices.")
                         .font(crate::theme::body(11.0))
                         .color(c::ERROR),
                 );
+                ui.horizontal_wrapped(|ui| {
                 if ui.button("Retry document export").clicked() {
                     app.invoice_export.retry();
                     app.notification_center
                         .info_toast("Retrying invoice document generation…");
                 }
+                if ui.button("Export later").clicked() {
+                    app.invoice_export.defer();
+                    app.notification_center.info_toast("Invoice saved. Use Invoices > View invoice to create the missing PDF.");
+                }
+                });
             }
 
             if app.db.is_none() {

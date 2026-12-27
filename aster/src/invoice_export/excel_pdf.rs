@@ -46,7 +46,11 @@ try {{
     $workbook = $null
 }}
 catch {{
-    [Console]::Error.WriteLine($_.Exception.ToString())
+    if ($null -eq $excel) {{
+        [Console]::Error.WriteLine("Could not start Microsoft Excel. Check that Excel is installed and opens under this Windows account.")
+    }} else {{
+        [Console]::Error.WriteLine($_.Exception.Message)
+    }}
     exit 1
 }}
 finally {{

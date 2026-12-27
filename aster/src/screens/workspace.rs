@@ -763,6 +763,7 @@ impl AsterApp {
         let ctx = ui.ctx().clone();
 
         if !self.document_viewer.open
+            && !super::about::is_open(&ctx)
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F1))
         {
             self.document_viewer
@@ -814,7 +815,7 @@ impl AsterApp {
                 }
                 Err(error) => {
                     self.notification_center
-                        .error_toast(format!("Invoice document generation failed: {error}"));
+                        .error_toast(format!("Invoice saved. Export failed. Retry from Sales Invoice or Invoices. {error}"));
                 }
             }
         }
@@ -945,7 +946,12 @@ impl AsterApp {
                         let year_label =
                             format!("FY {}–{}", self.selected_year, self.selected_year + 1);
                         match super::header::app_menu(ui, &year_label, self.logo.as_ref()) {
-                            super::header::MenuAction::Updates => super::header::open_updates(&ctx),
+                            super::header::MenuAction::Updates => {
+                                super::about::open(&ctx, self, true)
+                            }
+                            super::header::MenuAction::About => {
+                                super::about::open(&ctx, self, false)
+                            }
                             super::header::MenuAction::Help => self
                                 .document_viewer
                                 .open(self.workspace_page.help_topic(&ctx, self)),
@@ -959,9 +965,6 @@ impl AsterApp {
             });
 
         show_notification_popover(&ctx, self, notification_anchor);
-        if let Some(message) = super::header::show_updates_dialog(&ctx) {
-            self.notification_center.info_toast(message);
-        }
 
         // ------------------------------------------------------------ status bar
         if self.preferences.status_bar {
@@ -1146,9 +1149,13 @@ impl AsterApp {
                 }
             });
 
+        if !matches!(self.stage, crate::app::Stage::Main) {
+            return;
+        }
         self.notification_center.show_toasts(&ctx);
         self.pdf_viewer.show(&ctx);
         self.document_viewer.show(&ctx);
+        super::about::show(&ctx, self);
     }
 }
 

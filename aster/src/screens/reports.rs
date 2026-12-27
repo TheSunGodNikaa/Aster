@@ -85,7 +85,7 @@ impl ReportKind {
             Self::Purchases => "Posted purchase documents within the selected period",
             Self::Stock => "Current batch-wise stock, expiry and inventory valuation",
             Self::Receivables => "Outstanding balances with ageing, by invoice date",
-            Self::Payments => "Customer receipts recorded within the selected period",
+            Self::Payments => "Customer receipts and reversals by transaction date",
             Self::Gst => "Output tax by HSN, input tax credit and net GST position",
         }
     }
@@ -2091,10 +2091,10 @@ fn load_stock(connection: &Connection, state: &mut ReportState) -> Result<(), St
                 b.qty_on_hand_milli, b.purchase_rate_paise,
                 CASE WHEN b.expiry_date IS NULL OR b.expiry_date = '' THEN NULL
                      ELSE CAST(julianday(b.expiry_date) - julianday('now') AS INTEGER)
-                END AS days_left
+                END AS days_left, b.free_qty_on_hand_milli
          FROM batches b
          JOIN products p ON p.id = b.product_id
-         WHERE b.active = 1 AND b.qty_on_hand_milli > 0
+         WHERE b.active = 1 AND (b.qty_on_hand_milli > 0 OR b.free_qty_on_hand_milli > 0)
          ORDER BY p.name, b.expiry_date, b.batch_no",
         [],
         |r| {
@@ -2125,7 +2125,7 @@ fn load_stock(connection: &Connection, state: &mut ReportState) -> Result<(), St
                 Cell::text(text_at(r, 1)?),
                 Cell::text(text_at(r, 2)?),
                 days_cell,
-                Cell::qty(qty),
+                Cell::qty(qty + int_at(r, 6)?),
                 Cell::money(rate),
                 Cell::money(value),
                 Cell::text(status).tone(tone),
@@ -2158,13 +2158,13 @@ fn load_stock(connection: &Connection, state: &mut ReportState) -> Result<(), St
         metric(
             "Quantity on hand",
             format!("{:.3}", quantity as f64 / 1000.0),
-            "Across all batches",
+            "Includes free units",
             c::CHART_BLUE,
         ),
         metric(
             "Stock valuation",
             format_paise(value),
-            "At purchase rate",
+            "Excludes free units",
             c::SUCCESS_TEXT,
         ),
         metric(
@@ -2336,10 +2336,11 @@ fn load_payments(connection: &Connection, state: &mut ReportState) -> Result<(),
     state.rows = query_rows(
         connection,
         "Payment report",
-        "SELECT payment_date, document_no, customer_name_snap, payment_mode, reference_no, amount_paise
-         FROM customer_collection_rows
-         WHERE payment_date BETWEEN ?1 AND ?2
-         ORDER BY payment_date DESC, document_no",
+        "SELECT day, CASE WHEN kind='Receipt reversal' THEN 'Reversal '||document ELSE document END,
+                party, mode, reference, flow
+         FROM book_events
+         WHERE day BETWEEN ?1 AND ?2 AND kind IN ('Receipt','Receipt reversal')
+         ORDER BY day DESC, document",
         params![from, to],
         |r| {
             Ok(vec![
@@ -2353,43 +2354,43 @@ fn load_payments(connection: &Connection, state: &mut ReportState) -> Result<(),
         },
     )?;
 
-    let count = state.rows.len();
+    // Mode shares describe incoming money. A reversal may belong to a prior period.
+    let receipts: Vec<_> = state
+        .rows
+        .iter()
+        .filter(|r| r.cells[5].num.unwrap_or_default() > 0.)
+        .cloned()
+        .collect();
     let total = sum_col(&state.rows, 5);
-    let customers = distinct(&state.rows, 2);
-    let modes = group_sum(&state.rows, 3, 5);
-
-    let top_mode = modes.first().cloned();
+    let gross = sum_col(&receipts, 5);
+    let modes = group_sum(&receipts, 3, 5);
     state.metrics = vec![
         metric(
             "Receipts",
-            count.to_string(),
-            format!("Average {}", format_paise(average(total, count))),
+            receipts.len().to_string(),
+            format!("Gross {}", format_paise(gross)),
             c::PRIMARY,
         ),
         metric(
-            "Collected",
+            "Net collected",
             format_paise(total),
-            "In the selected period",
-            c::SUCCESS_TEXT,
+            "After reversals",
+            if total < 0 { c::ERROR } else { c::SUCCESS_TEXT },
         ),
-        match top_mode {
-            Some((name, value)) => metric(
-                "Top payment mode",
-                name,
-                format!("{:.1}% of collections", percent(value, total)),
-                c::CHART_BLUE,
-            ),
-            None => metric("Top payment mode", "—", "No receipts", c::CHART_BLUE),
-        },
+        metric(
+            "Reversals",
+            format_paise(gross - total),
+            format!("{} entries", state.rows.len() - receipts.len()),
+            c::CHART_BLUE,
+        ),
         metric(
             "Paying customers",
-            customers.to_string(),
+            distinct(&receipts, 2).to_string(),
             "Distinct customers",
             c::WARNING,
         ),
     ];
-
-    set_breakdown(state, "Collections by payment mode", modes, total, 6);
+    set_breakdown(state, "Gross receipts by payment mode", modes, gross, 6);
     Ok(())
 }
 
@@ -2654,3 +2655,6 @@ mod credit_report_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod reconciliation;

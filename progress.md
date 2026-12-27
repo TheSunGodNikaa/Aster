@@ -1,6 +1,42 @@
 # ASTER --- Development Progress
 
-## Current implementation --- 2026-12-22 (stock movement history and adjustments)
+## Release readiness review - 26 December 2026
+
+This review supersedes earlier next-step lists. Keep new accounting features, aging, staff accounts and roles deferred. Preserve the existing single-shop workflow. The original workflow and resource/implementation.md are design references. Items listed there are not automatically release requirements.
+
+### Verified in code and automated tests
+
+- Billing and stock tests cover year boundaries, GST splits, invoice rounding, batch quantities, adjustments, returns, receipt and payment allocation, reversal, carry-forward and audit history. The single-invoice receipt test checks balances and cash entries together. These are sample cases. Full report reconciliation against real shop totals is still open.
+- Backup publication now uses a flushed temporary archive beside the destination. Missing source files fail without creating empty databases. Snapshots must match the manifest and financial year. Restore checks year schema compatibility, stages complete replacements and rolls back earlier replacements on handled errors, including removal of newly added files. It refuses a target with a remaining SQLite journal or WAL.
+- New tests cover a failed overwrite, a missing year, a truncated archive, a late replacement failure, a two-year restore and recovering the previous data from its safety archive. All 40 regular tests passed. The opt-in screenshot generator was skipped.
+
+### Restore reliability - 27 December 2026
+
+ASTER holds an operating system lock for each open data folder. Restore stages replacement files and copies of the originals locally before replacing live files. An active recovery folder triggers rollback before startup opens SQLite. A missing or invalid recovery copy blocks startup. Successful restore ends the session and shows the safety archive path. Reopen ASTER and authenticate with the restored credentials. Exports in progress block restore.
+
+47 regular tests passed, including a competing process, a process exiting after replacing the account database, interrupted rollback, missing recovery data, journal protection and restoration of older account schemas. Two optional tests were skipped. Process exit does not simulate sudden hardware power loss or disk write reordering. Older builds and external SQLite tools do not observe the application lock.
+
+### Financial reconciliation - 27 December 2026
+
+A temporary year-end scenario now checks all six report loaders, dashboard totals, both party ledgers, stock movements, Day Book, cash balances and the following year's openings. It covers sales and purchase returns, cash and UPI, reversed receipts and payments, and a batch with only free units remaining. The stock report includes free units at zero cost. Customer collections now follow Day Book dates, with gross receipts by mode and reversals deducted from net collections. All 44 regular tests passed. The Excel and screenshot tests are opt-in.
+
+### Invoice recovery - 27 December 2026
+
+After a failed export, Sales Invoice offers Retry document export and Export later. Invoices > View invoice can recreate a missing PDF from a saved sale. Sample sales with local and interstate GST passed the missing-template retry test with matching workbook totals, stock and invoice counters. Windows denied Excel COM activation (0x80070005) in the sandbox. Run `cargo test --locked excel_invoice_preview -- --ignored` from aster on a desktop with Excel to check both PDF previews. Physical printing remains unverified.
+
+### About ASTER - 27 December 2026
+
+The three-dot menu opens About with build and database details, searchable offline licences and update status. Help includes a screenshot and instructions. Review 20 entries with licence identifiers only before distribution. Online update checks remain deferred.
+
+### Remaining release checks, in order
+
+1. Verify invoice creation, PDF preview and physical printing against saved totals for local and interstate sales. Keep Microsoft Excel for PDF conversion. Test the missing Excel error and confirm a failed export cannot lead to duplicate billing. The amount_words module is empty.
+2. Compare sample results with independently reconciled shop totals. Check realistic data volumes, including the invoice register's 5,000-row limit. Reports currently offer CSV.
+3. Verify power interruption in a disposable Windows VM and walk through the restore completion screen, draft removal and restored sign-in on desktop. Backups include SQLite data only. Preserve exported documents and preferences separately.
+4. Walk through high-DPI, keyboard and printing behaviour on Windows. Define the installed data layout, build and test an installer and upgrade without changing business files.
+5. Confirm separately whether delivery challans, stock transfers and dedicated printer settings from the original outline are needed. No dedicated workflows were found for them. Do not add them to this release without a business decision.
+
+## Historical implementation --- 2026-12-22 (stock movement history and adjustments)
 
 - [x] Stock has three functional workspace tabs: Overview, Movements, and
   Adjustments. Existing product/batch stock analytics remain intact. Overview
@@ -1398,7 +1434,7 @@ recovery testing on test databases remains part of regression testing.
 - Activity time is stored in UTC and shown in local time. Document dates are separate. Where a transaction lacks user information, Administrator is a role label. It does not establish who was at the computer.
 - Scope is selected document fields. Master changes and individual line edits are outside this log. Receipt allocations are represented by their parent receipt. Invoice balance edits may also appear. The log is not a financial totals report.
 - Back up before opening the new build. Restoring an older backup replaces later history. Database triggers prevent ordinary history updates and deletions but cannot prevent a database owner from replacing a file.
-- Native Windows keyboard, display scaling and large-volume performance checks remain pending. Next planned work is customer and supplier aging.
+- Native Windows keyboard, display scaling and large-volume performance checks remain pending. Aging is deferred.
 
 ## 24 December 2026 - Payments & ledger workspace
 
@@ -1407,3 +1443,10 @@ recovery testing on test databases remains part of regression testing.
 - The page reuses the existing posting, allocation, reversal and running balance logic. Accounts skips the extra history and ledger queries. The account and document queries no longer silently stop at 1,000 rows. Large-volume performance still needs a native check.
 - The offline guide now has 29 articles with updated account, customer receipt, supplier payment, payment history and ledger screenshots. The screenshot generator accepts a comma-separated ASTER_HELP_ONLY selection.
 - Headless checks cover draft protection when a customer and supplier have matching IDs, narrow and desktop layouts, allocation field widths and the illustrated guide. Native Windows high-DPI and keyboard walkthrough remains pending.
+
+## 26 December 2026 - One customer receipt workflow
+
+- Invoices > Record receipt opens Payments & ledger with the selected invoice only. A blank amount allows partial collection. Full fills the bill amount. Cancel to start a multi-bill receipt. Existing drafts are protected.
+- New collections use the same reversible customer receipt path from both screens. Previously recorded direct invoice payments remain visible and read-only. No database migration was needed.
+- Accounts distinguishes To collect, To pay and Credit balance. Day and cash books explain automatic settlement entries and reserve Other cash entry for separate movements. Updated Help and seven screenshots.
+- 38 checks passed including screenshot capture and a test with same-name customers, two invoices, opening debt, a partial receipt, reversal, ledger, active invoice payments and cash book. Cargo check and formatting passed. Native Windows walkthrough remains pending.

@@ -258,7 +258,7 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
             ui.add_space(12.0);
             notice(
                 ui,
-                "Important: close other ASTER instances before restoring. Keep the safety backup until you have verified the restored data.",
+                "Save your work first. Restoring ends this session and discards open drafts. Keep the safety backup until you verify the restored data.",
                 c::WARNING,
                 c::WARNING_CONTAINER,
                 c::WARNING_CONTAINER,
@@ -380,6 +380,11 @@ fn create_backup(app: &mut AsterApp) {
 }
 
 fn restore_backup(ctx: &egui::Context, app: &mut AsterApp) {
+    if app.invoice_export.is_running() {
+        app.notification_center
+            .error_toast("Wait for the invoice export to finish before restoring.");
+        return;
+    }
     if let Some(path) = rfd::FileDialog::new()
         .set_title("Select ASTER backup")
         .add_filter("ASTER backup", &["asterbackup"])
@@ -390,46 +395,33 @@ fn restore_backup(ctx: &egui::Context, app: &mut AsterApp) {
             None => Err("Database is unavailable.".into()),
         };
 
-        match restore_result {
-            Ok(safety_path) => {
-                let years_result = app
-                    .db
-                    .as_ref()
-                    .ok_or_else(|| "Database is unavailable.".to_owned())
-                    .and_then(|db| db.financial_years());
-
-                match years_result {
-                    Ok(years) => {
-                        app.financial_years = years;
-
-                        if !app.financial_years.contains(&app.selected_year) {
-                            if let Some(year) = app.financial_years.first() {
-                                app.selected_year = *year;
-                            }
-                        }
-
-                        app.workspace_page = crate::screens::WorkspacePage::Dashboard;
-                        app.open_pages = vec![crate::screens::WorkspacePage::Dashboard];
-
-                        app.notification_center.success_toast(format!(
-                            "Restore completed successfully. Safety backup saved at: {}",
-                            safety_path.display()
-                        ));
-                    }
-                    Err(error) => {
-                        app.notification_center.success_toast(format!(
-                            "Restore completed, but refreshing financial years failed: {error}"
-                        ));
-                    }
-                }
-
-                ctx.request_repaint();
+        let stage = match restore_result {
+            Ok(safety) => crate::app::Stage::RestoreComplete(safety.display().to_string()),
+            Err(error) if app.db.as_ref().is_some_and(|db| db.recovery_pending()) => {
+                crate::app::Stage::Error(format!(
+                    "Restore interrupted. Close and reopen ASTER for recovery. {error}"
+                ))
             }
             Err(error) => {
                 app.notification_center
                     .error_toast(format!("Restore failed: {error}"));
+                return;
             }
-        }
+        };
+        // No further workspace actions may run against a different set of accounts.
+        app.db = None;
+        app.current_user.clear();
+        app.password.clear();
+        app.current_password.clear();
+        app.new_password.clear();
+        app.confirm_password.clear();
+        app.open_pages.clear();
+        app.invoice_export = Default::default();
+        app.pdf_viewer = Default::default();
+        app.document_viewer = Default::default();
+        app.notification_center = Default::default();
+        app.set_stage(stage, ctx);
+        ctx.request_repaint();
     }
 }
 

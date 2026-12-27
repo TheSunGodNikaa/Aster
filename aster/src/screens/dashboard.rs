@@ -316,7 +316,7 @@ fn load_dashboard(
     }
 
     {
-        let mut stmt = conn.prepare("SELECT payment_mode,COALESCE(SUM(amount_paise),0) FROM customer_collection_rows WHERE payment_date BETWEEN ?1 AND ?2 GROUP BY payment_mode ORDER BY SUM(amount_paise) DESC")
+        let mut stmt = conn.prepare("SELECT mode,SUM(flow) FROM book_events WHERE kind='Receipt' AND day BETWEEN ?1 AND ?2 GROUP BY mode ORDER BY SUM(flow) DESC")
             .map_err(|e| format!("Prepare payment mix: {e}"))?;
         let rows = stmt
             .query_map(rusqlite::params![start, end], |r| {
@@ -2321,9 +2321,9 @@ fn bar_chart(ui: &mut Ui, _m: &Motion, points: &[MonthPoint]) {
 
 fn payment_mix(ui: &mut Ui, _m: &Motion, data: &DashboardData, period: Period) {
     let title = match period {
-        Period::Today => "WORKING-DAY PAYMENT MIX".to_owned(),
-        Period::SevenDays => "7-DAY PAYMENT MIX".to_owned(),
-        Period::ThirtyDays => "30-DAY PAYMENT MIX".to_owned(),
+        Period::Today => "WORKING-DAY GROSS RECEIPTS".to_owned(),
+        Period::SevenDays => "7-DAY GROSS RECEIPTS".to_owned(),
+        Period::ThirtyDays => "30-DAY GROSS RECEIPTS".to_owned(),
     };
     ui.horizontal(|ui| {
         ui.label(
@@ -2445,4 +2445,16 @@ fn top_products(ui: &mut Ui, _m: &Motion, items: &[(String, i64)]) {
 
 pub(crate) fn invalidate_after_return(ctx: &egui::Context) {
     ctx.data_mut(|d| d.remove::<Cached>(egui::Id::new("aster_dashboard_data_cache")));
+}
+
+#[cfg(test)]
+pub(super) fn reconciliation_totals(conn: &Connection, day: &str) -> [i64; 5] {
+    let data = load_dashboard(conn, Period::SevenDays, day, day).unwrap();
+    [
+        data.period_sales,
+        data.period_gst,
+        data.receivables,
+        data.stock_cost,
+        data.payments.iter().map(|p| p.amount).sum(),
+    ]
 }

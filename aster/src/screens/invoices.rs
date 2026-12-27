@@ -10,7 +10,6 @@ use std::collections::BTreeMap;
 use std::f32::consts::{PI, TAU};
 
 // ───────────────────────── Palette ─────────────────────────
-const MODES: [&str; 4] = ["Cash", "UPI", "Bank transfer", "Cheque"];
 const MONTHS: [&str; 12] = [
     "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "Jan", "Feb", "Mar",
 ];
@@ -80,6 +79,7 @@ impl Period {
 
 #[derive(Clone, Default)]
 struct Invoice {
+    customer_id: i64,
     id: i64,
     number: String,
     date: String,
@@ -116,18 +116,6 @@ struct Receipt {
 }
 
 #[derive(Clone, Default)]
-struct PaymentDraft {
-    invoice: Invoice,
-    amount: String,
-    mode: usize,
-    date: String,
-    date_picker: crate::widgets::DatePickerState,
-    reference: String,
-    notes: String,
-    error: String,
-}
-
-#[derive(Clone, Default)]
 struct State {
     year: i32,
     loaded: bool,
@@ -139,11 +127,10 @@ struct State {
     period: Period,
     customer: Option<String>,
     invoices: Vec<Invoice>,
-    payment: Option<PaymentDraft>,
     history_for: Option<i64>,
+    missing_pdf: Option<(i64, String)>,
     history: Vec<Receipt>,
     error: String,
-    message: String,
 
     // screen-open animation bookkeeping
     seen: bool,
@@ -326,12 +313,13 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
             state.seen = true;
             state.intro_start = now;
             state.epoch = state.epoch.wrapping_add(1);
-            state.message.clear();
-            state.payment = None;
             state.history_for = None;
             state.history.clear();
         }
 
+        if opened || state.year != app.selected_year {
+            state.missing_pdf = None;
+        }
         if opened || !state.loaded || state.year != app.selected_year {
             load(app, &mut state);
         }
@@ -533,19 +521,13 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
 
         // Actions raised by the register.
         if let Some(invoice) = open_payment {
-            state.payment = Some(PaymentDraft {
-                invoice,
-                amount: String::new(),
-                mode: 0,
-                date: crate::date::parse_dmy_or_iso(&app.date_text)
-                    .map(crate::date::format_iso)
-                    .unwrap_or_default(),
-                date_picker: crate::widgets::DatePickerState::default(),
-                reference: String::new(),
-                notes: String::new(),
-                error: String::new(),
-            });
-            state.message.clear();
+            super::accounts::payments::open_invoice_receipt(
+                &ctx,
+                app,
+                invoice.customer_id,
+                invoice.id,
+                &invoice.number,
+            );
         }
 
         if let Some(invoice_id) = open_history {
@@ -561,6 +543,9 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
             {
                 match crate::invoice_export::invoice_file_paths(app.selected_year, &invoice.number)
                 {
+                    Ok((pdf_path, _)) if !pdf_path.exists() => {
+                        state.missing_pdf = Some((invoice_id, invoice.number.clone()));
+                    }
                     Ok((pdf_path, xlsx_path)) => {
                         app.pdf_viewer
                             .open(&ctx, pdf_path, xlsx_path, invoice.number.clone())
@@ -570,38 +555,40 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
             }
         }
 
-        // Dialogs
-        let mut cancel = false;
-        let mut save = false;
-        let mut close_history = false;
-
-        // Esc closes the top-most dialog.
-        if ctx.input(|i| i.key_pressed(Key::Escape)) {
-            if state.history_for.is_some() {
-                close_history = true;
-            } else if state.payment.is_some() {
-                cancel = true;
+        if let Some((id, number)) = state.missing_pdf.clone() {
+            let mut close = false;
+            let modal=egui::Modal::new(egui::Id::new("missing_invoice_pdf")).frame(crate::widgets::dialog_frame(&ctx,1.)).show(&ctx,|ui|{
+                ui.set_width(360.);
+                ui.heading("Invoice PDF missing");
+                ui.label(format!("Invoice {number} is saved. Create its PDF with Excel using the saved sale. Stock and balances stay unchanged."));
+                if app.invoice_export.is_running(){
+                    ui.spinner();
+                    ui.label("An export is running. Reopen the invoice when it finishes.");
+                }else{
+                    ui.label("Any existing workbook will be kept.");
+                }
+                ui.add_space(10.);
+                ui.horizontal(|ui|{
+                    if ui.add_enabled(!app.invoice_export.is_running(),egui::Button::new("Create PDF")).clicked(){
+                        match app.db.as_ref().ok_or_else(||"Database unavailable.".to_owned()).and_then(|db|db.sales_invoice_detail(state.year,id)){
+                            Ok(invoice) if invoice.invoice_no==number=>{
+                                app.invoice_export.start(crate::invoice_export::InvoiceExportRequest{year:state.year,invoice,recover_missing:true});
+                                app.notification_center.info_toast("Creating PDF. Reopen the invoice when the export finishes.");
+                                close=true;
+                            }
+                            Ok(_)=>app.notification_center.error_toast("Invoice changed. Refresh the register."),
+                            Err(e)=>app.notification_center.error_toast(e),
+                        }
+                    }
+                    close |= ui.button("Cancel").clicked();
+                });
+            });
+            if close || modal.should_close() {
+                state.missing_pdf = None;
             }
         }
-
-        let pay_p = open_progress(&ctx, "payment", state.payment.is_some(), now);
+        let mut close_history = ctx.input(|i| i.key_pressed(Key::Escape));
         let his_p = open_progress(&ctx, "history", state.history_for.is_some(), now);
-
-        if let Some(payment) = state.payment.as_mut() {
-            backdrop(&ctx, "inv_backdrop_payment", pay_p);
-            payment_window(
-                &ctx,
-                payment,
-                &mut cancel,
-                &mut save,
-                pay_p,
-                app.selected_year,
-            );
-        }
-        if cancel {
-            state.payment = None;
-        }
-
         if let Some(invoice_id) = state.history_for {
             let invoice = state.invoices.iter().find(|i| i.id == invoice_id).cloned();
             if backdrop(&ctx, "inv_backdrop_history", his_p) {
@@ -620,48 +607,6 @@ pub(crate) fn show(ui: &mut egui::Ui, app: &mut AsterApp) {
             state.history.clear();
         }
 
-        if save {
-            if let Some(payment) = state.payment.clone() {
-                let amount = parse_rupees(&payment.amount).unwrap_or(0);
-                let mode = MODES.get(payment.mode).copied().unwrap_or("Cash");
-
-                let result = app
-                    .db
-                    .as_ref()
-                    .ok_or_else(|| "Database connection is unavailable.".to_owned())
-                    .and_then(|db| {
-                        db.record_sales_payment(
-                            app.selected_year,
-                            payment.invoice.id,
-                            amount,
-                            mode,
-                            &payment.date,
-                            &payment.reference,
-                            &payment.notes,
-                        )
-                    });
-
-                match result {
-                    Ok(_) => {
-                        state.payment = None;
-                        app.notification_center.success_toast(format!(
-                            "Payment saved for {}. The invoice balance has been updated.",
-                            payment.invoice.number
-                        ));
-                        load(app, &mut state);
-                        if let Some(invoice_id) = state.history_for {
-                            load_history(app, &mut state, invoice_id);
-                        }
-                    }
-                    Err(error) => {
-                        if let Some(form) = state.payment.as_mut() {
-                            form.error = error;
-                        }
-                    }
-                }
-            }
-        }
-
         ctx.data_mut(|d| d.insert_temp(state_id, state));
     });
 }
@@ -678,15 +623,17 @@ fn header(ui: &mut Ui, app: &AsterApp, state: &mut State) {
                     .color(c::PRIMARY),
             );
             ui.label(
-                RichText::new("Invoice Management")
+                RichText::new("Invoices")
                     .font(crate::theme::body(26.0))
                     .family(crate::theme::display_family())
                     .color(c::ON_SURFACE),
             );
             ui.label(
-                RichText::new("Track balances, record collections and review receipts.")
-                    .font(crate::theme::body(12.5))
-                    .color(c::ON_SURFACE_VARIANT),
+                RichText::new(
+                    "Find a sale, view its bill or record a receipt in Payments & ledger.",
+                )
+                .font(crate::theme::body(12.5))
+                .color(c::ON_SURFACE_VARIANT),
             );
         });
 
@@ -1156,7 +1103,7 @@ fn register_card(
         section_title(
             ui,
             "Invoice register",
-            "Search, sort, filter by customer, period or status, and record payments",
+            "Select Record receipt to collect against one bill.",
         );
         ui.add_space(14.0);
 
@@ -1300,306 +1247,338 @@ fn register_card(
         ui.add_space(14.0);
 
         // ── Column widths (the frames below add 12px padding either side)
-        let inner_w = (ui.available_width() - 24.0).max(720.0);
-        let rem = (inner_w - ACTIONS_W).max(480.0);
-        let fractions = [0.13_f32, 0.11, 0.20, 0.12, 0.15, 0.14, 0.15];
-        let w: Vec<f32> = fractions.iter().map(|f| f * rem).collect();
-
-        // ── Header row (click a column to sort)
-        egui::Frame::new()
-            .fill(c::SURFACE_CONTAINER_LOW)
-            .corner_radius(CornerRadius {
-                nw: 8,
-                ne: 8,
-                sw: 0,
-                se: 0,
-            })
-            .inner_margin(Margin::symmetric(12, 4))
+        ScrollArea::horizontal()
+            .id_salt("invoice_register_columns")
+            .auto_shrink([false, true])
             .show(ui, |ui| {
-                ui.set_min_width(ui.available_width());
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 0.0;
-                    let columns: [(&str, Align, Option<SortKey>); 7] = [
-                        ("INVOICE", Align::Min, Some(SortKey::Invoice)),
-                        ("DATE", Align::Min, Some(SortKey::Date)),
-                        ("CUSTOMER", Align::Min, Some(SortKey::Customer)),
-                        ("STATUS", Align::Min, None),
-                        ("NET TOTAL", Align::Max, Some(SortKey::Total)),
-                        ("RECEIVED", Align::Max, Some(SortKey::Received)),
-                        ("BALANCE", Align::Max, Some(SortKey::Balance)),
-                    ];
-                    for (i, (label, align, key)) in columns.into_iter().enumerate() {
-                        cell(ui, w[i], 30.0, align, |ui| match key {
-                            Some(key) => {
-                                let active = state.sort_key == key;
-                                let arrow = if !active {
-                                    ""
-                                } else if state.sort_asc {
-                                    "  ▲"
-                                } else {
-                                    "  ▼"
-                                };
-                                let r = ui.add(
-                                    egui::Button::new(
-                                        RichText::new(format!("{label}{arrow}"))
-                                            .font(crate::theme::body(11.0))
-                                            .strong()
-                                            .color(if active {
-                                                c::PRIMARY
+                ui.set_min_width(ui.available_width().max(1090.));
+                let inner_w = ui.available_width() - 26.;
+                let rem = inner_w - ACTIONS_W;
+                let w = [
+                    146.,
+                    100.,
+                    rem - 146. - 100. - 94. - 3. * 110.,
+                    94.,
+                    110.,
+                    110.,
+                    110.,
+                ];
+
+                // ── Header row (click a column to sort)
+                egui::Frame::new()
+                    .fill(c::SURFACE_CONTAINER_LOW)
+                    .corner_radius(CornerRadius {
+                        nw: 8,
+                        ne: 8,
+                        sw: 0,
+                        se: 0,
+                    })
+                    .inner_margin(Margin::symmetric(12, 4))
+                    .show(ui, |ui| {
+                        ui.set_min_width(ui.available_width());
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 0.0;
+                            let columns: [(&str, Align, Option<SortKey>); 7] = [
+                                ("INVOICE", Align::Min, Some(SortKey::Invoice)),
+                                ("DATE", Align::Min, Some(SortKey::Date)),
+                                ("CUSTOMER", Align::Min, Some(SortKey::Customer)),
+                                ("STATUS", Align::Min, None),
+                                ("NET TOTAL", Align::Max, Some(SortKey::Total)),
+                                ("RECEIVED", Align::Max, Some(SortKey::Received)),
+                                ("BALANCE", Align::Max, Some(SortKey::Balance)),
+                            ];
+                            for (i, (label, align, key)) in columns.into_iter().enumerate() {
+                                cell(ui, w[i], 30.0, align, |ui| match key {
+                                    Some(key) => {
+                                        let active = state.sort_key == key;
+                                        let arrow = if !active {
+                                            ""
+                                        } else if state.sort_asc {
+                                            "  ▲"
+                                        } else {
+                                            "  ▼"
+                                        };
+                                        let r = ui.add(
+                                            egui::Button::new(
+                                                RichText::new(format!("{label}{arrow}"))
+                                                    .font(crate::theme::body(11.0))
+                                                    .strong()
+                                                    .color(if active {
+                                                        c::PRIMARY
+                                                    } else {
+                                                        c::ON_SURFACE_VARIANT
+                                                    }),
+                                            )
+                                            .frame(false),
+                                        );
+                                        if r.on_hover_text("Click to sort").clicked() {
+                                            if active {
+                                                state.sort_asc = !state.sort_asc;
                                             } else {
-                                                c::ON_SURFACE_VARIANT
-                                            }),
-                                    )
-                                    .frame(false),
-                                );
-                                if r.on_hover_text("Click to sort").clicked() {
-                                    if active {
-                                        state.sort_asc = !state.sort_asc;
-                                    } else {
-                                        state.sort_key = key;
-                                        state.sort_asc =
-                                            matches!(key, SortKey::Invoice | SortKey::Customer);
+                                                state.sort_key = key;
+                                                state.sort_asc = matches!(
+                                                    key,
+                                                    SortKey::Invoice | SortKey::Customer
+                                                );
+                                            }
+                                        }
                                     }
-                                }
+                                    None => {
+                                        ui.label(caps(label));
+                                    }
+                                });
                             }
-                            None => {
-                                ui.label(caps(label));
-                            }
+                            cell(ui, ACTIONS_W, 30.0, Align::Max, |ui| {
+                                ui.label(caps("ACTIONS"));
+                            });
                         });
-                    }
-                    cell(ui, ACTIONS_W, 30.0, Align::Max, |ui| {
-                        ui.label(caps("ACTIONS"));
                     });
-                });
-            });
 
-        // ── Rows: exactly VISIBLE_ROWS tall before it needs to scroll
-        egui::Frame::new()
-            .stroke(Stroke::new(1.0_f32, c::OUTLINE_VARIANT))
-            .corner_radius(CornerRadius {
-                nw: 0,
-                ne: 0,
-                sw: 8,
-                se: 8,
-            })
-            .show(ui, |ui| {
-                ui.set_min_width(ui.available_width());
-                ui.spacing_mut().item_spacing.y = 0.0;
+                // ── Rows: exactly VISIBLE_ROWS tall before it needs to scroll
+                egui::Frame::new()
+                    .stroke(Stroke::new(1.0_f32, c::OUTLINE_VARIANT))
+                    .corner_radius(CornerRadius {
+                        nw: 0,
+                        ne: 0,
+                        sw: 8,
+                        se: 8,
+                    })
+                    .show(ui, |ui| {
+                        ui.set_min_width(ui.available_width());
+                        ui.spacing_mut().item_spacing.y = 0.0;
 
-                let total_rows = filtered.len();
-                if total_rows == 0 {
-                    ui.add_space(34.0);
-                    ui.vertical_centered(|ui| {
-                        ui.label(
-                            RichText::new("No matching invoices")
-                                .font(crate::theme::body(16.0))
-                                .family(crate::theme::heading_family())
-                                .color(c::ON_SURFACE),
-                        );
-                        ui.add_space(4.0);
-                        ui.label(
-                            RichText::new("Try a different search, customer, period or status.")
-                                .font(crate::theme::body(13.0))
-                                .color(c::ON_SURFACE_VARIANT),
-                        );
-                    });
-                    ui.add_space(34.0);
-                    return;
-                }
-
-                let row_height = crate::theme::density(ui.ctx()).row_height();
-                let visible_h = total_rows.min(VISIBLE_ROWS) as f32 * row_height;
-                ScrollArea::vertical()
-                    .id_salt("invoice_register_rows")
-                    .auto_shrink([false, false])
-                    .min_scrolled_height(visible_h)
-                    .max_height(visible_h)
-                    .show_rows(ui, row_height, total_rows, |ui, range| {
-                        for idx in range {
-                            let invoice = filtered[idx];
-                            let width = ui.available_width();
-                            let (rect, resp) = ui
-                                .allocate_exact_size(Vec2::new(width, row_height), Sense::click());
-
-                            let hovering = ui.rect_contains_pointer(rect);
-                            let hot = ctx.animate_bool_with_time(
-                                Id::unique(("inv_row_hover", invoice.id)),
-                                hovering,
-                                crate::theme::anim(&ctx),
-                            );
-                            let base = if idx % 2 == 0 {
-                                c::SURFACE
-                            } else {
-                                c::SURFACE_LOW
-                            };
-                            ui.painter().rect_filled(
-                                rect,
-                                0.0,
-                                mix(base, c::PRIMARY_CONTAINER, hot * 0.8),
-                            );
-                            if hot > 0.01 {
-                                ui.painter().rect_filled(
-                                    Rect::from_min_size(rect.min, Vec2::new(3.0, row_height)),
-                                    0.0,
-                                    c::PRIMARY.gamma_multiply(hot),
-                                );
-                            }
-                            if resp.double_clicked() {
-                                *open_invoice = Some(invoice.id);
-                            }
-
-                            let inner = Rect::from_min_max(
-                                rect.min + Vec2::new(12.0, 0.0),
-                                rect.max - Vec2::new(12.0, 0.0),
-                            );
-                            let mut row = ui.new_child(
-                                egui::UiBuilder::new()
-                                    .max_rect(inner)
-                                    .layout(Layout::left_to_right(Align::Center)),
-                            );
-                            row.spacing_mut().item_spacing.x = 0.0;
-                            row.spacing_mut().item_spacing.y = 0.0;
-                            let row = &mut row;
-
-                            cell(row, w[0], row_height, Align::Min, |ui| {
+                        let total_rows = filtered.len();
+                        if total_rows == 0 {
+                            ui.add_space(34.0);
+                            ui.vertical_centered(|ui| {
                                 ui.label(
-                                    RichText::new(&invoice.number)
-                                        .font(crate::theme::mono(14.0))
-                                        .strong()
+                                    RichText::new("No matching invoices")
+                                        .font(crate::theme::body(16.0))
+                                        .family(crate::theme::heading_family())
                                         .color(c::ON_SURFACE),
                                 );
-                            });
-                            cell(row, w[1], row_height, Align::Min, |ui| {
+                                ui.add_space(4.0);
                                 ui.label(
-                                    RichText::new(&invoice.date)
-                                        .font(crate::theme::body(13.5))
-                                        .color(c::ON_SURFACE_VARIANT),
-                                );
-                            });
-                            cell(row, w[2], row_height, Align::Min, |ui| {
-                                let max_chars = ((w[2] / 7.6) as usize).max(8);
-                                let r = ui.add(
-                                    egui::Button::new(
-                                        RichText::new(truncate(&invoice.customer, max_chars))
-                                            .font(crate::theme::body(14.0))
-                                            .color(c::ON_SURFACE),
+                                    RichText::new(
+                                        "Try a different search, customer, period or status.",
                                     )
-                                    .frame(false),
+                                    .font(crate::theme::body(13.0))
+                                    .color(c::ON_SURFACE_VARIANT),
                                 );
-                                if r.on_hover_text(format!(
-                                    "{} — click to show only this customer",
-                                    invoice.customer
-                                ))
-                                .clicked()
-                                {
-                                    state.customer = Some(invoice.customer.clone());
-                                }
                             });
-                            cell(row, w[3], row_height, Align::Min, |ui| {
-                                let (text, fg, bg) = invoice.status();
-                                badge(ui, text, fg, bg);
-                                // tiny collected-progress bar under the badge
-                                ui.add_space(3.0);
-                                let (bar, _) =
-                                    ui.allocate_exact_size(Vec2::new(46.0, 3.0), Sense::hover());
-                                ui.painter().rect_filled(
-                                    bar,
-                                    CornerRadius::same(2),
-                                    c::OUTLINE_VARIANT,
-                                );
-                                if invoice.total > 0 {
-                                    let frac = (invoice.received as f32 / invoice.total as f32)
-                                        .clamp(0.0, 1.0);
+                            ui.add_space(34.0);
+                            return;
+                        }
+
+                        let row_height = crate::theme::density(ui.ctx()).row_height();
+                        let visible_h = total_rows.min(VISIBLE_ROWS) as f32 * row_height;
+                        ScrollArea::vertical()
+                            .id_salt("invoice_register_rows")
+                            .auto_shrink([false, false])
+                            .min_scrolled_height(visible_h)
+                            .max_height(visible_h)
+                            .show_rows(ui, row_height, total_rows, |ui, range| {
+                                for idx in range {
+                                    let invoice = filtered[idx];
+                                    let width = ui.available_width();
+                                    let (rect, resp) = ui.allocate_exact_size(
+                                        Vec2::new(width, row_height),
+                                        Sense::click(),
+                                    );
+
+                                    let hovering = ui.rect_contains_pointer(rect);
+                                    let hot = ctx.animate_bool_with_time(
+                                        Id::unique(("inv_row_hover", invoice.id)),
+                                        hovering,
+                                        crate::theme::anim(&ctx),
+                                    );
+                                    let base = if idx % 2 == 0 {
+                                        c::SURFACE
+                                    } else {
+                                        c::SURFACE_LOW
+                                    };
                                     ui.painter().rect_filled(
-                                        Rect::from_min_size(
-                                            bar.min,
-                                            Vec2::new(bar.width() * frac, bar.height()),
-                                        ),
-                                        CornerRadius::same(2),
-                                        fg,
+                                        rect,
+                                        0.0,
+                                        mix(base, c::PRIMARY_CONTAINER, hot * 0.8),
+                                    );
+                                    if hot > 0.01 {
+                                        ui.painter().rect_filled(
+                                            Rect::from_min_size(
+                                                rect.min,
+                                                Vec2::new(3.0, row_height),
+                                            ),
+                                            0.0,
+                                            c::PRIMARY.gamma_multiply(hot),
+                                        );
+                                    }
+                                    if resp.double_clicked() {
+                                        *open_invoice = Some(invoice.id);
+                                    }
+
+                                    let inner = Rect::from_min_max(
+                                        rect.min + Vec2::new(12.0, 0.0),
+                                        rect.max - Vec2::new(12.0, 0.0),
+                                    );
+                                    let mut row = ui.new_child(
+                                        egui::UiBuilder::new()
+                                            .max_rect(inner)
+                                            .layout(Layout::left_to_right(Align::Center)),
+                                    );
+                                    row.spacing_mut().item_spacing.x = 0.0;
+                                    row.spacing_mut().item_spacing.y = 0.0;
+                                    let row = &mut row;
+
+                                    cell(row, w[0], row_height, Align::Min, |ui| {
+                                        ui.label(
+                                            RichText::new(&invoice.number)
+                                                .font(crate::theme::mono(13.0))
+                                                .strong()
+                                                .color(c::ON_SURFACE),
+                                        );
+                                    });
+                                    cell(row, w[1], row_height, Align::Min, |ui| {
+                                        ui.label(
+                                            RichText::new(
+                                                crate::date::iso_to_dmy(&invoice.date)
+                                                    .unwrap_or_else(|| invoice.date.clone()),
+                                            )
+                                            .font(crate::theme::body(13.5))
+                                            .color(c::ON_SURFACE_VARIANT),
+                                        );
+                                    });
+                                    cell(row, w[2], row_height, Align::Min, |ui| {
+                                        let max_chars = ((w[2] / 7.6) as usize).max(8);
+                                        let r = ui.add(
+                                            egui::Button::new(
+                                                RichText::new(truncate(
+                                                    &invoice.customer,
+                                                    max_chars,
+                                                ))
+                                                .font(crate::theme::body(14.0))
+                                                .color(c::ON_SURFACE),
+                                            )
+                                            .frame(false),
+                                        );
+                                        if r.on_hover_text(format!(
+                                            "{} — click to show only this customer",
+                                            invoice.customer
+                                        ))
+                                        .clicked()
+                                        {
+                                            state.customer = Some(invoice.customer.clone());
+                                        }
+                                    });
+                                    cell(row, w[3], row_height, Align::Min, |ui| {
+                                        let (text, fg, bg) = invoice.status();
+                                        badge(ui, text, fg, bg);
+                                        // tiny collected-progress bar under the badge
+                                        ui.add_space(3.0);
+                                        let (bar, _) = ui.allocate_exact_size(
+                                            Vec2::new(46.0, 3.0),
+                                            Sense::hover(),
+                                        );
+                                        ui.painter().rect_filled(
+                                            bar,
+                                            CornerRadius::same(2),
+                                            c::OUTLINE_VARIANT,
+                                        );
+                                        if invoice.total > 0 {
+                                            let frac = (invoice.received as f32
+                                                / invoice.total as f32)
+                                                .clamp(0.0, 1.0);
+                                            ui.painter().rect_filled(
+                                                Rect::from_min_size(
+                                                    bar.min,
+                                                    Vec2::new(bar.width() * frac, bar.height()),
+                                                ),
+                                                CornerRadius::same(2),
+                                                fg,
+                                            );
+                                        }
+                                    });
+                                    cell(row, w[4], row_height, Align::Max, |ui| {
+                                        ui.label(
+                                            RichText::new(format_paise(invoice.total))
+                                                .font(crate::theme::mono(13.5))
+                                                .color(c::ON_SURFACE),
+                                        );
+                                    });
+                                    cell(row, w[5], row_height, Align::Max, |ui| {
+                                        ui.label(
+                                            RichText::new(format_paise(invoice.received))
+                                                .font(crate::theme::mono(13.5))
+                                                .color(c::SUCCESS_TEXT),
+                                        );
+                                    });
+                                    cell(row, w[6], row_height, Align::Max, |ui| {
+                                        ui.label(
+                                            RichText::new(format_paise(invoice.balance()))
+                                                .font(crate::theme::mono(13.5))
+                                                .strong()
+                                                .color(if invoice.balance() > 0 {
+                                                    c::WARNING
+                                                } else {
+                                                    c::ON_SURFACE_VARIANT
+                                                }),
+                                        );
+                                    });
+
+                                    row.allocate_ui_with_layout(
+                                        Vec2::new(ACTIONS_W, row_height),
+                                        Layout::right_to_left(Align::Center),
+                                        |ui| {
+                                            ui.spacing_mut().item_spacing.x = 6.0;
+                                            ui.spacing_mut().button_padding = Vec2::new(9.0, 5.0);
+                                            if ui
+                                                .add(
+                                                    egui::Button::new(
+                                                        RichText::new("View invoice")
+                                                            .font(crate::theme::body(13.0)),
+                                                    )
+                                                    .min_size(Vec2::new(0.0, 30.0)),
+                                                )
+                                                .on_hover_text(
+                                                    "Open invoice (or double-click the row)",
+                                                )
+                                                .clicked()
+                                            {
+                                                *open_invoice = Some(invoice.id);
+                                            }
+                                            if ui
+                                                .add(
+                                                    egui::Button::new(
+                                                        RichText::new("History")
+                                                            .font(crate::theme::body(13.0)),
+                                                    )
+                                                    .min_size(Vec2::new(0.0, 30.0)),
+                                                )
+                                                .clicked()
+                                            {
+                                                *open_history = Some(invoice.id);
+                                            }
+                                            if invoice.balance() > 0
+                                                && ui
+                                                    .add(
+                                                        egui::Button::new(
+                                                            RichText::new("Record receipt")
+                                                                .font(crate::theme::body(13.0))
+                                                                .strong()
+                                                                .color(c::ON_PRIMARY),
+                                                        )
+                                                        .fill(c::PRIMARY)
+                                                        .min_size(Vec2::new(0.0, 30.0)),
+                                                    )
+                                                    .clicked()
+                                            {
+                                                *open_payment = Some(invoice.clone());
+                                            }
+                                        },
                                     );
                                 }
                             });
-                            cell(row, w[4], row_height, Align::Max, |ui| {
-                                ui.label(
-                                    RichText::new(format_paise(invoice.total))
-                                        .font(crate::theme::mono(13.5))
-                                        .color(c::ON_SURFACE),
-                                );
-                            });
-                            cell(row, w[5], row_height, Align::Max, |ui| {
-                                ui.label(
-                                    RichText::new(format_paise(invoice.received))
-                                        .font(crate::theme::mono(13.5))
-                                        .color(c::SUCCESS_TEXT),
-                                );
-                            });
-                            cell(row, w[6], row_height, Align::Max, |ui| {
-                                ui.label(
-                                    RichText::new(format_paise(invoice.balance()))
-                                        .font(crate::theme::mono(13.5))
-                                        .strong()
-                                        .color(if invoice.balance() > 0 {
-                                            c::WARNING
-                                        } else {
-                                            c::ON_SURFACE_VARIANT
-                                        }),
-                                );
-                            });
-
-                            row.allocate_ui_with_layout(
-                                Vec2::new(ACTIONS_W, row_height),
-                                Layout::right_to_left(Align::Center),
-                                |ui| {
-                                    ui.spacing_mut().item_spacing.x = 6.0;
-                                    ui.spacing_mut().button_padding = Vec2::new(9.0, 5.0);
-                                    if ui
-                                        .add(
-                                            egui::Button::new(
-                                                RichText::new("View invoice")
-                                                    .font(crate::theme::body(13.0)),
-                                            )
-                                            .min_size(Vec2::new(0.0, 30.0)),
-                                        )
-                                        .on_hover_text("Open invoice (or double-click the row)")
-                                        .clicked()
-                                    {
-                                        *open_invoice = Some(invoice.id);
-                                    }
-                                    if ui
-                                        .add(
-                                            egui::Button::new(
-                                                RichText::new("History")
-                                                    .font(crate::theme::body(13.0)),
-                                            )
-                                            .min_size(Vec2::new(0.0, 30.0)),
-                                        )
-                                        .clicked()
-                                    {
-                                        *open_history = Some(invoice.id);
-                                    }
-                                    if invoice.balance() > 0
-                                        && ui
-                                            .add(
-                                                egui::Button::new(
-                                                    RichText::new("＋ Record payment")
-                                                        .font(crate::theme::body(13.0))
-                                                        .strong()
-                                                        .color(c::ON_PRIMARY),
-                                                )
-                                                .fill(c::PRIMARY)
-                                                .min_size(Vec2::new(0.0, 30.0)),
-                                            )
-                                            .clicked()
-                                    {
-                                        *open_payment = Some(invoice.clone());
-                                    }
-                                },
-                            );
-                        }
                     });
             });
-
         // ── Footer: counts, totals in view, CSV export
         ui.add_space(10.0);
         let view_total: i64 = filtered.iter().map(|i| i.total).sum();
@@ -1646,11 +1625,7 @@ fn register_card(
                 if just_copied {
                     ctx.request_repaint_after(std::time::Duration::from_millis(200));
                 }
-                let label = if just_copied {
-                    "✓  Copied"
-                } else {
-                    "⧉  Copy as CSV"
-                };
+                let label = if just_copied { "Copied" } else { "Copy as CSV" };
                 let button = egui::Button::new(
                     RichText::new(label)
                         .font(crate::theme::body(13.0))
@@ -1676,250 +1651,6 @@ fn register_card(
 }
 
 // ───────────────────────── Dialogs ─────────────────────────
-fn payment_window(
-    ctx: &egui::Context,
-    p: &mut PaymentDraft,
-    cancel: &mut bool,
-    save: &mut bool,
-    progress: f32,
-    year: i32,
-) {
-    egui::Window::new("record_payment_window")
-        .title_bar(false)
-        .collapsible(false)
-        .resizable(false)
-        .order(egui::Order::Foreground)
-        .anchor(
-            Align2::CENTER_CENTER,
-            Vec2::new(0.0, (1.0 - progress) * 18.0),
-        )
-        .frame(crate::widgets::dialog_frame(ctx, progress))
-        .show(ctx, |ui| {
-            ui.set_opacity(progress);
-            apply_style(ui);
-            ui.set_width(520.0);
-
-            ui.horizontal(|ui| {
-                ui.vertical(|ui| {
-                    ui.label(
-                        RichText::new("Record payment")
-                            .font(crate::theme::body(22.0))
-                            .strong()
-                            .color(c::ON_SURFACE),
-                    );
-                    ui.add_space(2.0);
-                    ui.label(
-                        RichText::new(&p.invoice.customer)
-                            .font(crate::theme::body(15.0))
-                            .strong()
-                            .color(c::PRIMARY),
-                    );
-                    ui.label(
-                        RichText::new(format!("{}  ·  {}", p.invoice.number, p.invoice.date))
-                            .font(crate::theme::body(13.0))
-                            .color(c::ON_SURFACE_VARIANT),
-                    );
-                });
-                ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-                    if ui.button("✕").clicked() {
-                        *cancel = true;
-                    }
-                });
-            });
-
-            ui.add_space(14.0);
-            ui.columns(3, |cols| {
-                small_metric(
-                    &mut cols[0],
-                    "NET INVOICE TOTAL",
-                    &format_paise(p.invoice.total),
-                    c::ON_SURFACE,
-                );
-                small_metric(
-                    &mut cols[1],
-                    "RECEIVED",
-                    &format_paise(p.invoice.received),
-                    c::SUCCESS_TEXT,
-                );
-                small_metric(
-                    &mut cols[2],
-                    "BALANCE DUE",
-                    &format_paise(p.invoice.balance()),
-                    c::WARNING,
-                );
-            });
-
-            let balance = p.invoice.balance();
-            let parsed = parse_rupees(&p.amount);
-            let amount_err = if p.amount.trim().is_empty() {
-                None
-            } else {
-                match parsed {
-                    None => Some("Enter a valid amount, e.g. 1250 or 1250.50"),
-                    Some(v) if v > balance => Some("Amount is more than the balance due"),
-                    _ => None,
-                }
-            };
-            let date_ok = crate::date::in_financial_year(&p.date, year);
-
-            ui.add_space(16.0);
-            ui.label(caps("AMOUNT RECEIVED (₹)"));
-            ui.horizontal(|ui| {
-                let width = (ui.available_width() - 132.0).max(120.0);
-                ui.add_sized(
-                    [width, 38.0],
-                    egui::TextEdit::singleline(&mut p.amount)
-                        .hint_text("e.g. 1250.00")
-                        .font(crate::theme::body(17.0)),
-                );
-                if ui
-                    .add_sized([120.0, 38.0], egui::Button::new("Full balance"))
-                    .clicked()
-                {
-                    p.amount = rupees_string(balance);
-                }
-            });
-            if let Some(err) = amount_err {
-                ui.label(
-                    RichText::new(err)
-                        .font(crate::theme::body(12.5))
-                        .color(c::ERROR),
-                );
-            }
-
-            ui.add_space(12.0);
-            ui.columns(2, |cols| {
-                let date_display =
-                    crate::date::iso_to_dmy(&p.date).unwrap_or_else(|| p.date.clone());
-                let date_response = crate::widgets::date_field(
-                    &mut cols[0],
-                    "PAYMENT DATE",
-                    &date_display,
-                    p.date_picker.is_open(),
-                );
-                if date_response.clicked() {
-                    p.date_picker.open_for(&p.date);
-                }
-                let (min, max) = crate::date::financial_year_bounds(year);
-                if let Some(picked) = p.date_picker.show(
-                    ctx,
-                    "invoice_payment_date_picker",
-                    date_response.rect,
-                    &p.date,
-                    Some(&min),
-                    Some(&max),
-                ) {
-                    p.date = picked;
-                }
-                if !date_ok {
-                    cols[0].label(
-                        RichText::new("Choose a date within the financial year")
-                            .font(crate::theme::body(12.5))
-                            .color(c::ERROR),
-                    );
-                }
-                field(
-                    &mut cols[1],
-                    "REFERENCE / TRANSACTION ID",
-                    &mut p.reference,
-                    "Optional UPI or bank ref",
-                );
-            });
-
-            ui.add_space(12.0);
-            ui.label(caps("PAYMENT MODE"));
-            ui.horizontal(|ui| {
-                for (i, mode) in MODES.iter().enumerate() {
-                    let selected = p.mode == i;
-                    let t = ui.ctx().animate_bool_with_time(
-                        Id::unique(("inv_mode_chip", i)),
-                        selected,
-                        crate::theme::anim(ui.ctx()),
-                    );
-                    let button = egui::Button::new(
-                        RichText::new(*mode)
-                            .font(crate::theme::body(13.5))
-                            .strong()
-                            .color(mix(c::ON_SURFACE_VARIANT, c::PRIMARY, t)),
-                    )
-                    .fill(mix(c::SURFACE, c::PRIMARY_CONTAINER, t))
-                    .stroke(Stroke::new(1.0_f32, mix(c::OUTLINE_VARIANT, c::PRIMARY, t)))
-                    .corner_radius(CornerRadius::same(8))
-                    .min_size(Vec2::new(0.0, 34.0));
-                    if ui.add(button).clicked() {
-                        p.mode = i;
-                    }
-                }
-            });
-
-            ui.add_space(12.0);
-            ui.label(caps("NOTES (OPTIONAL)"));
-            ui.add(
-                egui::TextEdit::multiline(&mut p.notes)
-                    .desired_rows(2)
-                    .desired_width(f32::INFINITY)
-                    .hint_text("Collection note or receipt details"),
-            );
-
-            if !p.error.is_empty() {
-                ui.add_space(8.0);
-                ui.label(
-                    RichText::new(&p.error)
-                        .font(crate::theme::body(13.0))
-                        .strong()
-                        .color(c::ERROR),
-                );
-            }
-
-            ui.add_space(16.0);
-            ui.separator();
-            ui.add_space(8.0);
-
-            let valid = parsed.is_some_and(|v| v > 0 && v <= balance) && date_ok;
-            let remaining = parsed.map_or(balance, |v| (balance - v).max(0));
-
-            ui.horizontal(|ui| {
-                ui.vertical(|ui| {
-                    ui.label(caps("BALANCE AFTER PAYMENT"));
-                    ui.label(
-                        RichText::new(format_paise(remaining))
-                            .font(crate::theme::body(17.0))
-                            .strong()
-                            .color(if remaining == 0 {
-                                c::SUCCESS_TEXT
-                            } else {
-                                c::WARNING
-                            }),
-                    );
-                });
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui
-                        .add_enabled(
-                            valid,
-                            egui::Button::new(
-                                RichText::new("Save receipt")
-                                    .font(crate::theme::body(14.5))
-                                    .strong()
-                                    .color(c::ON_PRIMARY),
-                            )
-                            .fill(c::PRIMARY)
-                            .min_size(Vec2::new(140.0, 38.0)),
-                        )
-                        .clicked()
-                    {
-                        *save = true;
-                    }
-                    if ui
-                        .add(egui::Button::new("Cancel").min_size(Vec2::new(90.0, 38.0)))
-                        .clicked()
-                    {
-                        *cancel = true;
-                    }
-                });
-            });
-        });
-}
-
 fn history_window(
     ctx: &egui::Context,
     invoice: Option<&Invoice>,
@@ -1945,7 +1676,7 @@ fn history_window(
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
                     ui.label(
-                        RichText::new("Payment history")
+                        RichText::new("Receipt history")
                             .font(crate::theme::body(18.0))
                             .family(crate::theme::heading_family())
                             .color(c::ON_SURFACE),
@@ -2007,7 +1738,7 @@ fn history_window(
                             .color(c::ON_SURFACE),
                     );
                     ui.label(
-                        RichText::new("Use “Record payment” on the invoice row.")
+                        RichText::new("Use “Record receipt” on the invoice row.")
                             .font(crate::theme::body(13.0))
                             .color(c::ON_SURFACE_VARIANT),
                     );
@@ -2091,7 +1822,7 @@ fn load(app: &AsterApp, state: &mut State) {
     let result = connection
         .prepare(
             "SELECT id, invoice_no, invoice_date, customer_name_snap,
-                    total_paise, received_paise
+                    total_paise, received_paise, customer_id
              FROM net_sales_invoices
              WHERE status = 'posted'
              ORDER BY invoice_date DESC, id DESC
@@ -2108,6 +1839,7 @@ fn load(app: &AsterApp, state: &mut State) {
                         customer: row.get(3)?,
                         total: row.get(4)?,
                         received: row.get(5)?,
+                        customer_id: row.get(6)?,
                     })
                 })
                 .map_err(|error| error.to_string())?
@@ -2356,14 +2088,6 @@ fn small_metric(ui: &mut Ui, label: &str, value: &str, color: Color32) {
                     .color(color),
             );
         });
-}
-
-fn field(ui: &mut Ui, label: &str, value: &mut String, hint: &str) {
-    ui.label(caps(label));
-    ui.add_sized(
-        [ui.available_width(), 34.0],
-        egui::TextEdit::singleline(value).hint_text(hint),
-    );
 }
 
 fn dot(ui: &mut Ui, color: Color32) {

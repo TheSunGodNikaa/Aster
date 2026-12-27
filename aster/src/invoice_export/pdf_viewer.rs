@@ -2435,3 +2435,24 @@ mod tests {
         assert_eq!(parse_range("a", 3), None);
     }
 }
+
+#[cfg(test)]
+pub(crate) fn verify_preview(path: &Path) {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let (events, out) = std::sync::mpsc::channel();
+    tx.send(RenderRequest {
+        index: 0,
+        thumbnail: false,
+        scale: 1.,
+    })
+    .unwrap();
+    std::thread::scope(|scope| {
+        scope.spawn(move || render_worker(&egui::Context::default(), path, &rx, &events).unwrap());
+        assert!(matches!(out.recv().unwrap(),RenderEvent::Sizes(s) if s.len()==1));
+        let RenderEvent::Page { image, .. } = out.recv().unwrap() else {
+            panic!("No preview")
+        };
+        drop(tx);
+        assert!(image.pixels.iter().filter(|p| p.r() < 200).count() > 1000);
+    });
+}

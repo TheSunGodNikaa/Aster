@@ -123,7 +123,7 @@ Open **Transactions → Sales invoice** when dispatching goods.
 3. Review GST, round-off and the final amount. Enter only money actually collected and check the payment method.
 4. Choose **Post invoice** once. Look in **Invoices** for the posted number and remaining balance.
 
-**PDF failed?** If the invoice posted, use **Retry document export**. Posting the sale again would deduct stock twice.
+**PDF failed?** If the invoice was saved, choose **Retry document export** or **Export later** to continue billing. Posting the sale again would deduct stock twice. To recover the PDF after restarting, open **Invoices > View invoice > Create PDF**.
 
 ### Sales returns and credit notes
 ![Sales return with a customer invoice selected](screens/sales-return.png)
@@ -152,8 +152,8 @@ Open **Transactions → Invoices** to look up a sale or collect money against on
 
 1. Choose the period and customer. Search by invoice number. Clear filters if a bill appears missing.
 2. Use **View invoice** to inspect the document. The register shows the net amount after credits.
-3. For one outstanding invoice, choose **Record payment**. Check the date, amount, method and reference. Choose **Save receipt**.
-4. Verify **Payment history** and the remaining amount due. Use **Payments & ledger → Customers** for a receipt covering several bills.
+3. Choose **Record receipt**. Payments & ledger opens with only that invoice selected. Enter the amount received or choose **Full**. Check the date, method and reference, then choose **Post receipt**.
+4. Return to **Invoices** and choose **History** to check the receipt. Verify the remaining amount due. Use **Payments & ledger → Customers** for a receipt covering several bills.
 
 **Avoid double entry.** Money entered while posting the sale is already recorded. Only enter the additional collection.
 
@@ -163,7 +163,7 @@ Use the posted document when a customer needs another copy.
 
 1. In **Invoices**, find the correct invoice number and check the customer and date.
 2. Choose **View invoice**. Check the preview and page count, then use the print control to select the printer and pages.
-3. If the document is missing, check that export finished on the sales screen. ASTER uses Microsoft Excel to generate the PDF.
+3. If the PDF is missing, choose **Create PDF**. ASTER uses Microsoft Excel and the saved sale. Your stock, balances and any existing workbook stay unchanged. Once the export finishes, choose **View invoice** again.
 
 **Check the original number.** A credit note changes the outstanding amount but the original invoice file still shows the original sale.
 
@@ -225,7 +225,7 @@ Open **Payments & ledger → Customers** when a customer pays you.
 ![Supplier payment and purchase allocation](screens/suppliers-ledger.png)
 Open **Payments & ledger → Suppliers** when paying a supplier.
 
-1. Select the supplier and check the net amount payable. Choose **Record payment**.
+1. Select the supplier and check the net amount payable. Choose **Pay supplier**.
 2. Enter payment date, method, reference and notes. Allocate the payment to one or more purchases or the unpaid opening balance.
 3. Check the total and choose **Post payment**. Select the row in **Payments** to verify the allocations. The purchase documents in **Accounts** show **Paid** and **Due**.
 4. To correct an eligible payment, choose **Reverse**, enter a reason and confirm. Check the ledger before re-entering it.
@@ -266,7 +266,7 @@ Open **Day & cash book → Cash book** to reconcile physical cash. UPI, bank tra
 
 1. If the balance says **Unset**, use **Set opening cash**. Enter the amount held at the start of the financial year, even if you are viewing a later day. Check carefully because it can be set only once.
 2. Compare **Opening + Cash in − Cash out** with **Closing**. Check the running balance beside each movement.
-3. Use **New cash entry** only for other cash movements such as delivery charges. Choose the direction, enter the amount and reason, then **Review → Confirm entry**.
+3. Use **Other cash entry** only for other cash movements such as delivery charges. Choose the direction, enter the amount and reason, then **Review → Confirm entry**.
 4. Select an incorrect manual voucher and choose **Reverse entry**. Correct customer and supplier payments at their original source.
 
 **Example.** Opening ₹2,000 plus ₹500 received less ₹125 spent leaves ₹2,375. A ₹1,000 UPI payment does not change that figure. The closing balance carries forward when the next financial year is created.
@@ -292,18 +292,35 @@ Open **Accounts & Reports → Reports** to review a period or export data.
 2. Review totals and search the rows. Check the date range and filters before comparing with another page.
 3. Choose **Export CSV**. Note the file location in the confirmation and open the exported file to verify it.
 
+**Stock quantity and value.** Quantity includes free units. Stock value uses only purchased units at their purchase rate. A batch with only free units has a value of zero.
+
+**Customer payments.** Gross receipts include all incoming customer payments. Net collected deducts reversals on the dates they occurred, so it can be negative for a day. The dashboard groups gross receipts by payment mode.
+
 **Comparing months.** A return reduces sales or purchases on the return date. A reversal appears on its own date. An original invoice can therefore fall outside the selected period.
 
 ## System and recovery
+
+### About ASTER and updates
+![About ASTER showing the version and database details](screens/about.png)
+Open the **three-dot menu** beside notifications and choose **About ASTER**. The version appears beside the logo. The financial year in this example is sample data.
+
+- Choose **Copy system details** to share build and database versions with support. Customer records and file paths stay private.
+- Open **Licences** and search by component name or licence. Select a result to read the available notices.
+- **Check for updates** opens the **Updates** tab. Online checks are unavailable in this version.
 
 ### Backup and restore
 ![System settings and database maintenance](screens/settings.png)
 Open **System → Settings → Backup & restore** before maintenance or moving data.
 
+The archive contains the account database and all registered financial-year databases. Keep separate copies of exported invoices and preferences. Restoring also restores the administrator credentials saved in that archive.
+
 1. Choose **Create backup**, select a destination and wait for the success message. Keep a separate copy of the **.asterbackup** file.
-2. Before restoring, finish pending work, make a fresh backup and close other ASTER instances.
+2. Save all drafts and wait for invoice exports to finish. Make a fresh backup. Only one copy of ASTER can open the same data folder at a time.
 3. Choose **Restore backup** only when ready to replace the active data. Selecting the archive starts the restore. Check the filename and date before accepting the file picker.
-4. Record the safety backup location shown after success. Verify the year, latest invoices, stock and party balances.
+4. Restore ends the session. Choose **Copy backup path** and save that location, then choose **Close ASTER**. Reopen ASTER and sign in with the credentials from the restored backup.
+5. Verify the financial year, latest invoices, stock and party balances before resuming billing.
+
+**Interrupted restore.** Reopen ASTER. If the replacement was incomplete, ASTER attempts to restore the previous databases before opening them. If recovery is blocked, keep the safety archive and the data folder intact, including the recovery files. Save the error message for support.
 
 **If a check fails**, keep the error message and the original archive. Use **Run database check** to check the selected year. Avoid posting further entries until the cause is clear.
 

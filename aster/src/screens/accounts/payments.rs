@@ -2,6 +2,58 @@ use super::*;
 use crate::{screens::WorkspacePage, theme, widgets};
 use egui_extras::{Column, TableBuilder};
 
+const MODES: [&str; 4] = ["Cash", "UPI", "Bank transfer", "Cheque"];
+
+fn post_entry(
+    app: &AsterApp,
+    year: i32,
+    customer: bool,
+    form: &SupplierForm,
+) -> Result<i64, String> {
+    if !form.allocation_total().is_some_and(|total| total > 0) {
+        return Err("Check the allocated amounts.".into());
+    }
+    let mut draft = crate::database::SupplierPaymentDraft {
+        supplier_id: form.supplier_id,
+        payment_date: form.date_iso().unwrap_or_default(),
+        payment_mode: MODES[form.method].into(),
+        reference_no: form.reference.clone(),
+        notes: form.notes.clone(),
+        ..Default::default()
+    };
+    for (id, _, _, value) in &form.allocations {
+        if let Some(amount) = crate::screens::invoices::parse_rupees(value) {
+            if *id == 0 {
+                draft.opening_paise = amount;
+            } else {
+                draft.allocations.push((*id, amount));
+            }
+        }
+    }
+    app.db
+        .as_ref()
+        .ok_or("Database unavailable.".to_owned())
+        .and_then(|db| {
+            if customer {
+                db.record_customer_receipt(
+                    year,
+                    &crate::database::CustomerReceiptDraft {
+                        customer_id: draft.supplier_id,
+                        payment_date: draft.payment_date,
+                        payment_mode: draft.payment_mode,
+                        reference_no: draft.reference_no,
+                        notes: draft.notes,
+                        opening_paise: draft.opening_paise,
+                        allocations: draft.allocations,
+                    },
+                    &app.current_user,
+                )
+            } else {
+                db.record_supplier_payment(year, &draft, &app.current_user)
+            }
+        })
+}
+
 fn entry(ui: &mut Ui, app: &mut AsterApp, state: &mut State, account: &Account) -> bool {
     let mut reload = false;
     let customer = state.kind == AccountType::Customers;
@@ -16,7 +68,7 @@ fn entry(ui: &mut Ui, app: &mut AsterApp, state: &mut State, account: &Account) 
         );
         if let Some(form) = state.supplier_form.as_mut() {
             ui.separator();
-            const MODES: [&str; 4] = ["Cash", "UPI", "Bank transfer", "Cheque"];
+
             ui.columns(2, |cols| {
                 let label = if customer {
                     "Receipt date"
@@ -95,7 +147,13 @@ fn entry(ui: &mut Ui, app: &mut AsterApp, state: &mut State, account: &Account) 
                 },
             );
             ui.add_space(8.0);
-            ui.label("Allocate by document (INR)");
+            ui.label(if form.invoice_only {
+                "Amount received for this invoice (INR)"
+            } else if customer {
+                "Split the receipt across outstanding bills (INR)"
+            } else {
+                "Split the payment across outstanding bills (INR)"
+            });
             ScrollArea::vertical()
                 .id_salt("supplier_payment_allocations")
                 .max_height(260.0)
@@ -179,46 +237,7 @@ fn entry(ui: &mut Ui, app: &mut AsterApp, state: &mut State, account: &Account) 
                     .inner
                     .clicked()
                 {
-                    let mut draft = crate::database::SupplierPaymentDraft {
-                        supplier_id: form.supplier_id,
-                        payment_date: form.date_iso().unwrap_or_default(),
-                        payment_mode: MODES[form.method].into(),
-                        reference_no: form.reference.clone(),
-                        notes: form.notes.clone(),
-                        ..Default::default()
-                    };
-                    for (id, _, _, value) in &form.allocations {
-                        if let Some(amount) = crate::screens::invoices::parse_rupees(value) {
-                            if *id == 0 {
-                                draft.opening_paise = amount;
-                            } else {
-                                draft.allocations.push((*id, amount));
-                            }
-                        }
-                    }
-                    match app
-                        .db
-                        .as_ref()
-                        .ok_or("Database unavailable.".to_owned())
-                        .and_then(|db| {
-                            if customer {
-                                db.record_customer_receipt(
-                                    state.year,
-                                    &crate::database::CustomerReceiptDraft {
-                                        customer_id: draft.supplier_id,
-                                        payment_date: draft.payment_date,
-                                        payment_mode: draft.payment_mode,
-                                        reference_no: draft.reference_no,
-                                        notes: draft.notes,
-                                        opening_paise: draft.opening_paise,
-                                        allocations: draft.allocations,
-                                    },
-                                    &app.current_user,
-                                )
-                            } else {
-                                db.record_supplier_payment(state.year, &draft, &app.current_user)
-                            }
-                        }) {
+                    match post_entry(app, state.year, customer, form) {
                         Ok(id) => {
                             app.notification_center.success_toast(format!(
                                 "{} #{id} recorded.",
@@ -288,6 +307,63 @@ pub(super) fn open(ctx: &egui::Context, app: &mut AsterApp, kind: AccountType, i
         desk.select(app, kind, Some(id));
         desk.ledger = false;
     }
+    ctx.data_mut(|d| d.insert_temp(k, desk));
+    app.open_page(WorkspacePage::Payments);
+}
+
+/// Open only the requested invoice. Never fall back to the first party or an
+/// unrelated open document when the register is stale.
+pub(crate) fn open_invoice_receipt(
+    ctx: &egui::Context,
+    app: &mut AsterApp,
+    customer: i64,
+    invoice: i64,
+    number: &str,
+) {
+    let k = key(app);
+    if ctx
+        .data(|d| d.get_temp::<Desk>(k))
+        .is_some_and(|d| d.busy())
+    {
+        app.notification_center.error_toast("Finish or cancel the current entry in Payments & ledger before opening another receipt.");
+        app.open_page(WorkspacePage::Payments);
+        return;
+    }
+    let mut desk = Desk::default();
+    desk.select(app, AccountType::Customers, Some(customer));
+    if !desk.data.error.is_empty() {
+        app.notification_center.error_toast(desk.data.error);
+        return;
+    }
+    let account = desk.data.accounts.iter().find(|a| a.id == customer);
+    let bill = desk
+        .data
+        .documents
+        .iter()
+        .find(|d| d.id == invoice && d.number == number && d.due() > 0);
+    let (Some(account), Some(bill)) = (account, bill) else {
+        app.notification_center
+            .error_toast("This invoice is no longer outstanding. Refresh Invoices.");
+        return;
+    };
+    if account.balance(AccountType::Customers) <= 0 {
+        app.notification_center.error_toast(
+            "Customer credits cover the balance. Check Accounts before collecting money.",
+        );
+        return;
+    }
+    desk.data.supplier_form = Some(SupplierForm {
+        supplier_id: customer,
+        date: app.date_text.clone(),
+        allocations: vec![(
+            bill.id,
+            format!("{}   /   {}", bill.number, date(&bill.date)),
+            bill.due(),
+            String::new(),
+        )],
+        invoice_only: true,
+        ..Default::default()
+    });
     ctx.data_mut(|d| d.insert_temp(k, desk));
     app.open_page(WorkspacePage::Payments);
 }
@@ -646,7 +722,7 @@ fn history_detail(ui: &mut Ui, app: &mut AsterApp, desk: &mut Desk, day: &str) -
         if let Some(d) = &p.reversed_date {
             ui.colored_label(c::ERROR, format!("Reversed {}", date(d)));
         } else if customer && p.id < 0 {
-            theme::muted_ui(ui, "Recorded on the sales invoice");
+            theme::muted_ui(ui, "Invoice receipt (read only)");
         } else if state.supplier_reversal.is_none() {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui.add(widgets::button_secondary(ui, "Reverse")).clicked() {
@@ -808,7 +884,19 @@ fn panel(ui: &mut Ui, app: &mut AsterApp, desk: &mut Desk, height: f32) {
         ui.add_space(6.);
         ui.horizontal_wrapped(|ui| {
             if entering {
-                theme::muted_ui(ui, "Finish or cancel this entry to change accounts.");
+                theme::muted_ui(
+                    ui,
+                    if desk
+                        .data
+                        .supplier_form
+                        .as_ref()
+                        .is_some_and(|f| f.invoice_only)
+                    {
+                        "Single invoice selected. Cancel to collect against several bills."
+                    } else {
+                        "Finish or cancel this entry to change accounts."
+                    },
+                );
             } else {
                 ui.add_enabled_ui(!busy, |ui| {
                     widgets::segmented_value(
@@ -831,7 +919,7 @@ fn panel(ui: &mut Ui, app: &mut AsterApp, desk: &mut Desk, height: f32) {
                                 if customer {
                                     "Record receipt"
                                 } else {
-                                    "Record payment"
+                                    "Pay supplier"
                                 },
                             )
                         })
@@ -1026,6 +1114,88 @@ pub(crate) fn guide(ctx: &egui::Context, app: &AsterApp, name: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn invoice_shortcut_posts_once_and_reversal_restores_balances() {
+        let root = std::env::temp_dir().join(format!(
+            "aster-linked-receipt-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let db = crate::database::Database::open_at(root.clone()).unwrap();
+        db.create_financial_year(2040).unwrap();
+        let conn = db.year_connection(2040).unwrap();
+        conn.execute_batch("INSERT INTO customers(id,name,phone,opening_balance_paise) VALUES(1,'Shop','9000000001',2500),(2,'Shop','9000000002',0);
+        INSERT INTO sales_invoices(id,invoice_no,customer_id,customer_name_snap,invoice_date,taxable_paise,cgst_paise,sgst_paise,igst_paise,total_paise,received_paise,payment_mode)
+        VALUES(1,'S1',1,'Shop','2040-04-01',10000,0,0,0,10000,0,'Cash'),
+              (2,'S2',1,'Shop','2040-04-01',5000,0,0,0,5000,0,'Cash');").unwrap();
+        let mut app = crate::screens::stock::movements::tests::fixture_app();
+        app.db = Some(db);
+        let ctx = egui::Context::default();
+        let k = key(&app);
+        open_invoice_receipt(&ctx, &mut app, 2, 1, "S1");
+        assert!(ctx.data(|d| d.get_temp::<Desk>(k)).is_none());
+        open_invoice_receipt(&ctx, &mut app, 1, 1, "S1");
+        open_invoice_receipt(&ctx, &mut app, 1, 2, "S2");
+        let mut form = ctx
+            .data_mut(|d| d.remove_temp::<Desk>(k))
+            .unwrap()
+            .data
+            .supplier_form
+            .unwrap();
+        assert!(form.invoice_only);
+        assert_eq!(form.allocations.len(), 1);
+        assert_eq!(form.allocations[0].0, 1);
+        assert_eq!(form.date_iso().as_deref(), Some("2040-04-02"));
+        form.allocations[0].3 = "30.00".into();
+        let id = post_entry(&app, 2040, true, &form).unwrap();
+        let db = app.db.as_ref().unwrap();
+        let check = |paid: i64| {
+            let mut data = State {
+                payment_screen: true,
+                selected: Some(1),
+                ..Default::default()
+            };
+            load_accounts(&app, &mut data);
+            assert_eq!(
+                data.documents.iter().find(|d| d.id == 1).unwrap().due(),
+                10000 - paid
+            );
+            assert_eq!(
+                data.documents.iter().find(|d| d.id == 2).unwrap().due(),
+                5000
+            );
+            assert_eq!(data.ledger.last().unwrap().balance, 17500 - paid);
+            assert_eq!(
+                data.accounts
+                    .iter()
+                    .find(|a| a.id == 1)
+                    .unwrap()
+                    .balance(AccountType::Customers),
+                17500 - paid
+            );
+            let book = db.book(2040, "2040-04-02").unwrap();
+            assert_eq!(book.cash_in, 3000);
+            assert_eq!(book.cash_in - book.cash_out, paid);
+            let active: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM active_sales_payments WHERE invoice_id=1",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(active, i64::from(paid > 0));
+        };
+        check(3000);
+        db.reverse_customer_receipt(2040, id, "2040-04-02", "tester", "Correction")
+            .unwrap();
+        check(0);
+        drop(conn);
+        drop(app);
+        std::fs::remove_dir_all(root).unwrap();
+    }
     #[test]
     fn party_shortcut_preserves_drafts_and_separates_matching_ids() {
         let root = std::env::temp_dir().join(format!(

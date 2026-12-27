@@ -172,10 +172,18 @@ pub(crate) fn show(ui: &mut Ui, app: &mut AsterApp) {
                 s.search.clear();
                 s.selected = 0;
             }
-            if s.cash && widgets::button_primary(ui, "New cash entry").clicked() {
+            if s.cash && widgets::button_primary(ui, "Other cash entry").clicked() {
                 s.form = Some(Form::new(Action::Out));
             }
         });
+        theme::muted_ui(
+            ui,
+            if s.cash {
+                "Cash receipts and payments appear here automatically. Use Other cash entry for expenses such as delivery charges."
+            } else {
+                "Review sales, purchases, returns and payments for this date. Record money received or paid in Payments & ledger."
+            },
+        );
         if s.book.is_none() && s.error.is_empty() {
             match app
                 .db
@@ -199,7 +207,7 @@ pub(crate) fn show(ui: &mut Ui, app: &mut AsterApp) {
         let mut close = false;
         let modal=egui::Modal::new(egui::Id::unique("cash_entry")).show(ui.ctx(),|ui|{
  ui.set_width(380.);
- let title=match f.action{Action::Opening=>"Set financial year opening cash",Action::Reverse(_)=>"Reverse cash entry",_=>"New cash entry"};
+ let title=match f.action{Action::Opening=>"Set financial year opening cash",Action::Reverse(_)=>"Reverse cash entry",_=>"Other cash entry"};
  ui.label(RichText::new(title).font(theme::heading(19.)));
  let day=if f.action==Action::Opening{date::financial_year_bounds(app.selected_year).0}else{s.day.clone()};
  theme::muted_ui(ui,&format!("{}   ·   {}",date::iso_to_dmy(&day).unwrap_or_default(),app.current_user));
@@ -209,7 +217,7 @@ pub(crate) fn show(ui: &mut Ui, app: &mut AsterApp) {
  if !f.review{
  if matches!(f.action,Action::In|Action::Out){
  widgets::segmented_value(ui,&mut f.action,&[(Action::In,"Cash in"),(Action::Out,"Cash out")],140.,c::SURFACE_CONTAINER_LOW,"voucher_direction");
- theme::muted_ui(ui,"For other cash movements only. Record customer and supplier settlements in Accounts.");}
+ theme::muted_ui(ui,"Use this for expenses or other cash movements. Customer receipts and supplier payments appear automatically.");}
  if !matches!(f.action,Action::Reverse(_)){widgets::field(ui,"Amount (INR)",&mut f.amount,Default::default());}
  if f.action!=Action::Opening{widgets::field(ui,"Reason",&mut f.reason,Default::default());}
  }else{

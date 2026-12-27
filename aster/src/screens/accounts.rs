@@ -133,6 +133,7 @@ struct State {
 
 #[derive(Clone, Default)]
 struct SupplierForm {
+    invoice_only: bool,
     supplier_id: i64,
     date: String,
     date_picker: crate::widgets::DatePickerState,
@@ -362,7 +363,7 @@ fn draw_header(ui: &mut Ui, app: &AsterApp, state: &mut State) {
         ui,
         "Financial records",
         "Accounts",
-        "Customer and supplier balances, limits and transaction activity",
+        "Check who owes you money and what you owe suppliers. Select an account to see its bills.",
         |ui| {
             if crate::theme::refresh_button(ui, "accounts_refresh", "Refresh").clicked() {
                 load_accounts(app, state);
@@ -460,9 +461,9 @@ fn draw_metrics(ui: &mut Ui, state: &State) {
         metric(
             &mut cols[2],
             if kind == AccountType::Customers {
-                "RECEIVABLES"
+                "TO COLLECT"
             } else {
-                "PAYABLES"
+                "TO PAY"
             },
             &format_paise(if kind == AccountType::Suppliers {
                 state.accounts.iter().map(|a| a.balance(kind).max(0)).sum()
@@ -963,13 +964,15 @@ fn draw_profile(ui: &mut Ui, account: &Account, kind: AccountType, app: &mut Ast
             ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
                 let balance = account.balance(kind);
                 ui.vertical(|ui| {
-                    ui.label(caps(if kind == AccountType::Customers {
-                        "RECEIVABLE BALANCE"
+                    ui.label(caps(if balance < 0 {
+                        "CREDIT BALANCE"
+                    } else if kind == AccountType::Customers {
+                        "TO COLLECT"
                     } else {
-                        "PAYABLE BALANCE"
+                        "TO PAY"
                     }));
                     ui.label(
-                        RichText::new(format_paise(balance))
+                        RichText::new(format_paise(balance.saturating_abs()))
                             .font(crate::theme::body(24.0))
                             .strong()
                             .color(if balance > 0 {
@@ -2357,9 +2360,9 @@ fn account_item(ui: &mut Ui, account: &Account, selected: bool, kind: AccountTyp
     } else if balance > 0 {
         (
             if kind == AccountType::Customers {
-                "Receivable"
+                "To collect"
             } else {
-                "Payable"
+                "To pay"
             },
             c::WARNING,
         )

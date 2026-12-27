@@ -194,6 +194,7 @@ mod tests {
             .unwrap();
         let archive = dir.join("old.asterbackup");
         db.backup_to_path(&archive).unwrap();
+        drop(db);
         let db = Database::open_at(dir.clone()).unwrap();
         db.restore_from_path(&archive).unwrap();
         assert!(db.verify_user("Demo", "fixture account password").unwrap());

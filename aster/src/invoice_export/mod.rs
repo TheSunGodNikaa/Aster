@@ -14,6 +14,19 @@ pub(crate) fn create_cgst_sgst_xlsx(
     template_path: &Path,
     output_path: &Path,
 ) -> Result<(), String> {
+    let pdf_path = output_path.with_extension("pdf");
+    if pdf_path.exists() {
+        return Err("The staged PDF already exists.".into());
+    }
+    write_workbook(source, template_path, output_path)?;
+    excel_pdf::convert_xlsx_to_pdf(output_path, &pdf_path)
+}
+
+pub(crate) fn write_workbook(
+    source: crate::database::SalesInvoiceDetail,
+    template_path: &Path,
+    output_path: &Path,
+) -> Result<(), String> {
     let document = InvoiceDocument::from_sales_invoice_detail(source)?;
 
     let (selected_template, laid_out_xml): (PathBuf, String) = match document.tax_mode {
@@ -47,20 +60,13 @@ pub(crate) fn create_cgst_sgst_xlsx(
 
     xlsx_template::write_invoice_copy(&selected_template, output_path, &laid_out_xml)?;
 
-    // Keep the same proven Excel COM PDF conversion for both invoice types.
-    let pdf_path = output_path.with_extension("pdf");
-    if pdf_path.exists() {
-        std::fs::remove_file(&pdf_path)
-            .map_err(|error| format!("Could not replace the previous invoice PDF: {error}"))?;
-    }
-    excel_pdf::convert_xlsx_to_pdf(output_path, &pdf_path)?;
-
     Ok(())
 }
 
 #[derive(Clone)]
 pub(crate) struct InvoiceExportRequest {
     pub year: i32,
+    pub recover_missing: bool,
     pub invoice: crate::database::SalesInvoiceDetail,
 }
 
@@ -96,6 +102,12 @@ impl InvoiceExportManager {
             let result = export_posted_invoice(request);
             let _ = sender.send(result);
         });
+    }
+
+    pub(crate) fn defer(&mut self) {
+        if !self.running {
+            self.retry_request = None;
+        }
     }
 
     pub(crate) fn retry(&mut self) {
@@ -202,11 +214,16 @@ fn export_posted_invoice(request: InvoiceExportRequest) -> Result<String, String
         return Err("The invoice exporter did not create both Excel and PDF files.".to_owned());
     }
 
-    replace_file(&staged_xlsx, &xlsx_output)?;
-    replace_file(&staged_pdf, &pdf_output)?;
+    publish_documents(
+        &staged_xlsx,
+        &staged_pdf,
+        &xlsx_output,
+        &pdf_output,
+        request.recover_missing,
+    )?;
     let _ = std::fs::remove_dir(&staging);
 
-    Ok(format!("Excel and PDF saved for invoice {}", filename))
+    Ok(format!("PDF ready for invoice {filename}."))
 }
 
 fn resolve_invoice_template(exe_dir: &Path) -> Result<PathBuf, String> {
@@ -246,10 +263,56 @@ fn safe_invoice_filename(invoice_no: &str) -> String {
 }
 
 fn replace_file(source: &Path, destination: &Path) -> Result<(), String> {
-    if destination.exists() {
-        std::fs::remove_file(destination)
-            .map_err(|error| format!("Replace existing invoice file: {error}"))?;
-    }
+    // Rename replaces atomically on Windows. Never delete a valid copy first.
     std::fs::rename(source, destination)
         .map_err(|error| format!("Move generated invoice file into place: {error}"))
+}
+
+fn publish_documents(
+    staged_xlsx: &Path,
+    staged_pdf: &Path,
+    xlsx_output: &Path,
+    pdf_output: &Path,
+    recover_missing: bool,
+) -> Result<(), String> {
+    if recover_missing {
+        if pdf_output.try_exists().map_err(|e| e.to_string())? {
+            return Err("A PDF already exists. Reopen the invoice to view it.".into());
+        }
+        if xlsx_output.try_exists().map_err(|e| e.to_string())? {
+            std::fs::remove_file(staged_xlsx).map_err(|e| e.to_string())?;
+        } else {
+            replace_file(staged_xlsx, xlsx_output)?;
+        }
+    } else {
+        replace_file(staged_xlsx, xlsx_output)?;
+    }
+    replace_file(staged_pdf, pdf_output)?;
+    Ok(())
+}
+
+#[test]
+fn recovery_keeps_existing_documents() {
+    use std::fs;
+    let base = std::env::temp_dir().join(format!(
+        "aster-recovery-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::create_dir(&base).unwrap();
+    let [book, pdf, new_book, new_pdf] =
+        ["original.xlsx", "original.pdf", "stage.xlsx", "stage.pdf"].map(|file| base.join(file));
+    fs::write(&book, b"original").unwrap();
+    fs::write(&new_book, b"new").unwrap();
+    fs::write(&new_pdf, b"preview").unwrap();
+    publish_documents(&new_book, &new_pdf, &book, &pdf, true).unwrap();
+    fs::write(&new_book, b"changed").unwrap();
+    fs::write(&new_pdf, b"changed").unwrap();
+    assert!(publish_documents(&new_book, &new_pdf, &book, &pdf, true).is_err());
+    assert_eq!(fs::read(&book).unwrap(), b"original");
+    assert_eq!(fs::read(&pdf).unwrap(), b"preview");
+    fs::remove_dir_all(base).unwrap();
 }

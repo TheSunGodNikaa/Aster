@@ -34,6 +34,10 @@ The project uses the bundled SQLite library through `rusqlite`. `cargo fmt --che
 
 The SQLite database is created at `%LOCALAPPDATA%\Aster\aster.sqlite3`. Financial-year metadata and user credentials are stored there; business records remain empty. Startup logs are appended under `%LOCALAPPDATA%\Aster\logs\aster.log`.
 
+## About ASTER
+
+The About window reads the version and developer credit from Cargo package metadata. After changing dependencies or embedded fonts, run `python tools/notices.py` from `aster/` on Windows with a populated Cargo cache and Python fontTools installed. Normal builds embed the resulting `docs/third-party.zip` directly. Review entries with only licence identifiers for missing notices before distribution.
+
 ## Legacy references
 
 Files in `resource/` are reference material only. The old Access databases are not imported, copied, or migrated; ASTER will start with a new SQLite database and empty business data.

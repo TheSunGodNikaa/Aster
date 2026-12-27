@@ -19,6 +19,7 @@ pub(crate) enum Stage {
     FirstRunSetup,
     Login,
     Main,
+    RestoreComplete(String),
     Error(String),
 }
 
@@ -170,6 +171,10 @@ impl AsterApp {
                 ctx.data_mut(|d| d.insert_temp(Id::unique("aster_main_entered_at"), now));
                 "ASTER Billing · Workspace"
             }
+            Stage::RestoreComplete(_) => {
+                self.resize_small(ctx, "ASTER - Restore complete", [580., 360.]);
+                return;
+            }
             Stage::Error(_) => {
                 self.resize_small(ctx, "ASTER · Startup Error", [540.0, 300.0]);
                 return;
@@ -225,6 +230,26 @@ impl eframe::App for AsterApp {
             Stage::FirstRunSetup => self.show_first_run_setup(ui),
             Stage::Login => self.show_login(ui),
             Stage::Main => self.show_main(ui),
+            Stage::RestoreComplete(path) => {
+                egui::CentralPanel::default().show(ui,|ui|{
+                    ui.vertical_centered(|ui|{
+                        ui.add_space(28.);
+                        ui.heading("Restore complete");
+                        ui.add_space(12.);
+                        ui.label("Your session has ended. Reopen ASTER and sign in with the account saved in the backup.");
+                        ui.add_space(14.);
+                        ui.label("Safety backup of the previous data");
+                        egui::ScrollArea::vertical().max_height(82.).show(ui,|ui|{
+                            ui.add(egui::Label::new(&path).selectable(true).wrap());
+                        });
+                        ui.add_space(12.);
+                        if ui.button("Copy backup path").clicked(){ui.ctx().copy_text(path.clone());}
+                        if crate::widgets::button_primary(ui,"Close ASTER").clicked(){
+                            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                        }
+                    });
+                });
+            }
             Stage::Error(error) => screens::show_error(ui, &error),
         }
         if previous != self.preferences {

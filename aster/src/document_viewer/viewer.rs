@@ -103,6 +103,7 @@ fn screenshot(key: &str) -> &'static [u8] {
         "cash",
         "audit",
         "reports",
+        "about",
         "settings",
         "preferences"
     )
@@ -569,7 +570,7 @@ mod tests {
     use super::*;
     #[test]
     fn help_catalog_and_search() {
-        assert_eq!(topics().len(), 29);
+        assert_eq!(topics().len(), 30);
         for t in topics() {
             assert!(
                 image::load_from_memory(screenshot(t.screen)).is_ok(),
@@ -585,6 +586,7 @@ mod tests {
             ("sales returns", "sales-return"),
             ("cash book", "cash"),
             ("audit log", "audit"),
+            ("about updates", "about"),
             ("transaction ledger", "transaction-ledger"),
             ("reverse payment", "payment-history"),
             ("review account", "accounts"),

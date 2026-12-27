@@ -192,6 +192,7 @@ fn help_capture() {
         (Products, "products"),
         (Company, "company"),
         (Dashboard, "dashboard"),
+        (Dashboard, "about"),
         (UserPreferences, "preferences"),
         (Settings, "settings"),
         (Dashboard, "start"),
@@ -213,6 +214,20 @@ fn help_capture() {
         app.open_pages = vec![page];
         app.document_viewer = Default::default();
         match name {
+            "about" => {
+                let image = image::load_from_memory(include_bytes!("../../assets/Aster-logo.png"))
+                    .unwrap()
+                    .to_rgba8();
+                app.logo = Some(ctx.load_texture(
+                    "about_logo",
+                    egui::ColorImage::from_rgba_unmultiplied(
+                        [image.width() as usize, image.height() as usize],
+                        image.as_raw(),
+                    ),
+                    egui::TextureOptions::LINEAR,
+                ));
+                super::about::open(&ctx, &app, false);
+            }
             "help" => app.document_viewer.open("day"),
             "cash" => super::books::guide_cash(&ctx, &app),
             "suppliers-ledger" | "customers-ledger" | "transaction-ledger" | "payment-history" => {
@@ -275,6 +290,9 @@ fn help_capture() {
             out.textures_delta.clear();
             if frame == 4 {
                 paint(&ctx, out, &tex, name);
+                if name == "about" {
+                    app.logo = None;
+                }
             }
         }
     }
