@@ -36,3 +36,14 @@ serde_json = "1"
 krilla = { version = "=0.8.2", default-features = false, features = ["simple-text", "raster-images"] }
 rustybuzz = "0.20.1"
 roxmltree = "0.21.2"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.release]
+strip = true
+lto = true
+codegen-units = 1

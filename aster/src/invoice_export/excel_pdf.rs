@@ -24,8 +24,6 @@ $excel = $null
 $workbook = $null
 
 try {{
-    Add-Type -AssemblyName System.Drawing
-    if ([System.Drawing.Printing.PrinterSettings]::InstalledPrinters.Count -eq 0) {{ exit 2 }}
     $excel = New-Object -ComObject Excel.Application
     $excel.Visible = $false
     $excel.DisplayAlerts = $false

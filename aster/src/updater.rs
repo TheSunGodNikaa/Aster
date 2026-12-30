@@ -316,7 +316,7 @@ try {
     try {$app=[Diagnostics.Process]::GetProcessById([int]$env:ASTER_PARENT)} catch [ArgumentException] {}
     if ($app -and !$app.WaitForExit(60000)) {throw 'Close ASTER and try again.'}
     $guard=[IO.File]::Open("$env:LOCALAPPDATA\Aster\.aster.lock",[IO.FileMode]::Open,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
-    $setup=[Diagnostics.Process]::Start("$env:SystemRoot\System32\msiexec.exe",('/i "'+$env:ASTER_MSI+'"'))
+    $setup=[Diagnostics.Process]::Start("$env:SystemRoot\System32\msiexec.exe",('/i "'+$env:ASTER_MSI+'" /passive /norestart'))
     $setup.WaitForExit()
     if ($setup.ExitCode -notin 0,3010,1641,1602) {throw "Windows Installer returned $($setup.ExitCode)."}
 } catch {
