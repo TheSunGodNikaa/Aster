@@ -24,6 +24,8 @@ $excel = $null
 $workbook = $null
 
 try {{
+    Add-Type -AssemblyName System.Drawing
+    if ([System.Drawing.Printing.PrinterSettings]::InstalledPrinters.Count -eq 0) {{ exit 2 }}
     $excel = New-Object -ComObject Excel.Application
     $excel.Visible = $false
     $excel.DisplayAlerts = $false
@@ -68,7 +70,13 @@ finally {{
 "#
     );
 
-    let output = Command::new("powershell.exe")
+    let mut command = Command::new("powershell.exe");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
+    let output = command
         .args([
             "-NoProfile",
             "-NonInteractive",
@@ -81,13 +89,7 @@ finally {{
         .map_err(|error| format!("Could not start Microsoft Excel conversion: {error}"))?;
 
     if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        return Err(format!(
-            "Excel PDF conversion failed.\n{}\n{}",
-            stderr.trim(),
-            stdout.trim()
-        ));
+        return Err("Excel PDF export unavailable.".into());
     }
 
     if !pdf_path.is_file() {

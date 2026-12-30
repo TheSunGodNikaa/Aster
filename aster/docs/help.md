@@ -167,7 +167,7 @@ Use the posted document when a customer needs another copy.
 
 1. In **Invoices**, find the correct invoice number and check the customer and date.
 2. Choose **View invoice**. Check the preview and page count, then use the print control to select the printer and pages.
-3. If the PDF is missing, choose **Create PDF**. ASTER uses Microsoft Excel and the saved sale. Your stock, balances and any existing workbook stay unchanged. Once the export finishes, choose **View invoice** again.
+3. If the PDF is missing, choose **Create PDF**. ASTER creates the PDF from the saved sale. If Excel cannot export it, ASTER renders the invoice template directly. You only need a printer for paper copies. Your stock, balances and any existing workbook stay unchanged. Once the export finishes, choose **View invoice** again.
 
 **Check the original number.** A credit note changes the outstanding amount but the original invoice file still shows the original sale.
 

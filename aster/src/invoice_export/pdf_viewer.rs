@@ -2438,21 +2438,42 @@ mod tests {
 
 #[cfg(test)]
 pub(crate) fn verify_preview(path: &Path) {
+    verify_pages(path, 1)
+}
+#[cfg(test)]
+pub(super) fn verify_pages(path: &Path, pages: usize) {
     let (tx, rx) = std::sync::mpsc::channel();
     let (events, out) = std::sync::mpsc::channel();
-    tx.send(RenderRequest {
-        index: 0,
-        thumbnail: false,
-        scale: 1.,
-    })
-    .unwrap();
     std::thread::scope(|scope| {
         scope.spawn(move || render_worker(&egui::Context::default(), path, &rx, &events).unwrap());
-        assert!(matches!(out.recv().unwrap(),RenderEvent::Sizes(s) if s.len()==1));
-        let RenderEvent::Page { image, .. } = out.recv().unwrap() else {
-            panic!("No preview")
-        };
+        assert!(matches!(out.recv().unwrap(),RenderEvent::Sizes(s) if s.len()==pages));
+        for index in 0..pages {
+            tx.send(RenderRequest {
+                index,
+                thumbnail: false,
+                scale: 1.,
+            })
+            .unwrap();
+            let RenderEvent::Page { image, .. } = out.recv().unwrap() else {
+                panic!("No preview")
+            };
+            if let Some(folder) = std::env::var_os("ASTER_RENDER_REVIEW") {
+                let file = std::path::PathBuf::from(folder).join(format!(
+                    "{}-{index}.png",
+                    path.file_stem().unwrap().to_string_lossy()
+                ));
+                let raw: Vec<u8> = image.pixels.iter().flat_map(|p| p.to_array()).collect();
+                image::save_buffer(
+                    file,
+                    &raw,
+                    image.size[0] as u32,
+                    image.size[1] as u32,
+                    image::ColorType::Rgba8,
+                )
+                .unwrap();
+            }
+            assert!(image.pixels.iter().filter(|p| p.r() < 200).count() > 1000);
+        }
         drop(tx);
-        assert!(image.pixels.iter().filter(|p| p.r() < 200).count() > 1000);
     });
 }

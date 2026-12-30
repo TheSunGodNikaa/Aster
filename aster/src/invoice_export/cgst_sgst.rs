@@ -218,7 +218,7 @@ pub(crate) fn fill_invoice_sheet(
     Ok(xml)
 }
 
-fn format_paise(value: i64) -> String {
+pub(super) fn format_paise(value: i64) -> String {
     let negative = value < 0;
     let absolute = value.unsigned_abs();
     format!(

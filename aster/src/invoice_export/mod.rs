@@ -3,6 +3,7 @@ pub(crate) mod cgst_sgst;
 pub(crate) mod excel_pdf;
 pub(crate) mod igst;
 pub(crate) mod pdf_viewer;
+mod sheet_pdf;
 pub(crate) mod xlsx_template;
 
 use std::path::{Path, PathBuf};
@@ -18,8 +19,32 @@ pub(crate) fn create_cgst_sgst_xlsx(
     if pdf_path.exists() {
         return Err("The staged PDF already exists.".into());
     }
-    write_workbook(source, template_path, output_path)?;
-    excel_pdf::convert_xlsx_to_pdf(output_path, &pdf_path)
+    write_workbook(source.clone(), template_path, output_path)?;
+    finish_pdf(
+        &source,
+        output_path,
+        &pdf_path,
+        excel_pdf::convert_xlsx_to_pdf,
+    )
+}
+
+fn finish_pdf(
+    source: &crate::database::SalesInvoiceDetail,
+    xlsx: &Path,
+    pdf: &Path,
+    excel: impl FnOnce(&Path, &Path) -> Result<(), String>,
+) -> Result<(), String> {
+    if pdf.exists() {
+        return Err("The staged PDF already exists.".into());
+    }
+    if let Err(_error) = excel(xlsx, pdf) {
+        #[cfg(not(test))]
+        crate::logging::log_message("INFO", &format!("Using workbook PDF renderer. {_error}"));
+        // Only the staging file is eligible for replacement here.
+        let bytes = sheet_pdf::render(source, xlsx)?;
+        std::fs::write(pdf, bytes).map_err(|e| format!("Save invoice PDF: {e}"))?;
+    }
+    Ok(())
 }
 
 pub(crate) fn write_workbook(
@@ -184,10 +209,7 @@ pub(crate) fn open_invoice_file(path: &Path) -> Result<(), String> {
     }
     #[cfg(target_os = "windows")]
     {
-        std::process::Command::new("cmd")
-            .arg("/C")
-            .arg("start")
-            .arg("")
+        std::process::Command::new("explorer.exe")
             .arg(path)
             .spawn()
             .map_err(|error| format!("Could not open invoice file: {error}"))?;
@@ -348,4 +370,69 @@ fn standalone_templates_and_paths() {
     assert_eq!(pdf, dir.join("2026-27/invoices/Pdf/A_123.pdf"));
     assert_eq!(book, dir.join("2026-27/invoices/xlsx/A_123.xlsx"));
     std::fs::remove_dir(dir).unwrap();
+}
+
+#[test]
+fn without_printers_both_templates_render_without_touching_workbook() {
+    use crate::database::{SalesInvoiceBatchDetail, SalesInvoiceDetail, SalesInvoiceItemDetail};
+    let dir = std::env::temp_dir().join(format!(
+        "aster-printless-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir(&dir).unwrap();
+    let template = prepare_templates(&dir).unwrap();
+    for (intra, count) in [(true, 1), (false, 1), (true, 15), (false, 8)] {
+        let item = SalesInvoiceItemDetail {
+            line_no: 1,
+            product_name: "Sample product 500 mg".into(),
+            unit: "Box".into(),
+            hsn: "3004".into(),
+            quantity_milli: 3000,
+            rate_paise: 15000,
+            gst_basis_points: 1800,
+            taxable_paise: 45000,
+            cgst_paise: if intra { 4050 } else { 0 },
+            sgst_paise: if intra { 4050 } else { 0 },
+            igst_paise: if intra { 0 } else { 8100 },
+            paid_batches: vec![SalesInvoiceBatchDetail {
+                quantity_milli: 3000,
+                batch_no: "B-001".into(),
+                expiry_date: "2042-03-31".into(),
+                mrp_paise: 19900,
+            }],
+            ..Default::default()
+        };
+        let sale = SalesInvoiceDetail {
+            invoice_no: "TEST-01".into(),
+            invoice_date: "2040-04-02".into(),
+            seller_state_code: "33".into(),
+            customer_state_code: if intra { "33" } else { "32" }.into(),
+            customer_name: "Sample Pharmacy & Co.".into(),
+            customer_address_line1: "12 Market Street".into(),
+            taxable_paise: item.taxable_paise * count,
+            cgst_paise: item.cgst_paise * count,
+            sgst_paise: item.sgst_paise * count,
+            igst_paise: item.igst_paise * count,
+            total_paise: 53100 * count,
+            items: vec![item; count as usize],
+            ..Default::default()
+        };
+        let file = dir.join(format!("preview-{intra}-{count}.xlsx"));
+        write_workbook(sale.clone(), &template, &file).unwrap();
+        let before = std::fs::read(&file).unwrap();
+        let pdf = file.with_extension("pdf");
+        finish_pdf(&sale, &file, &pdf, |_, path| {
+            std::fs::write(path, b"partial").unwrap();
+            Err("No printers are installed.".into())
+        })
+        .unwrap();
+        assert_eq!(before, std::fs::read(&file).unwrap());
+        assert!(finish_pdf(&sale, &file, &pdf, |_, _| panic!()).is_err());
+        pdf_viewer::verify_pages(&pdf, if count > 7 { 2 } else { 1 });
+    }
+    std::fs::remove_dir_all(dir).unwrap();
 }
