@@ -1,3 +1,4 @@
+pub(crate) mod setup;
 use eframe::egui::{self, Align, Id, Key, Margin, Rect, RichText, Sense, Stroke, Vec2};
 
 use crate::theme::color as c;

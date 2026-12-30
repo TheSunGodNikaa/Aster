@@ -1461,7 +1461,11 @@ fn profile_button(ui: &mut egui::Ui, app: &AsterApp) -> egui::Response {
     ui.painter().text(
         Pos2::new(rect.left() + 48.0, rect.center().y + 1.0),
         egui::Align2::LEFT_TOP,
-        format!("@{}  ·  Administrator", app.current_user),
+        format!(
+            "@{}  ·  {}",
+            app.current_user,
+            app.db.as_ref().map_or("User", |db| db.role_label())
+        ),
         FontId::proportional(10.5),
         c::ON_SURFACE_VARIANT,
     );
@@ -2200,7 +2204,12 @@ fn show_user_preferences(ui: &mut egui::Ui, app: &mut AsterApp) {
                                 ui.add_space(4.0);
                                 ui.horizontal(|ui| {
                                     ui.spacing_mut().item_spacing.x = 6.0;
-                                    pill(ui, "Administrator", c::PRIMARY, c::PRIMARY_CONTAINER);
+                                    pill(
+                                        ui,
+                                        app.db.as_ref().map_or("User", |db| db.role_label()),
+                                        c::PRIMARY,
+                                        c::PRIMARY_CONTAINER,
+                                    );
                                     pill(ui, "Active", c::SUCCESS_TEXT, c::SUCCESS_CONTAINER);
                                 });
                             });

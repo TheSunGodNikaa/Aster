@@ -39,6 +39,56 @@ impl Database {
     ) -> Result<Option<AccountApproval>, String> {
         self.authenticate(username, password, None, true)
     }
+    pub(crate) fn role_label(&self) -> &'static str {
+        if self.identity.is_some() {
+            "User"
+        } else {
+            "Administrator"
+        }
+    }
+
+    pub(crate) fn multiple_users(&self) -> Result<bool, String> {
+        self.connection()?
+            .query_row("SELECT count(*) > 1 FROM users", [], |r| r.get(0))
+            .map_err(err)
+    }
+
+    pub(crate) fn sign_in(
+        &mut self,
+        username: &str,
+        password: &str,
+    ) -> Result<Option<Vec<i32>>, String> {
+        if self.identity.is_some() || !self.verify_user(username, password)? {
+            return Ok(None);
+        }
+        let (role,folder):(String,Option<String>)=self.connection()?.query_row(
+            "SELECT role,folder FROM users LEFT JOIN user_workspaces ON user_id=users.id WHERE username=?1 AND active=1",
+            [username],|r|Ok((r.get(0)?,r.get(1)?))).map_err(err)?;
+        if role == "admin" {
+            return self.financial_years().map(Some);
+        }
+        let key = folder
+            .filter(|k| k.len() == 32 && k.bytes().all(|b| b.is_ascii_hexdigit()))
+            .ok_or("Invalid account folder.")?;
+        let directory = self.path.with_file_name("accounts").join(&key);
+        let workspace = Self::open_at(directory)?;
+        workspace
+            .connection()?
+            .execute(
+                "INSERT OR IGNORE INTO workspace_marker(id,folder) VALUES(1,?1)",
+                [&key],
+            )
+            .map_err(err)?;
+        let years = workspace.financial_years()?;
+        let identity = std::mem::replace(self, workspace);
+        self.identity = Some(Box::new(identity));
+        Ok(Some(years))
+    }
+
+    pub(crate) fn workspace_dir(&self) -> Option<&Path> {
+        self.identity.as_ref().and_then(|_| self.path.parent())
+    }
+
     pub(crate) fn verify_user(&self, username: &str, password: &str) -> Result<bool, String> {
         self.authenticate(username, password, None, false)
             .map(|a| a.is_some())
@@ -67,15 +117,18 @@ impl Database {
         replacement: Option<&str>,
         approval: bool,
     ) -> Result<Option<AccountApproval>, String> {
-        let mut c = self.connection()?;
+        if approval && self.identity.is_some() {
+            return Ok(None);
+        }
+        let mut c = self.identity.as_deref().unwrap_or(self).connection()?;
         let tx = c
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(err)?;
         let row: Option<(i64, String, i64, i64)> = tx
             .query_row(
                 "SELECT id, password_hash, failed_attempts, locked_until - unixepoch()
-             FROM users WHERE username=?1 AND active=1 AND role='admin'",
-                [username],
+             FROM users WHERE username=?1 AND active=1 AND (role='admin' OR (role='user' AND NOT ?2))",
+                params![username,approval],
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
             )
             .optional()
@@ -150,7 +203,7 @@ impl Database {
         }))
     }
     pub(crate) fn access_history(&self, actor: &str) -> Result<Vec<(String, String)>, String> {
-        let c = self.connection()?;
+        let c = self.identity.as_deref().unwrap_or(self).connection()?;
         let mut stmt = c
             .prepare(
                 "SELECT datetime(e.created_at,'localtime'), e.event
@@ -192,12 +245,25 @@ mod tests {
         assert!(db.create_approved_admin("Third", other, &a).is_err());
         assert_eq!(
             db.access_history("Owner").unwrap()[0].1,
-            "Created administrator Other"
+            "Created user Other"
         );
         drop(db);
         let db = Database::open_at(dir.clone()).unwrap();
         assert!(db.verify_user("Other", other).unwrap());
         assert!(db.verify_user("Owner", pass).unwrap());
+        assert!(db.approve_account("Other", other).unwrap().is_none());
+        let mut db = db;
+        let owner_path = db.data_dir.clone();
+        db.sign_in("Other", other).unwrap();
+        assert_ne!(db.data_dir, owner_path);
+        assert_eq!(db.role_label(), "User");
+        let scoped = db.data_dir.clone();
+        db.change_password("Other", other, "changed password")
+            .unwrap();
+        drop(db);
+        let mut db = Database::open_at(dir.clone()).unwrap();
+        db.sign_in("Other", "changed password").unwrap();
+        assert_eq!(db.data_dir, scoped);
         drop(db);
         fs::remove_dir_all(dir).unwrap();
     }
@@ -241,6 +307,44 @@ mod tests {
         assert_eq!(events[3].1, "Locked for 60 seconds");
         assert!(db.access_history("Other").unwrap().is_empty());
         assert_eq!(events.last().unwrap().1, "Administrator created");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn upgrade_separates_old_admins_and_rejects_cross_workspace_restore() {
+        let dir = std::env::temp_dir().join(format!("aster-split-{}", unique_stamp()));
+        let db = Database::open_at(dir.clone()).unwrap();
+        let pass = "fixture password";
+        db.create_admin("First", pass).unwrap();
+        db.connection().unwrap().execute_batch("DROP TRIGGER assign_workspace;
+            DROP TABLE user_workspaces;
+            DROP TABLE workspace_marker;
+            DELETE FROM schema_migrations WHERE version=5;
+            PRAGMA user_version=4;
+            INSERT INTO users(username,password_hash,role,active) SELECT 'Second',password_hash,'admin',1 FROM users;").unwrap();
+        let year = db.financial_years().unwrap()[0];
+        db.create_manufacturer(year, "Owner only").unwrap();
+        drop(db);
+        let mut db = Database::open_at(dir.clone()).unwrap();
+        assert!(db.sign_in("First", pass).unwrap().is_some());
+        assert_eq!(db.role_label(), "Administrator");
+        let count = db.manufacturers(year).unwrap().len();
+        let backup = dir.join("first.asterbackup");
+        db.backup_to_path(&backup).unwrap();
+        drop(db);
+        let mut db = Database::open_at(dir.clone()).unwrap();
+        assert!(db.approve_account("Second", pass).unwrap().is_none());
+        assert!(db.sign_in("Second", pass).unwrap().is_some());
+        assert_eq!(db.manufacturers(year).unwrap().len() + 1, count);
+        assert!(
+            db.restore_from_path(&backup)
+                .unwrap_err()
+                .contains("different workspace")
+        );
+        let own = dir.join("second.asterbackup");
+        db.backup_to_path(&own).unwrap();
+        db.restore_from_path(&own).unwrap();
+        drop(db);
         fs::remove_dir_all(dir).unwrap();
     }
 

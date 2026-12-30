@@ -1,3 +1,4 @@
+mod scrolling;
 use eframe::egui::{self, Id};
 
 use crate::{
@@ -17,6 +18,7 @@ pub(crate) const MAIN_MIN_SIZE: [f32; 2] = [1100.0, 680.0];
 pub(crate) enum Stage {
     SelectYearAndDate,
     FirstRunSetup,
+    Setup,
     Login,
     Main,
     RestoreComplete(String),
@@ -62,8 +64,16 @@ impl AsterApp {
         let (year, month, day) = local_date();
         let current_start = if month >= 4 { year } else { year - 1 };
         let (db, years, stage) = match Database::open() {
-            Ok(db) => match db.financial_years() {
-                Ok(years) => (Some(db), years, Stage::SelectYearAndDate),
+            Ok(db) => match db.has_users() {
+                Ok(has_users) => (
+                    Some(db),
+                    Vec::new(),
+                    if has_users {
+                        Stage::Login
+                    } else {
+                        Stage::FirstRunSetup
+                    },
+                ),
                 Err(error) => {
                     crate::logging::log_message("ERROR", &error);
                     (None, Vec::new(), Stage::Error(error))
@@ -166,7 +176,8 @@ impl AsterApp {
         self.stage = stage;
         let title = match self.stage {
             Stage::SelectYearAndDate => "ASTER · Financial Year and Date",
-            Stage::FirstRunSetup => "ASTER · Administrator Setup",
+            Stage::FirstRunSetup => "ASTER · Account Setup",
+            Stage::Setup => "ASTER - Workspace setup",
             Stage::Login => "ASTER · Sign In",
             Stage::Main => {
                 let now = ctx.input(|i| i.time);
@@ -203,6 +214,10 @@ impl AsterApp {
 }
 
 impl eframe::App for AsterApp {
+    fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
+        scrolling::collect(ctx, input, matches!(self.stage, Stage::Main | Stage::Setup));
+    }
+
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         // Sync design-system motion/density preferences for all screens.
         crate::theme::motion::set_context(
@@ -226,11 +241,13 @@ impl eframe::App for AsterApp {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        scrolling::apply(ui.ctx(), self.preferences.reduced_motion);
         let previous = self.preferences;
         match self.stage.clone() {
             Stage::SelectYearAndDate => self.show_year_and_date(ui),
             Stage::FirstRunSetup => self.show_first_run_setup(ui),
             Stage::Login => self.show_login(ui),
+            Stage::Setup => screens::company_settings::setup::show(ui, self),
             Stage::Main => self.show_main(ui),
             Stage::RestoreComplete(path) => {
                 egui::CentralPanel::default().show(ui,|ui|{
@@ -254,7 +271,7 @@ impl eframe::App for AsterApp {
             }
             Stage::Error(error) => screens::show_error(ui, &error),
         }
-        if previous != self.preferences {
+        if previous != self.preferences && matches!(self.stage, Stage::Main) {
             match self.preferences.save() {
                 Ok(()) => self.notification_center.success_toast("Preferences saved."),
                 Err(error) => self.notification_center.error_toast(format!(

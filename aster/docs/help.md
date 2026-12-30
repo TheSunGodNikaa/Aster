@@ -2,16 +2,20 @@
 
 ## Getting started
 
-### Choose a year and sign in
+### Sign in and choose a year
 ![Financial year and working date](screens/start.png)
 Start here on a new installation or when changing the year you work in.
 
-1. Select the financial year containing the transaction date. For example, **5 March 2027** belongs to **2026–27**, which starts on 1 April 2026.
-2. Pick the working date on the calendar and check both the day and year. Choose **Continue to sign in**.
-3. Create the first administrator on first use. Your username and password work across financial years.
-4. Set up **Company settings**, then suppliers, customers and products. Post a purchase before trying to sell the stock.
+1. Create the first administrator on first use. Sign in to open your workspace.
+2. Select the financial year containing the transaction date. For example, **5 March 2027** belongs to **2026–27**, which starts on 1 April 2026.
+3. Pick the working date on the calendar and check both the day and year. Choose **Open workspace**.
+4. New accounts open **Workspace setup**. Enter your registration details, licence, contact information and address. Choose an invoice prefix. Either enter all bank fields or leave all four blank.
+5. Preview preferences. Use **Edit** on Review to correct details, then select **Save workspace**. Return to the same year after closing ASTER to resume unfinished setup.
+6. Choose **Dashboard** to add suppliers, customers and products. Post a purchase before trying to sell the stock.
 
-**Add another administrator** Select **Create account** below Sign in. An existing administrator enters their own credentials and approves. Within five minutes, enter a different username and a new password of at least 10 characters, confirm it and create the account. Sign in with the new credentials. Both administrators can view and change all shop records.
+Existing accounts go straight to the workspace. Use **Company settings** to edit business details. New accounts with complete company details only need to confirm preferences.
+
+**Add a user** Select **Create account** on the sign-in screen. The first administrator approves with their own password. Within five minutes, enter a new username and a password of at least 10 characters, confirm it and create the account. Each additional user starts with separate records and cannot approve accounts. After upgrading, previously shared records stay with the first administrator. For file privacy outside ASTER, use separate Windows accounts.
 
 **Practice separately** Start ASTER with the --test-shop option. Check that the window title starts with [TEST SHOP] before entering sample transactions. Create a financial year and first administrator there. Practice data stays in a separate folder between runs. Launch normally to return to your shop.
 
@@ -36,7 +40,7 @@ Create the next year after reviewing the closing figures for the existing year.
 
 1. Review stock, outstanding balances and cash. Create a backup and keep it outside the application folder.
 2. At the year selector, choose **+ Add next financial year**. Check the years carefully before proceeding.
-3. Select the new year and a date within it. Sign in and compare opening balances and stock against the prior closing figures.
+3. Select the new year and a date within it. Open the workspace and compare opening balances and stock against the prior closing figures.
 
 **Take care.** Once a newer year exists, ASTER protects historical settlements, returns and adjustments. To view an older year, select it from the list. **Delete year** removes a year and is not a way to switch years.
 
@@ -319,7 +323,7 @@ Open the **three-dot menu** beside notifications and choose **About ASTER**. The
 ![System settings and database maintenance](screens/settings.png)
 Open **System → Settings → Backup & restore** before maintenance or moving data.
 
-The archive contains the account database and all registered financial-year databases. Keep separate copies of exported invoices and preferences. Restoring also restores the administrator credentials saved in that archive.
+Back up each workspace separately. Each archive contains the current workspace and its registered financial years. Save exported invoices and preferences separately. The administrator backup also contains the sign-in accounts and their workspace links. Restoring an older administrator backup can remove access to users created later. Keep a current administrator backup and restore user archives from the matching account.
 
 1. Choose **Create backup**, select a destination and wait for the success message. Keep a separate copy of the **.asterbackup** file.
 2. Save all drafts and wait for invoice exports to finish. Make a fresh backup. Only one copy of ASTER can open the same data folder at a time.

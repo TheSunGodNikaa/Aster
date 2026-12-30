@@ -178,7 +178,10 @@ pub(crate) fn invoice_view_paths(
 ) -> Result<(PathBuf, PathBuf), String> {
     let current = invoice_file_paths(year, invoice_no)?;
     // Read older exports beside this executable without moving or replacing them.
-    if !crate::storage::test_shop() && !current.0.try_exists().map_err(|e| e.to_string())? {
+    if !crate::storage::isolated()
+        && !crate::storage::test_shop()
+        && !current.0.try_exists().map_err(|e| e.to_string())?
+    {
         if let Some(parent) = std::env::current_exe()
             .ok()
             .as_deref()
@@ -387,7 +390,6 @@ fn without_printers_both_templates_render_without_touching_workbook() {
     let template = prepare_templates(&dir).unwrap();
     for (intra, count) in [(true, 1), (false, 1), (true, 15), (false, 8)] {
         let item = SalesInvoiceItemDetail {
-            line_no: 1,
             product_name: "Sample product 500 mg".into(),
             unit: "Box".into(),
             hsn: "3004".into(),
@@ -399,7 +401,6 @@ fn without_printers_both_templates_render_without_touching_workbook() {
             sgst_paise: if intra { 4050 } else { 0 },
             igst_paise: if intra { 0 } else { 8100 },
             paid_batches: vec![SalesInvoiceBatchDetail {
-                quantity_milli: 3000,
                 batch_no: "B-001".into(),
                 expiry_date: "2042-03-31".into(),
                 mrp_paise: 19900,

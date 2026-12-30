@@ -27,12 +27,9 @@ impl Default for Preferences {
 
 impl Preferences {
     fn path() -> io::Result<PathBuf> {
-        Ok(PathBuf::from(
-            std::env::var_os("LOCALAPPDATA")
-                .ok_or_else(|| io::Error::other("Missing local app data directory"))?,
-        )
-        .join(crate::storage::folder())
-        .join("preferences.json"))
+        Ok(crate::storage::root()
+            .map_err(io::Error::other)?
+            .join("preferences.json"))
     }
 
     pub fn load() -> Self {

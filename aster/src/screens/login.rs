@@ -135,6 +135,7 @@ mod credentials {
 struct LoginUi {
     users: Vec<String>,
     loaded: bool,
+    shared_pc: bool,
     focused_once: bool,
     highlight: i32,
     open_all: bool,
@@ -193,6 +194,11 @@ impl AsterApp {
         if !ls.loaded {
             ls.users = load_known_users();
             ls.loaded = true;
+            ls.shared_pc = self
+                .db
+                .as_ref()
+                .and_then(|db| db.multiple_users().ok())
+                .unwrap_or(true);
             ls.highlight = -1;
             // Pre-select the last signed-in user for speed.
             if self.username.trim().is_empty() {
@@ -210,7 +216,7 @@ impl AsterApp {
         let known = ls.users.iter().any(|u| u.eq_ignore_ascii_case(&typed));
         if typed != ls.filled_for && (!editing || known) {
             ls.filled_for = typed.clone();
-            let saved = if credentials::AVAILABLE && !typed.is_empty() {
+            let saved = if !ls.shared_pc && credentials::AVAILABLE && !typed.is_empty() {
                 credentials::get(&typed)
             } else {
                 Ok(None)
@@ -268,15 +274,9 @@ impl AsterApp {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 8.0;
                         ui.label(
-                            RichText::new("Signing in to")
+                            RichText::new("Choose your financial year after signing in.")
                                 .font(crate::theme::body(13.5))
                                 .color(c::ON_SURFACE_VARIANT),
-                        );
-                        year_pill(ui, self.selected_year);
-                        ui.label(
-                            RichText::new(&self.date_text)
-                                .font(crate::theme::body(13.0))
-                                .color(c::OUTLINE),
                         );
                     });
                     ui.add_space(22.0);
@@ -449,7 +449,7 @@ impl AsterApp {
                     ui.add_space(12.0);
 
                     // ---- remember (Windows Credential Manager)
-                    if credentials::AVAILABLE {
+                    if !ls.shared_pc && credentials::AVAILABLE {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 10.0;
                             check_box(ui, &mut ls.remember);
@@ -512,8 +512,12 @@ impl AsterApp {
                         ),
                         Vec2::new(card.width() - CARD_PADDING.x * 2.0, 44.0),
                     );
-                    if back_button_at(ui, Rect::from_min_size(actions.min, Vec2::new(92.0, 44.0)))
-                        .clicked()
+                    if back_button_at(
+                        ui,
+                        Rect::from_min_size(actions.min, Vec2::new(92.0, 44.0)),
+                        "Exit",
+                    )
+                    .clicked()
                     {
                         back = true;
                     }
@@ -548,7 +552,7 @@ impl AsterApp {
             ls.focused_once = false;
             ls.filled_for.clear();
             ctx.data_mut(|d| d.insert_temp(state_id, ls));
-            self.set_stage(Stage::SelectYearAndDate, &ctx);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             return;
         }
         if create_account {
@@ -583,14 +587,19 @@ impl AsterApp {
             return;
         }
         let password = std::mem::take(&mut self.password);
-        let result = self
-            .db
-            .as_ref()
-            .map(|db| db.verify_user(&username, &password));
+        let result = self.db.as_mut().map(|db| db.sign_in(&username, &password));
         match result {
-            Some(Ok(true)) => {
+            Some(Ok(Some(years))) => {
+                self.financial_years = years;
+                if let Some(dir) = self.db.as_ref().and_then(|db| db.workspace_dir()) {
+                    if let Err(e) = crate::storage::select_workspace(dir) {
+                        self.set_stage(Stage::Error(e), ctx);
+                        return;
+                    }
+                    self.preferences = crate::preferences::Preferences::load();
+                }
                 let mut save_error = None;
-                if credentials::AVAILABLE {
+                if !ls.shared_pc && credentials::AVAILABLE {
                     if ls.remember {
                         if let Err(error) = credentials::set(&username, &password) {
                             save_error = Some(format!(
@@ -632,9 +641,9 @@ impl AsterApp {
                 ls.focused_once = false;
                 ls.autofilled = false;
                 ls.filled_for.clear();
-                self.set_stage(Stage::Main, ctx);
+                self.set_stage(Stage::SelectYearAndDate, ctx);
             }
-            Some(Ok(false)) => {
+            Some(Ok(None)) => {
                 if ls.autofilled && credentials::AVAILABLE {
                     credentials::delete(&username);
                     ls.autofilled = false;
@@ -706,12 +715,12 @@ impl AsterApp {
                 let (title, subtitle) = if step_auth {
                     (
                         "Administrator approval",
-                        "Approve full administrator access to this shop.",
+                        "Approve a user with a separate workspace.",
                     )
                 } else if ls.needs_auth {
                     (
                         "Create account",
-                        "Both administrators share all shop records.",
+                        "This user starts with empty business records.",
                     )
                 } else {
                     (
@@ -863,8 +872,12 @@ impl AsterApp {
                     ),
                     Vec2::new(card.width() - CARD_PADDING.x * 2.0, 44.0),
                 );
-                if back_button_at(ui, Rect::from_min_size(actions.min, Vec2::new(92.0, 44.0)))
-                    .clicked()
+                if back_button_at(
+                    ui,
+                    Rect::from_min_size(actions.min, Vec2::new(92.0, 44.0)),
+                    if ls.needs_auth { "Back" } else { "Exit" },
+                )
+                .clicked()
                 {
                     back = true;
                 }
@@ -897,7 +910,7 @@ impl AsterApp {
                 self.username.clear();
                 self.set_stage(Stage::Login, &ctx);
             } else {
-                self.set_stage(Stage::SelectYearAndDate, &ctx);
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
             return;
         }
@@ -1053,21 +1066,6 @@ fn create_account_link(ui: &mut egui::Ui, rect: Rect) -> egui::Response {
         ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
     }
     response
-}
-
-fn year_pill(ui: &mut egui::Ui, year: i32) {
-    egui::Frame::new()
-        .fill(c::PRIMARY_CONTAINER)
-        .corner_radius(20.0)
-        .inner_margin(Margin::symmetric(10, 3))
-        .show(ui, |ui| {
-            ui.label(
-                RichText::new(format!("FY {} – {}", year, year + 1))
-                    .font(crate::theme::body(12.0))
-                    .strong()
-                    .color(c::PRIMARY),
-            );
-        });
 }
 
 fn field_label(ui: &mut egui::Ui, label: &str) {
@@ -1389,7 +1387,7 @@ fn primary_button_at(ui: &mut egui::Ui, rect: Rect, label: &str) -> egui::Respon
     response
 }
 
-fn back_button_at(ui: &mut egui::Ui, rect: Rect) -> egui::Response {
+fn back_button_at(ui: &mut egui::Ui, rect: Rect, label: &str) -> egui::Response {
     let ctx = ui.ctx().clone();
     let response = ui.interact(rect, Id::unique("aster_login_back"), Sense::click());
     let hover = ctx.animate_bool_with_time(response.id, response.hovered(), anim(&ctx));
@@ -1410,7 +1408,7 @@ fn back_button_at(ui: &mut egui::Ui, rect: Rect) -> egui::Response {
     ui.painter().text(
         Pos2::new(rect.left() + 40.0, rect.center().y),
         egui::Align2::LEFT_CENTER,
-        "Back",
+        label,
         FontId::proportional(14.0),
         mix(c::ON_SURFACE, c::PRIMARY, hover),
     );

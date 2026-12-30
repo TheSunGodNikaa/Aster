@@ -16,9 +16,10 @@ use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 use crate::date::local_date;
 
 mod access;
+mod setup;
 pub(crate) use access::AccountApproval;
 mod recovery;
-const CURRENT_GLOBAL_SCHEMA: i64 = 4;
+const CURRENT_GLOBAL_SCHEMA: i64 = 6;
 const CURRENT_YEAR_SCHEMA: i64 = 17;
 mod supplier_payments;
 pub(crate) use supplier_payments::{SupplierPaymentDraft, SupplierPaymentRecord};
@@ -193,7 +194,7 @@ fn calculate_gst_split(
     })
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct CompanySettings {
     pub legal_name: String,
     pub trade_name: String,
@@ -368,20 +369,7 @@ pub(crate) struct SalesInvoiceDraft {
 pub(crate) struct SalesInvoiceDetail {
     pub invoice_no: String,
 
-    // Seller: your own company from Company Settings
-    pub seller_legal_name: String,
-    pub seller_trade_name: String,
-    pub seller_gstin: String,
-    pub seller_drug_license_1: String,
-    pub seller_drug_license_2: String,
-    pub seller_address_line1: String,
-    pub seller_address_line2: String,
-    pub seller_city: String,
-    pub seller_state: String,
     pub seller_state_code: String,
-    pub seller_pincode: String,
-    pub seller_phone: String,
-    pub seller_email: String,
 
     // Buyer: customer from Customer Master
     pub customer_name: String,
@@ -396,24 +384,18 @@ pub(crate) struct SalesInvoiceDetail {
     pub customer_phone: String,
 
     pub invoice_date: String,
-    pub status: String,
     pub taxable_paise: i64,
     pub cgst_paise: i64,
     pub sgst_paise: i64,
     pub igst_paise: i64,
     pub total_paise: i64,
-    pub received_paise: i64,
-    pub payment_mode: String,
-    pub notes: String,
     pub items: Vec<SalesInvoiceItemDetail>,
 }
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct SalesInvoiceItemDetail {
-    pub line_no: i64,
     pub product_name: String,
     pub hsn: String,
-    pub manufacturer: String,
     pub unit: String,
     pub gst_basis_points: i64,
     pub quantity_milli: i64,
@@ -430,7 +412,6 @@ pub(crate) struct SalesInvoiceItemDetail {
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct SalesInvoiceBatchDetail {
-    pub quantity_milli: i64,
     pub batch_no: String,
     pub expiry_date: String,
     pub mrp_paise: i64,
@@ -557,64 +538,18 @@ pub(crate) struct UnitOption {
     pub short_name: String,
 }
 
-#[derive(Clone, Debug, Default)]
-pub(crate) struct DashboardPoint {
-    pub label: String,
-    pub sales_paise: i64,
-}
-
-#[derive(Clone, Debug, Default)]
-pub(crate) struct DashboardMonth {
-    pub label: String,
-    pub sales_paise: i64,
-    pub purchases_paise: i64,
-}
-
-#[derive(Clone, Debug, Default)]
-pub(crate) struct DashboardProduct {
-    pub name: String,
-    pub quantity_milli: i64,
-    pub sales_paise: i64,
-}
-
-#[derive(Clone, Debug, Default)]
-pub(crate) struct DashboardInvoice {
-    pub invoice_no: String,
-    pub customer_name: String,
-    pub invoice_date: String,
-    pub total_paise: i64,
-    pub status: String,
-}
-
-#[derive(Clone, Debug, Default)]
-pub(crate) struct DashboardSnapshot {
-    pub today_sales_paise: i64,
-    pub month_sales_paise: i64,
-    pub outstanding_paise: i64,
-    pub stock_value_paise: i64,
-    pub low_stock_products: i64,
-    pub out_of_stock_products: i64,
-    pub expiring_batches: i64,
-    pub daily_sales: Vec<DashboardPoint>,
-    pub monthly_comparison: Vec<DashboardMonth>,
-    pub top_products: Vec<DashboardProduct>,
-    pub recent_invoices: Vec<DashboardInvoice>,
-}
-
 #[derive(Clone, Debug)]
 pub(crate) struct NotificationRecord {
     pub id: i64,
     pub event_type: String,
     pub title: String,
     pub message: String,
-    pub reference_type: Option<String>,
-    pub reference_id: Option<i64>,
-    pub financial_year: Option<i32>,
     pub created_at: String,
     pub is_read: bool,
 }
 
 pub(crate) struct Database {
+    identity: Option<Box<Database>>,
     _folder_lock: fs::File,
     path: PathBuf,
     data_dir: PathBuf,
@@ -630,6 +565,7 @@ impl Database {
     pub(crate) fn open_at(directory: PathBuf) -> Result<Self, String> {
         fs::create_dir_all(&directory).map_err(|error| format!("Create data folder: {error}"))?;
         let db = Self {
+            identity: None,
             _folder_lock: recovery::lock(&directory)?,
             path: directory.join("aster.sqlite3"),
             data_dir: directory.join("data"),
@@ -847,9 +783,6 @@ impl Database {
                     event_type,
                     title,
                     message,
-                    reference_type,
-                    reference_id,
-                    financial_year,
                     created_at,
                     is_read
                 FROM notifications
@@ -866,11 +799,8 @@ impl Database {
                     event_type: row.get(1)?,
                     title: row.get(2)?,
                     message: row.get(3)?,
-                    reference_type: row.get(4)?,
-                    reference_id: row.get(5)?,
-                    financial_year: row.get(6)?,
-                    created_at: row.get(7)?,
-                    is_read: row.get::<_, i64>(8)? != 0,
+                    created_at: row.get(4)?,
+                    is_read: row.get::<_, i64>(5)? != 0,
                 })
             })
             .map_err(|error| format!("Query notifications: {error}"))?;
@@ -1026,6 +956,29 @@ impl Database {
             connection
                 .execute_batch(access::MIGRATION)
                 .map_err(|e| format!("Apply account history migration: {e}"))?;
+        }
+        if version < 5 {
+            connection.execute_batch("BEGIN IMMEDIATE;
+                CREATE TABLE IF NOT EXISTS user_workspaces(
+                    user_id INTEGER PRIMARY KEY REFERENCES users(id),
+                    folder TEXT UNIQUE NOT NULL DEFAULT (lower(hex(randomblob(16))))
+                );
+                CREATE TABLE IF NOT EXISTS workspace_marker(id INTEGER PRIMARY KEY CHECK(id=1),folder TEXT NOT NULL);
+                UPDATE users SET role='user' WHERE id<>(SELECT MIN(id) FROM users) AND role='admin';
+                INSERT OR IGNORE INTO user_workspaces(user_id) SELECT id FROM users WHERE role='user';
+                CREATE TRIGGER IF NOT EXISTS assign_workspace AFTER INSERT ON users WHEN NEW.role='user'
+                BEGIN INSERT INTO user_workspaces(user_id) VALUES(NEW.id); END;
+                INSERT OR IGNORE INTO schema_migrations(version) VALUES(5);
+                PRAGMA user_version=5;
+                COMMIT;").map_err(|e|format!("Separate account workspaces: {e}"))?;
+        }
+        if version < 6 {
+            connection.execute_batch("BEGIN IMMEDIATE;
+                CREATE TABLE IF NOT EXISTS pending_setup(user_id INTEGER PRIMARY KEY REFERENCES users(id));
+                CREATE TABLE IF NOT EXISTS setup_drafts(year INTEGER PRIMARY KEY, payload TEXT NOT NULL);
+                INSERT OR IGNORE INTO schema_migrations(version) VALUES(6);
+                PRAGMA user_version=6;
+                COMMIT;").map_err(|e|format!("Prepare initial setup: {e}"))?;
         }
         let final_version: i64 = connection
             .query_row("PRAGMA user_version", [], |row| row.get(0))
@@ -2251,6 +2204,9 @@ impl Database {
         let transaction = connection
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|error| format!("Start administrator setup: {error}"))?;
+        if self.identity.is_some() {
+            return Err("Only the administrator can create accounts.".into());
+        }
         let already_set_up: bool = transaction
             .query_row("SELECT EXISTS(SELECT 1 FROM users)", [], |row| row.get(0))
             .map_err(|error| format!("Check administrator setup: {error}"))?;
@@ -2276,8 +2232,12 @@ impl Database {
         }
         transaction
             .execute(
-                "INSERT INTO users (username, password_hash, role, active) VALUES (?1, ?2, 'admin', 1)",
-                params![username, password_hash],
+                "INSERT INTO users (username, password_hash, role, active) VALUES (?1, ?2, ?3, 1)",
+                params![
+                    username,
+                    password_hash,
+                    if already_set_up { "user" } else { "admin" }
+                ],
             )
             .map_err(|error| {
                 if error.sqlite_error_code() == Some(rusqlite::ErrorCode::ConstraintViolation) {
@@ -2286,17 +2246,28 @@ impl Database {
                     format!("Save administrator: {error}")
                 }
             })?;
+        let user_id = transaction.last_insert_rowid();
+        transaction
+            .execute("INSERT INTO pending_setup(user_id) VALUES(?1)", [user_id])
+            .map_err(|_| "Could not schedule initial setup.")?;
         transaction
             .execute(
-                "INSERT INTO access_events(user_id,event) VALUES(?1,'Administrator created')",
-                [transaction.last_insert_rowid()],
+                "INSERT INTO access_events(user_id,event) VALUES(?1,?2)",
+                params![
+                    user_id,
+                    if already_set_up {
+                        "User created"
+                    } else {
+                        "Administrator created"
+                    }
+                ],
             )
-            .map_err(|e| format!("Record administrator setup: {e}"))?;
+            .map_err(|e| format!("Record account setup: {e}"))?;
         if let Some(a) = approval {
             transaction
                 .execute(
                     "INSERT INTO access_events(user_id,event) VALUES(?1,?2)",
-                    params![a.admin, format!("Created administrator {username}")],
+                    params![a.admin, format!("Created user {username}")],
                 )
                 .map_err(|e| format!("Record approval: {e}"))?;
         }
@@ -2488,6 +2459,18 @@ impl Database {
                 let staged_global = Connection::open(&global_path)
                     .map_err(|e| format!("Open staged account database: {e}"))?;
                 self.migrate_global(&staged_global)?;
+                let marker = |c: &Connection| {
+                    c.query_row(
+                        "SELECT folder FROM workspace_marker WHERE id=1",
+                        [],
+                        |row| row.get::<_, String>(0),
+                    )
+                    .optional()
+                    .map_err(|e| e.to_string())
+                };
+                if marker(&staged_global)? != marker(&self.connection()?)? {
+                    return Err("This backup belongs to a different workspace.".into());
+                }
             }
 
             let mut staged = vec![("global".to_owned(), global_path)];
@@ -2571,128 +2554,6 @@ impl Database {
 
         rows.collect::<Result<Vec<_>, _>>()
             .map_err(|e| format!("Read products: {e}"))
-    }
-
-    pub(crate) fn dashboard_snapshot(&self, year: i32) -> Result<DashboardSnapshot, String> {
-        let connection = self.year_connection(year)?;
-        let mut data = DashboardSnapshot::default();
-        let today: String = connection
-            .query_row("SELECT date('now','localtime')", [], |row| row.get(0))
-            .map_err(|e| format!("Read dashboard date: {e}"))?;
-
-        let totals: (i64, i64, i64) = connection.query_row(
-            "SELECT
-                COALESCE(SUM(CASE WHEN status='posted' AND invoice_date=?1 THEN total_paise ELSE 0 END),0),
-                COALESCE(SUM(CASE WHEN status='posted' AND strftime('%Y-%m',invoice_date)=strftime('%Y-%m',?1) THEN total_paise ELSE 0 END),0),
-                COALESCE(SUM(CASE WHEN status='posted' THEN total_paise-received_paise ELSE 0 END),0)
-             FROM sales_invoices",
-            [&today],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        ).map_err(|e| format!("Read dashboard sales totals: {e}"))?;
-        data.today_sales_paise = totals.0;
-        data.month_sales_paise = totals.1;
-        let opening: i64 = connection
-            .query_row(
-                "SELECT COALESCE(SUM(c.opening_balance_paise-COALESCE(t.opening_paid_paise,0)),0) FROM customers c LEFT JOIN customer_opening_receipt_totals t ON t.customer_id=c.id WHERE c.active=1",
-                [],
-                |row| row.get(0),
-            )
-            .map_err(|e| format!("Read customer opening balances: {e}"))?;
-        data.outstanding_paise = totals.2.saturating_add(opening);
-
-        let stock: (i64, i64, i64, i64) = connection.query_row(
-            "SELECT
-                COALESCE(SUM(stock_value_paise),0),
-                COALESCE(SUM(CASE WHEN total_qty>0 AND total_qty<=reorder_level*1000 THEN 1 ELSE 0 END),0),
-                COALESCE(SUM(CASE WHEN total_qty<=0 THEN 1 ELSE 0 END),0),
-                (SELECT COUNT(*) FROM batches b WHERE b.active=1 AND b.expiry_date>=date(?1) AND b.expiry_date<=date(?1,'+90 days') AND (b.qty_on_hand_milli+b.free_qty_on_hand_milli)>0)
-             FROM (
-                SELECT p.id, p.reorder_level,
-                       COALESCE(SUM(b.qty_on_hand_milli+b.free_qty_on_hand_milli),0) AS total_qty,
-                       COALESCE(SUM((b.qty_on_hand_milli+b.free_qty_on_hand_milli)*b.purchase_rate_paise/1000),0) AS stock_value_paise
-                FROM products p LEFT JOIN batches b ON b.product_id=p.id AND b.active=1
-                WHERE p.active=1 GROUP BY p.id,p.reorder_level
-             )",
-            [&today], |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?)),
-        ).map_err(|e| format!("Read dashboard stock health: {e}"))?;
-        data.stock_value_paise = stock.0;
-        data.low_stock_products = stock.1;
-        data.out_of_stock_products = stock.2;
-        data.expiring_batches = stock.3;
-
-        let mut daily = connection.prepare(
-            "WITH RECURSIVE days(day,n) AS (
-                SELECT date(?1,'-29 days'),0 UNION ALL SELECT date(day,'+1 day'),n+1 FROM days WHERE n<29
-             ) SELECT strftime('%d %b',days.day), COALESCE(SUM(CASE WHEN i.status='posted' THEN i.total_paise ELSE 0 END),0)
-               FROM days LEFT JOIN sales_invoices i ON i.invoice_date=days.day GROUP BY days.day,days.n ORDER BY days.n"
-        ).map_err(|e| format!("Prepare daily dashboard sales: {e}"))?;
-        data.daily_sales = daily
-            .query_map([&today], |row| {
-                Ok(DashboardPoint {
-                    label: row.get(0)?,
-                    sales_paise: row.get(1)?,
-                })
-            })
-            .map_err(|e| format!("Query daily dashboard sales: {e}"))?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|e| format!("Read daily dashboard sales: {e}"))?;
-
-        let mut monthly = connection.prepare(
-            "WITH RECURSIVE months(month,n) AS (
-                SELECT date(?1,'start of month','-5 months'),0 UNION ALL SELECT date(month,'+1 month'),n+1 FROM months WHERE n<5
-             ) SELECT strftime('%b',months.month),
-                COALESCE((SELECT SUM(total_paise) FROM sales_invoices WHERE status='posted' AND strftime('%Y-%m',invoice_date)=strftime('%Y-%m',months.month)),0),
-                COALESCE((SELECT SUM(total_paise) FROM purchase_documents WHERE status='posted' AND strftime('%Y-%m',invoice_date)=strftime('%Y-%m',months.month)),0)
-             FROM months ORDER BY n"
-        ).map_err(|e| format!("Prepare monthly dashboard comparison: {e}"))?;
-        data.monthly_comparison = monthly
-            .query_map([&today], |row| {
-                Ok(DashboardMonth {
-                    label: row.get(0)?,
-                    sales_paise: row.get(1)?,
-                    purchases_paise: row.get(2)?,
-                })
-            })
-            .map_err(|e| format!("Query monthly dashboard comparison: {e}"))?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|e| format!("Read monthly dashboard comparison: {e}"))?;
-
-        let mut products = connection.prepare(
-            "SELECT product_name_snap, SUM(quantity_milli), SUM(taxable_paise)
-             FROM sales_invoice_items i JOIN sales_invoices s ON s.id=i.invoice_id
-             WHERE s.status='posted' AND s.invoice_date>=date(?1,'-29 days') AND s.invoice_date<=date(?1)
-             GROUP BY product_id,product_name_snap ORDER BY SUM(quantity_milli) DESC, SUM(taxable_paise) DESC LIMIT 5"
-        ).map_err(|e| format!("Prepare top dashboard products: {e}"))?;
-        data.top_products = products
-            .query_map([&today], |row| {
-                Ok(DashboardProduct {
-                    name: row.get(0)?,
-                    quantity_milli: row.get(1)?,
-                    sales_paise: row.get(2)?,
-                })
-            })
-            .map_err(|e| format!("Query top dashboard products: {e}"))?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|e| format!("Read top dashboard products: {e}"))?;
-
-        let mut invoices = connection.prepare(
-            "SELECT invoice_no,customer_name_snap,invoice_date,total_paise,status FROM sales_invoices ORDER BY invoice_date DESC,id DESC LIMIT 6"
-        ).map_err(|e| format!("Prepare recent dashboard invoices: {e}"))?;
-        data.recent_invoices = invoices
-            .query_map([], |row| {
-                Ok(DashboardInvoice {
-                    invoice_no: row.get(0)?,
-                    customer_name: row.get(1)?,
-                    invoice_date: row.get(2)?,
-                    total_paise: row.get(3)?,
-                    status: row.get(4)?,
-                })
-            })
-            .map_err(|e| format!("Query recent dashboard invoices: {e}"))?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|e| format!("Read recent dashboard invoices: {e}"))?;
-
-        Ok(data)
     }
 
     pub(crate) fn stock_batches(
@@ -3585,20 +3446,13 @@ impl Database {
         let mut detail = connection
             .query_row(
                 "SELECT
-                id, invoice_no,
+                invoice_no,
                 customer_name_snap, customer_gstin_snap,
-                customer_state_code_snap, invoice_date, status,
+                customer_state_code_snap, invoice_date,
                 taxable_paise, cgst_paise, sgst_paise, igst_paise,
-                total_paise, received_paise, payment_mode, notes,
+                total_paise,
 
-                seller_legal_name_snap, seller_trade_name_snap,
-                seller_gstin_snap, seller_drug_license_1_snap,
-                seller_drug_license_2_snap,
-                seller_address_line1_snap, seller_address_line2_snap,
-                seller_city_snap, seller_state_snap,
-                seller_state_code_snap, seller_pincode_snap,
-                seller_phone_snap, seller_email_snap,
-
+                seller_state_code_snap,
                 customer_drug_license_snap,
                 customer_address_line1_snap, customer_address_line2_snap,
                 customer_city_snap, customer_state_snap,
@@ -3609,43 +3463,27 @@ impl Database {
                 [invoice_id],
                 |row| {
                     Ok(SalesInvoiceDetail {
-                        invoice_no: row.get(1)?,
+                        invoice_no: row.get("invoice_no")?,
 
-                        seller_legal_name: row.get(15)?,
-                        seller_trade_name: row.get(16)?,
-                        seller_gstin: row.get(17)?,
-                        seller_drug_license_1: row.get(18)?,
-                        seller_drug_license_2: row.get(19)?,
-                        seller_address_line1: row.get(20)?,
-                        seller_address_line2: row.get(21)?,
-                        seller_city: row.get(22)?,
-                        seller_state: row.get(23)?,
-                        seller_state_code: row.get(24)?,
-                        seller_pincode: row.get(25)?,
-                        seller_phone: row.get(26)?,
-                        seller_email: row.get(27)?,
+                        seller_state_code: row.get("seller_state_code_snap")?,
 
-                        customer_name: row.get(2)?,
-                        customer_gstin: row.get(3)?,
-                        customer_state_code: row.get(4)?,
-                        customer_drug_license: row.get(28)?,
-                        customer_address_line1: row.get(29)?,
-                        customer_address_line2: row.get(30)?,
-                        customer_city: row.get(31)?,
-                        customer_state: row.get(32)?,
-                        customer_pincode: row.get(33)?,
-                        customer_phone: row.get(34)?,
+                        customer_name: row.get("customer_name_snap")?,
+                        customer_gstin: row.get("customer_gstin_snap")?,
+                        customer_state_code: row.get("customer_state_code_snap")?,
+                        customer_drug_license: row.get("customer_drug_license_snap")?,
+                        customer_address_line1: row.get("customer_address_line1_snap")?,
+                        customer_address_line2: row.get("customer_address_line2_snap")?,
+                        customer_city: row.get("customer_city_snap")?,
+                        customer_state: row.get("customer_state_snap")?,
+                        customer_pincode: row.get("customer_pincode_snap")?,
+                        customer_phone: row.get("customer_phone_snap")?,
 
-                        invoice_date: row.get(5)?,
-                        status: row.get(6)?,
-                        taxable_paise: row.get(7)?,
-                        cgst_paise: row.get(8)?,
-                        sgst_paise: row.get(9)?,
-                        igst_paise: row.get(10)?,
-                        total_paise: row.get(11)?,
-                        received_paise: row.get(12)?,
-                        payment_mode: row.get(13)?,
-                        notes: row.get(14)?,
+                        invoice_date: row.get("invoice_date")?,
+                        taxable_paise: row.get("taxable_paise")?,
+                        cgst_paise: row.get("cgst_paise")?,
+                        sgst_paise: row.get("sgst_paise")?,
+                        igst_paise: row.get("igst_paise")?,
+                        total_paise: row.get("total_paise")?,
 
                         ..Default::default()
                     })
@@ -3660,8 +3498,8 @@ impl Database {
         let mut item_statement = connection
             .prepare(
                 "SELECT
-                    id, line_no, product_name_snap, hsn_snap,
-                    manufacturer_snap, unit_snap, gst_basis_points,
+                    id, product_name_snap, hsn_snap,
+                    unit_snap, gst_basis_points,
                     quantity_milli, free_quantity_milli, rate_paise,
                     discount_basis_points, taxable_paise, cgst_paise,
                     sgst_paise, igst_paise
@@ -3676,20 +3514,18 @@ impl Database {
                 Ok((
                     row.get::<_, i64>(0)?,
                     SalesInvoiceItemDetail {
-                        line_no: row.get(1)?,
-                        product_name: row.get(2)?,
-                        hsn: row.get(3)?,
-                        manufacturer: row.get(4)?,
-                        unit: row.get(5)?,
-                        gst_basis_points: row.get(6)?,
-                        quantity_milli: row.get(7)?,
-                        free_quantity_milli: row.get(8)?,
-                        rate_paise: row.get(9)?,
-                        discount_basis_points: row.get(10)?,
-                        taxable_paise: row.get(11)?,
-                        cgst_paise: row.get(12)?,
-                        sgst_paise: row.get(13)?,
-                        igst_paise: row.get(14)?,
+                        product_name: row.get(1)?,
+                        hsn: row.get(2)?,
+                        unit: row.get(3)?,
+                        gst_basis_points: row.get(4)?,
+                        quantity_milli: row.get(5)?,
+                        free_quantity_milli: row.get(6)?,
+                        rate_paise: row.get(7)?,
+                        discount_basis_points: row.get(8)?,
+                        taxable_paise: row.get(9)?,
+                        cgst_paise: row.get(10)?,
+                        sgst_paise: row.get(11)?,
+                        igst_paise: row.get(12)?,
                         ..Default::default()
                     },
                 ))
@@ -3704,7 +3540,7 @@ impl Database {
         for (item_id, mut item) in item_rows {
             let mut paid_statement = connection
                 .prepare(
-                    "SELECT quantity_milli, batch_no_snap, expiry_date_snap, mrp_paise_snap
+                    "SELECT batch_no_snap, expiry_date_snap, mrp_paise_snap
                      FROM sales_invoice_batches
                      WHERE invoice_item_id = ?1
                      ORDER BY id",
@@ -3713,10 +3549,9 @@ impl Database {
             item.paid_batches = paid_statement
                 .query_map([item_id], |row| {
                     Ok(SalesInvoiceBatchDetail {
-                        quantity_milli: row.get(0)?,
-                        batch_no: row.get(1)?,
-                        expiry_date: row.get(2)?,
-                        mrp_paise: row.get(3)?,
+                        batch_no: row.get(0)?,
+                        expiry_date: row.get(1)?,
+                        mrp_paise: row.get(2)?,
                     })
                 })
                 .map_err(|error| format!("Read paid batch allocations: {error}"))?
@@ -3726,7 +3561,7 @@ impl Database {
 
             let mut free_statement = connection
                 .prepare(
-                    "SELECT quantity_milli, batch_no_snap, expiry_date_snap, mrp_paise_snap
+                    "SELECT batch_no_snap, expiry_date_snap, mrp_paise_snap
                      FROM sales_invoice_free_batches
                      WHERE invoice_item_id = ?1
                      ORDER BY id",
@@ -3735,10 +3570,9 @@ impl Database {
             item.free_batches = free_statement
                 .query_map([item_id], |row| {
                     Ok(SalesInvoiceBatchDetail {
-                        quantity_milli: row.get(0)?,
-                        batch_no: row.get(1)?,
-                        expiry_date: row.get(2)?,
-                        mrp_paise: row.get(3)?,
+                        batch_no: row.get(0)?,
+                        expiry_date: row.get(1)?,
+                        mrp_paise: row.get(2)?,
                     })
                 })
                 .map_err(|error| format!("Read free batch allocations: {error}"))?

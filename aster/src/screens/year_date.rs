@@ -4,10 +4,7 @@ use eframe::egui::{
 };
 
 use crate::theme::color as c;
-use crate::{
-    app::{AsterApp, Stage},
-    date::local_date,
-};
+use crate::{app::AsterApp, date::local_date};
 
 const CARD_SIZE: Vec2 = Vec2::new(800.0, 500.0);
 const LEFT_PANE_WIDTH: f32 = 300.0;
@@ -363,9 +360,7 @@ impl AsterApp {
                     Pos2::new(footer.right() - 184.0, footer.top()),
                     Vec2::new(184.0, 40.0),
                 );
-                if primary_button_at(ui, button, "Continue to sign in", selected.is_some())
-                    .clicked()
-                {
+                if primary_button_at(ui, button, "Open workspace", selected.is_some()).clicked() {
                     go = true;
                 }
 
@@ -382,14 +377,10 @@ impl AsterApp {
         match parse_ymd(&self.date_text) {
             Some(date) if in_fy(date, self.selected_year) => {
                 self.date_text = format_ymd(date);
-                let has_users = self.db.as_ref().map(|db| db.has_users());
-                match has_users {
-                    Some(Ok(true)) => self.set_stage(Stage::Login, ctx),
-                    Some(Ok(false)) => self.set_stage(Stage::FirstRunSetup, ctx),
-                    Some(Err(error)) => self.set_stage(Stage::Error(error), ctx),
-                    None => self.set_stage(Stage::Error("Database is unavailable.".into()), ctx),
-                }
                 self.message.clear();
+                if let Err(error) = super::company_settings::setup::start(self, ctx) {
+                    self.message = error;
+                }
             }
             Some(_) => {
                 self.message = "Choose a date within the selected financial year.".into();
